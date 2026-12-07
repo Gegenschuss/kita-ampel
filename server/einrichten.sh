@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# Richtet den Server ein und legt den Platz für die App an.
+# Wird AUF DEM MAC gestartet; die eigentliche Arbeit läuft über SSH auf dem Server.
+#
+#   server/einrichten.sh --probe      zeigt nur, was geschehen würde (meldet sich am Server an, ändert nichts)
+#   server/einrichten.sh              richtet den Server ein und legt die App an
+#   server/einrichten.sh --nur-app    legt nur die App an (für eine weitere App auf demselben Server)
+#   server/einrichten.sh --ziel DATEI nimmt die Angaben aus einer anderen Datei als privat/ziel.env
+#
+# Gefahrlos mehrfach startbar.
+set -euo pipefail
+
+HIER="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=server/lib.sh
+. "$HIER/lib.sh"
+
+PROBE=0
+NUR_APP=0
+ZIEL_DATEI=""
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --probe) PROBE=1 ;;
+    --nur-app) NUR_APP=1 ;;
+    --ziel)
+      ZIEL_DATEI="${2:-}"
+      shift
+      ;;
+    -h | --help)
+      sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'
+      exit 0
+      ;;
+    *) abbruch "Unbekannte Angabe: $1 (Hilfe: --help)" ;;
+  esac
+  shift
+done
+
+if [ -z "$ZIEL_DATEI" ]; then
+  ZIEL_DATEI="$(git -C "$HIER" rev-parse --show-toplevel)/privat/ziel.env"
+fi
+lies_ziel "$ZIEL_DATEI"
+pruefe_ziel
+
+# Startet ein Skript aus server/remote/ auf dem Server. Es wird über die
+# Verbindung gereicht und dort nicht abgelegt.
+auf_dem_server() {
+  local skript="$1"
+  shift
+  sag "-> $SERVER: $(basename "$skript") $*"
+  # Die Angaben sind oben geprüft und enthalten keine Sonderzeichen.
+  # shellcheck disable=SC2029
+  ssh "${SSH_OPT[@]}" "$SERVER" "bash -s -- $*" <"$skript"
+}
+
+probe_angabe=""
+[ "$PROBE" = 1 ] && probe_angabe="--probe"
+mail_angabe=""
+[ -n "$MAIL" ] && mail_angabe="--mail $MAIL"
+
+if [ "$PROBE" = 1 ]; then
+  sag "PROBELAUF: Am Server wird nichts geändert."
+fi
+
+if [ "$NUR_APP" != 1 ]; then
+  schritt "Server einrichten"
+  # shellcheck disable=SC2086  # leere Angaben sollen wegfallen
+  auf_dem_server "$HIER/remote/server-einrichten.sh" $probe_angabe $mail_angabe
+fi
+
+schritt "App \"$APP\" anlegen"
+# shellcheck disable=SC2086
+auf_dem_server "$HIER/remote/app-anlegen.sh" $probe_angabe --name "$APP" --domain "$DOMAIN" --webroot "$WEBROOT"
+
+schritt "Erledigt"
+if [ "$PROBE" = 1 ]; then
+  sag "Das war der Probelauf. Ohne --probe wird es ausgeführt."
+else
+  sag "Der Server ist bereit. Die App kommt mit server/einspielen.sh dorthin."
+fi

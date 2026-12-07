@@ -1,0 +1,45 @@
+# Private Daten (echte Kindernamen, Zugangsdaten): nie ins Repository
+privat/
+.env
+.env.*
+*.env
+!*.beispiel.env
+server/ziel.env
+
+# Datenbank der lokalen Instanz (auch unter anderen Endungen)
+data/
+*.sqlite
+*.sqlite-journal
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite3
+*.sqlite3-*
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+
+# Sicherungen (vom Server geholt oder aus der App heruntergeladen)
+*.gz
+*.bak
+*.backup
+sicherung*/
+backup*/
+
+# Schlüssel und Zertifikate
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+id_ecdsa*
+id_ed25519*
+known_hosts
+
+# Editor und Betriebssystem
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store

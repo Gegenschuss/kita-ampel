@@ -1,0 +1,13 @@
+# Ordner der Kita: die Beispiel-Fassung, mit erfundenem Namen.
+#
+# Was nur zu einer bestimmten Kita gehört, steht nicht im Code, sondern in einem
+# eigenen Ordner außerhalb des Repositorys. Die App findet ihn über die
+# Umgebungsangabe APP_KITA_DIR. Darin liegen:
+#   kita.txt   diese Datei (Zeilen NAME=wert, Zeilen mit # zählen nicht)
+#   logo.png   das Logo der Kita (PNG); fehlt es, zeigt die App kein Logo
+#
+# Name der Kita, steht als Bildtext am Logo:
+NAME=Kita Beispiel
+# Ein eigener Satz der Kita (etwa wer die App gebaut hat oder sich um die Technik kümmert),
+# klein unten auf „Datenschutz“. Leer: kein Satz und kein Name.
+GEBAUT=Um die Technik kümmert sich bei uns Alex Beispiel.

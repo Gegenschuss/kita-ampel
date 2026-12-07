@@ -1,0 +1,288 @@
+# Server einrichten und App einspielen
+
+Zwei Skripte, die auf dem Mac gestartet werden. Die Arbeit am Server läuft über SSH.
+Es gibt kein Staging: Eingespielt wird direkt in die Live-Instanz.
+
+| Skript | Wann | Was |
+| --- | --- | --- |
+| `server/einrichten.sh` | einmal je Server, und einmal je weiterer App | richtet den Server ein und legt den Platz für die App an |
+| `server/einspielen.sh` | bei jeder neuen Version | sichert die Datenbank, überträgt die App, prüft die Seite |
+
+Beide lassen sich gefahrlos mehrfach starten, und beide haben `--probe`: Dann wird nur gezeigt, was geschehen würde.
+
+## Voraussetzungen
+
+- Der Mac kommt per SSH-Schlüssel als `root` auf den Server.
+- Die Adresse der App zeigt per DNS auf den Server. Ohne das gibt es kein HTTPS-Zertifikat.
+- Die Angaben zum Ziel stehen in `privat/ziel.env` (Muster: `server/ziel.beispiel.env`). Der Ordner `privat/` kommt nie ins Repository.
+- Pfade in dieser Datei ohne `/` vorn gelten ab ihrem Ordner. Die Skripte nehmen anderen Benutzern das Leserecht an der Schlüssel-Datei, sonst lehnt SSH sie ab.
+- Mit `BEKANNTE_SERVER` zählt nur die dort genannte Liste der bekannten Server, und die eigenen SSH-Einstellungen bleiben außen vor. Der Server muss einmal von Hand eingetragen sein (erste Anmeldung, Fingerabdruck mit der Konsole des Anbieters vergleichen); steht er nicht darin oder weist er sich anders aus, brechen die Skripte ab.
+
+## Einmal: Server einrichten
+
+Erst der Probelauf, dann der echte Lauf:
+
+```bash
+server/einrichten.sh --probe
+```
+
+```bash
+server/einrichten.sh
+```
+
+Danach ist auf dem Server eingestellt:
+
+- Sicherheits-Updates kommen von selbst; wenn nötig, startet der Server nachts um 03:30 neu.
+- Die Firewall lässt nur SSH, 80 und 443 herein, für IPv4 und IPv6.
+- Die Anmeldung geht nur noch per Schlüssel. Ist für `root` kein Schlüssel hinterlegt, bleibt das Passwort an, damit sich niemand aussperrt.
+- Webserver ist Apache (`mpm_event`, PHP über `php-fpm`, kein `mod_php`). Das Modul `mod_md` holt und erneuert die
+  HTTPS-Zertifikate bei Let's Encrypt selbst. Ein neues Zertifikat gilt, sobald Apache neu geladen ist: beim ersten Mal
+  wartet `app-anlegen.sh` bis zu 2 min darauf, sonst lädt der Timer `apps-apache-neuladen.timer` Apache jede Nacht um
+  04:30 neu. Steht `MAIL` in der Ziel-Datei, bekommt Let's Encrypt diese Adresse (`MDContactEmail`), sonst keine.
+- Apache, PHP und alle anderen Pakete kommen aus dem Bereich `main` von Ubuntu; für ihn gibt es Sicherheits-Updates ohne
+  Ubuntu Pro. Es wird keine fremde Paketquelle eingetragen. Fehlt ein Paket oder kommt eines nicht aus `main` (das zeigt
+  `apt-cache policy`), bricht das Skript ab, auch schon im Probelauf.
+- Jede Nacht um 02:30 werden die Datenbanken nach `/var/backups/apps/` gesichert. Sicherungen, die älter als 30 Tage sind, werden entfernt.
+  Ausgenommen ist eine App, deren Code die Datei `keine-nachtsicherung` mitbringt (siehe „Apps ohne nächtliche Sicherung“).
+- Die Zeitzone ist `Europe/Berlin`.
+- Je App eine Datei `/etc/apache2/sites-available/app-NAME.conf`: Im Netz ist nur `public/`, HTTP leitet auf HTTPS um,
+  HSTS ist an, eine fremde Adresse im Host-Kopf bekommt 403. Ein Zugriffsprotokoll gibt es nicht (es würde die
+  IP-Adressen speichern); Fehler von Apache stehen in `/var/log/apache2/error.log`, das Ubuntu nach 14 Tagen löscht.
+- Apache gibt langsamen Verbindungen Fristen (TLS-Handschlag und Kopfzeilen je 10 s, Inhalt einer Anfrage 30 s, auf eine
+  Antwort höchstens 2 min). Je App nimmt Apache Anfragen bis 2 MB an (`ANFRAGE_MB` in `server/remote/app-anlegen.sh`),
+  größere lehnt er mit 413 ab; PHP bricht eine Anfrage nach 60 s ab (`request_terminate_timeout`). Ein Rate-Limit gibt
+  es nicht.
+- PHP-Fehler einer App landen in `/srv/apps/NAME/data/php-fehler.log`, nicht im Protokoll des Servers. `logrotate` kürzt
+  die Datei täglich und löscht sie nach 14 Tagen. Das Protokoll des Servers (`journalctl`) hält Einträge 14 Tage
+  (`JOURNAL_TAGE` in `server/remote/server-einrichten.sh`).
+
+## Einmal je App: die ersten Passwörter
+
+`einrichten.sh` legt die Env-Datei `/srv/apps/NAME/config/env` leer an und überschreibt sie nie. Die ersten Passwörter
+trägt man dort selbst ein, auf dem Server als `root` (mindestens 10 Zeichen, zwei verschiedene; die Platzhalter durch
+die echten Passwörter ersetzen, die nur die beiden Personen kennen):
+
+```bash
+nano /srv/apps/NAME/config/env
+```
+
+```text
+ADMIN_PASSWORT=hier-das-passwort-der-leitung
+TECHNIK_PASSWORT=hier-das-passwort-der-technik
+```
+
+Beim ersten Aufruf von `/admin` bzw. `/technik` übernimmt die App sie als Hash. Danach ändert man sie in der App; die
+Zeilen können dann aus der Datei. Bleiben sie drin, werden sie nur gelesen, solange in der Datenbank kein Passwort steht
+(zum Beispiel nach dem Zurückholen einer Datensicherung, die unter `/technik` heruntergeladen wurde).
+
+**Gleich danach einmal anmelden.** Sobald die Passwörter eingetragen und die App eingespielt ist, melden sich Leitung und
+Technik sofort je einmal an (`https://DOMAIN/admin` und `https://DOMAIN/technik`), auf den Geräten, mit denen sie später
+arbeiten. Dann kennt die App diese Geräte. Der Grund ist die Gesamtbremse: Gibt es für eine der beiden Anmeldungen in
+15 Minuten über alle Adressen zusammen 50 falsche Versuche, lässt die App nur noch bekannte Geräte zur Anmeldung. Ein
+neues Gerät (neues Handy, gelöschte Cookies, privates Fenster, und die allererste Anmeldung) wartet dann. Wer ohne Pause
+weiter falsch probiert, hält das so lange offen, wie er probiert; die Meldung „in einer Viertelstunde“ stimmt dann nicht.
+Bekannte Geräte und laufende Anmeldungen gehen die ganze Zeit weiter.
+
+### Notweg, wenn neue Geräte dauerhaft warten
+
+1. Wenn möglich auf einem Gerät anmelden, das die App schon kennt. Dort geht es weiter; ein neues Passwort oder ein
+   neues Gerät lässt sich danach in Ruhe einrichten.
+2. Gibt es keins mehr: auf dem Server als `root` die falschen Versuche von Leitung und Technik löschen und **sofort
+   danach** am neuen Gerät anmelden. Ist die Anmeldung gelungen, ist das Gerät bekannt.
+
+```bash
+sqlite3 -cmd '.timeout 5000' /srv/apps/NAME/data/app.sqlite "DELETE FROM versuche WHERE art IN ('admin', 'technik');"
+```
+
+Das öffnet die Anmeldung nur, bis wieder 50 falsche Versuche zusammen sind; bei starkem Beschuss also nur für kurze Zeit.
+Klappt es nicht, den Befehl wiederholen und gleich danach anmelden. Die Bremse je Adresse für Eltern-Passwort, Namen und
+Links bleibt davon unberührt.
+
+## Bei jeder Version: einspielen
+
+```bash
+server/einspielen.sh --probe
+```
+
+```bash
+server/einspielen.sh
+```
+
+Was dabei geschieht:
+
+1. Der Stand des Zweigs (Vorgabe `main`) wird bereitgelegt. Es zählt nur, was eingetragen (committet) ist.
+2. Die Datenbank wird auf dem Server gesichert. Scheitert das, wird nichts übertragen.
+3. Der Ordner der Kita wird nach `/srv/apps/NAME/kita/` übertragen: nur `logo.png` und `kita.txt` aus
+   `privat/kita/` auf dem Mac, lesbar für die App (Dateien 644). Gibt es `privat/kita/` nicht, bleibt der Ordner auf
+   dem Server, wie er ist.
+4. Der Code wird nach `/srv/apps/NAME/app/` übertragen: Ordner 755, Dateien 644, Besitzer `root` (Besitzer und Gruppe
+   vom Mac werden nicht mitgenommen).
+5. PHP wird neu geladen, und die Seite wird aufgerufen. Als Erfolg zählt nur eine Antwort ohne 403, und
+   `/robots.txt` muss mit 200 kommen; sonst kann der Webserver den Code nicht lesen, und das Skript bricht mit Hinweis ab.
+
+Die App findet den Ordner der Kita über `APP_KITA_DIR`, das `app-anlegen.sh` im PHP-Bereich und im täglichen Lauf
+einträgt. Eine App, die mit einer älteren Fassung angelegt wurde, bekommt die Angabe mit einem erneuten Lauf von
+`server/einrichten.sh --nur-app`, **vor** dem ersten Einspielen dieses Stands; sonst zeigt sie bis dahin kein Logo.
+
+Einen anderen Zweig einspielen:
+
+```bash
+server/einspielen.sh --zweig mein-zweig
+```
+
+## Apps ohne nächtliche Sicherung
+
+Liegt im Code einer App (im Repository ganz oben) die Datei `keine-nachtsicherung`, lässt die nächtliche Sicherung
+diese App aus. Die Notbetreuung bringt die Datei mit; sie kommt mit jedem Einspielen auf den Server
+(`/srv/apps/NAME/app/keine-nachtsicherung`), es muss also niemand daran denken und keine Zeile in die Ziel-Datei.
+Vor jedem Einspielen wird die Datenbank trotzdem gesichert. Diese Kopien entfernt der erste nächtliche Lauf (02:30), an
+dem sie älter als 1 Tag sind (`KOPIE_TAGE` in `server/remote/server-einrichten.sh`), also spätestens nach 2 Tagen.
+Aufgeräumt werden alle Dateien im Ordner der App, auch Reste eines abgebrochenen Laufs; scheitert das Komprimieren,
+löscht der Lauf die Kopie sofort. Wer die Datei löscht, schaltet die nächtliche Sicherung (30 Tage) wieder ein.
+
+Für eine solche App ist das Backup des Anbieters das Netz für den Notfall: Der Anbieter sichert den ganzen Server
+(täglich, 7 Sicherungen). Es wird von Hand in der Konsole des Anbieters eingeschaltet; kein Skript schaltet es ein oder
+prüft es. Zurückholen lässt sich daraus nur der ganze Server.
+
+## Täglicher Lauf je App
+
+`app-anlegen.sh` legt für jede App einen Zeitplan an: den Timer `app-NAME-taeglich.timer` und den Dienst
+`app-NAME-taeglich.service`, und schaltet den Timer ein.
+
+- **Was:** Er startet `php bin/schliessen.php` im Ordner der App (`/srv/apps/NAME/app`). Bei der Notbetreuung schließt
+  das verpasste Tage und räumt einmal am Tag auf: IP-Adressen, alte Tage und Fehlversuche (falsches Passwort, falscher
+  Link), auch wenn niemand die App öffnet.
+- **Wann:** jede Nacht um 04:10 (`TAEGLICH_UM` in `server/remote/app-anlegen.sh`), nach der Sicherung (02:30) und dem
+  möglichen Neustart (03:30). War der Server um 04:10 aus, holt systemd den Lauf nach dem Start nach.
+- **Als wer:** als Benutzer der App (`app-NAME`), nicht als `root`, mit denselben Angaben wie die Web-App (`APP_NAME`,
+  `APP_DATA_DIR`, `APP_ENV_FILE`, `APP_KITA_DIR` und dieselbe Zeitzone).
+- **Für welche Apps:** für jede, die `bin/schliessen.php` mitbringt. Bei einer App ohne diese Datei tut der Dienst
+  nichts und meldet keinen Fehler. Es braucht keine Zeile in der Ziel-Datei.
+- Die Ausgabe landet im Protokoll des Servers. Sie nennt nur die Uhrzeit und die Zahl der geschlossenen Tage, keine
+  IP und keinen Namen.
+- Fällt der Zeitplan einmal aus, holt die App den Lauf beim nächsten Aufruf selbst nach.
+
+Nachsehen, ob er läuft (auf dem Server als `root`; der erste Befehl zeigt den letzten und den nächsten Lauf):
+
+```bash
+systemctl list-timers 'app-*-taeglich.timer'
+journalctl -u app-NAME-taeglich.service -n 20
+```
+
+Für eine App abschalten:
+
+```bash
+systemctl disable --now app-NAME-taeglich.timer
+```
+
+Ein erneuter Lauf von `server/einrichten.sh` (auch mit `--nur-app`) schaltet ihn wieder ein. Eine App, die schon vor
+diesem Zeitplan angelegt wurde, bekommt ihn mit genau so einem Lauf.
+
+## Eine weitere App auf demselben Server
+
+Für die neue App eine eigene Ziel-Datei anlegen (anderer `APP`-Name, andere `DOMAIN`), dann:
+
+```bash
+server/einrichten.sh --nur-app --ziel privat/ziel-andere-app.env
+```
+
+Die anderen Apps werden dabei nicht angefasst.
+
+## Aufbau auf dem Server
+
+```text
+/srv/apps/NAME/app/       der Code; im Netz sichtbar ist nur app/public/
+/srv/apps/NAME/app/keine-nachtsicherung   der Schalter, falls die App ihn mitbringt (kommt mit dem Code)
+/srv/apps/NAME/data/      die Datenbank           (wird beim Einspielen nie angefasst)
+/srv/apps/NAME/data/php-fehler.log   PHP-Fehler der App (14 Tage, logrotate)
+/srv/apps/NAME/config/env Zugangsdaten            (wird beim Einspielen nie angefasst)
+/srv/apps/NAME/kita/      Ordner der Kita: logo.png, kita.txt (kommt beim Einspielen aus privat/kita/)
+/etc/systemd/system/app-NAME-taeglich.{service,timer}   der tägliche Lauf um 04:10
+/var/backups/apps/NAME/   die Sicherungen (mit dem Schalter nur die Kopien vor dem Einspielen, höchstens 2 Tage lang)
+```
+
+Jede App läuft unter einem eigenen Benutzer `app-NAME` und sieht nur ihren eigenen Ordner.
+
+## Was die App dafür können muss
+
+Die App bekommt ihre Pfade vom Server gesagt und baut keinen Pfad fest ein:
+
+- `APP_DATA_DIR`: der Ordner für die Datenbank. Die Datei muss auf `.sqlite`, `.sqlite3` oder `.db` enden, sonst wird sie nicht gesichert.
+- `APP_ENV_FILE`: die Datei mit den Zugangsdaten.
+- `APP_KITA_DIR`: der Ordner der Kita (Logo, Name). Er liegt außerhalb von `public/`; das Logo gibt die App selbst aus.
+  Ein Logo, das die Technik in der App hochlädt, liegt im Datenordner (`logo-hochgeladen.png` oder `.jpg`) und
+  übersteht das Einspielen; es geht vor `logo.png` aus dem Ordner der Kita. Ebenso das Favicon (`favicon.png` oder
+  `favicon.ico`). Die Sicherung am Server nimmt beide mit, in einer eigenen Datei `STEMPEL-bilder.tar.gz` neben der
+  Datenbank (siehe unten); der Download „Datensicherung herunterladen“ in der App enthält nur die Datenbank.
+- Im Netz sichtbar ist nur der Ordner `public/` des Repositorys.
+
+## Eine Sicherung zurückholen
+
+Auf dem Server, als `root`. Die Namen der Sicherungen zeigt der erste Befehl:
+
+```bash
+ls -l /var/backups/apps/NAME/
+```
+
+Die laufende Datenbank wird nie an Ort und Stelle überschrieben. Der Weg:
+
+1. PHP und den täglichen Lauf der App anhalten. PHP-FPM gilt für alle Apps des Servers; sie sind für diese Minute nicht
+   erreichbar. Nicht gerade um 02:30 (nächtliche Sicherung).
+
+   ```bash
+   PHP_DIENST="php$(php -r 'echo PHP_MAJOR_VERSION, ".", PHP_MINOR_VERSION;')-fpm"
+   systemctl stop app-NAME-taeglich.timer "$PHP_DIENST"
+   ```
+
+2. Den jetzigen Stand sichern, falls man doch zurück will (er steht danach als neueste Datei in der Liste oben; bei einer
+   App mit `keine-nachtsicherung` höchstens 2 Tage lang):
+
+   ```bash
+   apps-sicherung NAME
+   ```
+
+3. Die Sicherung neben die Datenbank entpacken und prüfen. Weiter nur, wenn `Prüfung ok` erscheint:
+
+   ```bash
+   cd /srv/apps/NAME/data && gunzip -c /var/backups/apps/NAME/DATEI.gz > app.sqlite.neu && [ "$(sqlite3 app.sqlite.neu 'PRAGMA integrity_check;')" = ok ] && echo "Prüfung ok"
+   ```
+
+4. Austauschen. Ein liegen gebliebenes Journal der alten Datei (`app.sqlite-journal`) muss weg, sonst würde SQLite es auf
+   die zurückgeholte Datei anwenden:
+
+   ```bash
+   cd /srv/apps/NAME/data && rm -f app.sqlite-journal && chown app-NAME:app-NAME app.sqlite.neu && chmod 600 app.sqlite.neu && mv app.sqlite.neu app.sqlite
+   ```
+
+5. Wieder starten:
+
+   ```bash
+   systemctl start "$PHP_DIENST" app-NAME-taeglich.timer
+   ```
+
+Sagt die Prüfung in Schritt 3 etwas anderes als `ok`, die Datei `app.sqlite.neu` löschen, eine andere Sicherung nehmen
+und Schritt 3 wiederholen; die laufende Datenbank ist bis dahin unberührt. PHP danach in jedem Fall wieder starten.
+
+Die Sicherungen liegen auf demselben Server; fällt der ganze Server aus, sind sie mit weg.
+
+Das hochgeladene Logo und das Favicon liegen, falls es sie gab, in einer eigenen Datei, die auf `-bilder.tar.gz` endet.
+So kommen sie zurück in den Datenordner (STEMPEL ist der Anfang des Namens aus der Liste oben, etwa `20261203-023000`):
+
+```bash
+cd /srv/apps/NAME/data && tar -xzf /var/backups/apps/NAME/STEMPEL-bilder.tar.gz && chown -h app-NAME:app-NAME $(tar -tzf /var/backups/apps/NAME/STEMPEL-bilder.tar.gz)
+```
+
+Das überschreibt Logo und Favicon mit demselben Namen; danach zeigt die App sie wieder. `chown -h` ändert bei einem
+Link nur den Link selbst, nie die Datei, auf die er zeigt. Diese Bilder-Sicherung gibt es
+erst, wenn das Server-Skript neu eingerichtet ist: nach dem nächsten `server/einrichten.sh` (ohne `--nur-app`).
+
+Bei einer App mit dem Schalter `keine-nachtsicherung` liegen dort nur die Kopien vor dem Einspielen, höchstens 2 Tage lang.
+Alles Ältere gibt es nur noch im Backup des Anbieters, und daraus kommt immer der ganze Server zurück.
+
+## Tests
+
+```bash
+server/tests/test.sh
+```
+
+Die Tests laufen auf dem Mac ohne Server und ohne Netz. Nicht abgedeckt ist der echte Lauf auf einem Ubuntu-Server.

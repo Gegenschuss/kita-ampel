@@ -1,0 +1,8 @@
+# Schalter für den Server: Diese App bekommt keine nächtliche Sicherung.
+#
+# Liegt diese Datei im Code der App auf dem Server (/srv/apps/NAME/app/), lässt
+# das nächtliche Skript apps-sicherung die App aus. Vor jedem Einspielen sichert
+# server/einspielen.sh die Datenbank trotzdem; diese Kopie wird nach 2 Tagen
+# (KOPIE_TAGE in server/remote/server-einrichten.sh) entfernt.
+# Die Datei kommt mit jedem Einspielen mit; wer sie löscht, schaltet die
+# nächtliche Sicherung (30 Tage) wieder ein. Der Inhalt zählt nicht.

@@ -1,0 +1,497 @@
+/* Notbetreuung: zuerst fürs Handy, ohne fremde Schriften oder Dateien.
+   Vorgabe-Farben (die Technik kann sie ändern): Orange #f49717, Grün #84bc00, Grau #9d9d9c.
+   Für Schrift und Knöpfe dunklere Töne derselben Farben, damit es lesbar bleibt.
+   Die Ampel-Farben (Rot, Gelb, Grün) sind Signale und bleiben, wie sie sind.
+   Drei Variablen kann die Technik auf ihrer Seite ändern: --orange und --hausgruen
+   (die zwei Hausfarben) und --knopf. Dann bindet jede Seite nach dieser Datei
+   /farben.css ein, das nur diese drei setzt; ohne eigene Farben gilt, was hier steht. */
+
+:root {
+  --grund: #f6f6f4;
+  --karte: #ffffff;
+  --text: #3b3b3a;
+  --leise: #666665;
+  --linie: #dcdcd9;
+  --orange: #f49717;
+  --orange-text: #a85600;
+  --orange-hell: #fdeed8;
+  --hausgruen: #84bc00;
+  --gruen: #1f7a4d;
+  --gruen-hell: #dff1e6;
+  --gelb: #8a5a00;
+  --gelb-hell: #fdeec7;
+  --rot: #a3261d;
+  --rot-hell: #f9dedb;
+  --grau-hell: #ececea;
+  --knopf: #4a7600;
+  --knopf-text: #ffffff;
+}
+
+* { box-sizing: border-box; }
+
+html { -webkit-text-size-adjust: 100%; }
+
+body {
+  margin: 0;
+  background: var(--grund);
+  color: var(--text);
+  font: 17px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+
+.haus { background: #fff; border-bottom: 3px solid var(--orange); }
+.haus-innen { max-width: 40rem; margin: 0 auto; padding: 0.7rem 0.75rem 0.6rem; }
+body.leitung .haus-innen { max-width: 52rem; }
+body.leitung.breit main, body.leitung.breit .haus-innen { max-width: none; }
+.haus .logo { display: block; width: 13.5rem; max-width: 70%; height: auto; }
+.haus-fuss { height: 0.9rem; background: var(--hausgruen); }
+
+body { min-height: 100vh; display: flex; flex-direction: column; }
+main { flex: 1; width: 100%; }
+
+main {
+  max-width: 40rem;
+  margin: 0 auto;
+  padding: 0.75rem 0.75rem 3rem;
+}
+
+body.leitung main { max-width: 52rem; }
+
+h1 { font-size: 1.45rem; margin: 0; color: var(--orange-text); }
+h2 { font-size: 1.15rem; margin: 0 0 0.5rem; color: var(--orange-text); }
+h3 { font-size: 1rem; margin: 1rem 0 0.35rem; }
+p { margin: 0.4rem 0; }
+a { color: var(--knopf); font-weight: 600; }
+
+.kopf { padding: 0.75rem 0.25rem 0.5rem; }
+.kopf .datum { color: var(--leise); margin: 0.1rem 0 0; }
+
+.karte {
+  background: var(--karte);
+  border: 1px solid var(--linie);
+  border-radius: 0.75rem;
+  padding: 0.9rem;
+  margin: 0.75rem 0;
+}
+
+.karte.mein { border-color: var(--orange); border-width: 2px; }
+
+.leise { color: var(--leise); font-weight: normal; font-size: 0.92em; }
+.zahlen { font-size: 1rem; }
+.frei { background: var(--gelb-hell); color: var(--gelb); border-radius: 0.5rem; padding: 0.5rem 0.65rem; }
+
+.meldung { border-radius: 0.6rem; padding: 0.7rem 0.85rem; margin: 0.75rem 0; font-weight: 600; }
+.meldung.ok { background: var(--gruen-hell); color: var(--gruen); }
+.meldung.fehler { background: var(--rot-hell); color: var(--rot); }
+
+/* Die Ampel: drei Lichter in einem dunklen Gehäuse, eines leuchtet. */
+.karte.ampel { display: flex; gap: 1rem; align-items: center; border-width: 2px; }
+.karte.ampel.rot { border-color: var(--rot); background: var(--rot-hell); }
+.karte.ampel.gelb { border-color: #c98a00; background: var(--gelb-hell); }
+.karte.ampel.gruen { border-color: var(--gruen); background: var(--gruen-hell); }
+.karte.ampel h2 { font-size: 1.45rem; margin-bottom: 0.25rem; }
+.karte.ampel.rot h2 { color: var(--rot); }
+.karte.ampel.gelb h2 { color: var(--gelb); }
+.karte.ampel.gruen h2 { color: var(--gruen); }
+.ampeltext { flex: 1; min-width: 0; }
+.ampeltext .hinweis { background: #fff; border-radius: 0.5rem; padding: 0.5rem 0.65rem; overflow-wrap: anywhere; }
+
+.lichter {
+  flex: none;
+  display: grid;
+  gap: 0.45rem;
+  padding: 0.55rem;
+  background: #1f2a2e;
+  border-radius: 1.6rem;
+  align-self: flex-start;
+}
+.licht { display: block; width: 2.4rem; height: 2.4rem; border-radius: 50%; background: #46535a; }
+.licht.rot.an { background: #e0352b; box-shadow: 0 0 0.8rem rgba(224, 53, 43, 0.75); }
+.licht.gelb.an { background: #f5b800; box-shadow: 0 0 0.8rem rgba(245, 184, 0, 0.75); }
+.licht.gruen.an { background: #2fae62; box-shadow: 0 0 0.8rem rgba(47, 174, 98, 0.75); }
+.licht.klein { display: inline-block; width: 0.75rem; height: 0.75rem; margin-right: 0.4rem; box-shadow: none; vertical-align: -0.03rem; }
+
+/* Bei Grün und Gelb und auf der offenen Ampel (ohne Link) steht die Ampel allein auf der Seite: größer. */
+body.ampel-gruen .karte.ampel, body.ampel-gelb .karte.ampel, body.offene-ampel .karte.ampel { padding: 1.25rem 1rem; }
+body.ampel-gruen .licht:not(.klein), body.ampel-gelb .licht:not(.klein), body.offene-ampel .licht:not(.klein) { width: 3.2rem; height: 3.2rem; }
+
+/* Text nur für Vorlese-Programme */
+.nur-lesen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* Marken für den Stand eines Kindes */
+.marke {
+  display: inline-block;
+  border-radius: 999px;
+  padding: 0.12rem 0.6rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  white-space: nowrap;
+  background: var(--grau-hell);
+  color: var(--leise);
+}
+.marke.sicher { background: var(--gruen-hell); color: var(--gruen); }
+.marke.not { background: var(--gelb-hell); color: var(--gelb); }
+.marke.gestrichen, .marke.weggefallen { background: var(--rot-hell); color: var(--rot); }
+
+/* Listen */
+ul.liste, ul.verlauf, ul.kommentare { list-style: none; margin: 0.25rem 0; padding: 0; }
+ul.liste li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.45rem 0;
+  border-bottom: 1px solid var(--linie);
+}
+ul.liste li:last-child { border-bottom: 0; }
+ul.liste li.eigen { font-weight: 700; }
+
+ul.verlauf li { padding: 0.45rem 0; border-bottom: 1px solid var(--linie); }
+ul.verlauf li:last-child { border-bottom: 0; }
+/* Technik: lange Meldungen und Stellen im Code brechen um, statt über den Rand zu ragen. */
+.umbruch { overflow-wrap: anywhere; }
+ul.verlauf li.zurueck .was { text-decoration: line-through; color: var(--leise); }
+/* IP hinter Schritten der Eltern (nur Leitung): klein, grau; lange IPv6 brechen um. */
+.ip { color: var(--leise); font-size: 0.85em; font-weight: normal; overflow-wrap: anywhere; word-break: break-word; }
+.zeit { color: var(--leise); font-variant-numeric: tabular-nums; font-size: 0.9em; }
+
+ul.kommentare li { padding: 0.5rem 0; border-bottom: 1px solid var(--linie); }
+ul.kommentare .von { font-weight: 600; margin-bottom: 0; }
+ul.kommentare p { overflow-wrap: anywhere; }
+
+/* Eltern bei Rot am Handy: der neueste Kommentar als kurze Zeile unter der Ampel. */
+.kommentar-kurz {
+  background: var(--karte);
+  border: 1px solid var(--linie);
+  border-radius: 0.6rem;
+  padding: 0.3rem 0.75rem;
+  margin: 0.25rem 0 0.5rem;
+  font-size: 0.95em;
+  overflow-wrap: anywhere;
+}
+.kommentar-kurz .von { font-weight: 600; }
+.kommentar-kurz a { display: inline-block; padding: 0.6rem 0; white-space: nowrap; }
+
+.kind { padding: 0.5rem 0; border-bottom: 1px solid var(--linie); }
+.kind .name { font-size: 1.1rem; margin: 0; }
+/* Ein Angebot zum Tauschen bei „Mein Kind“ */
+.angebot { border-left: 3px solid var(--orange); padding: 0.1rem 0 0.1rem 0.6rem; margin: 0.5rem 0; }
+.angebot p { margin: 0.2rem 0; }
+
+details { margin: 0.5rem 0; }
+summary { cursor: pointer; padding: 0.35rem 0; color: var(--knopf); font-weight: 600; }
+details.zeile { border-bottom: 1px solid var(--linie); margin: 0; }
+details.zeile summary { color: var(--text); font-weight: 600; }
+
+/* Fragen und Antworten auf der Eltern-Seite */
+.faq details.zeile:last-child { border-bottom: 0; }
+.faq details.zeile p { margin: 0.1rem 0 0.8rem; }
+
+/* Anleitung „Mitteilung aufs Handy bei Rot“ über den Fragen und Antworten */
+.ntfy-anleitung details.zeile { border-bottom: 0; }
+.ntfy-anleitung ol { margin: 0.3rem 0 0.8rem; padding-left: 1.4rem; }
+.ntfy-anleitung li { margin: 0.35rem 0; }
+.ntfy-anleitung code { user-select: all; overflow-wrap: anywhere; padding: 0 0.2rem; border: 1px solid var(--linie); border-radius: 0.25rem; }
+
+/* Formulare */
+form.stapel { display: grid; gap: 0.6rem; margin: 0.5rem 0; }
+form.reihe { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: end; margin: 0.5rem 0; }
+form.inline { display: inline-block; margin: 0.2rem 0.3rem 0.2rem 0; }
+
+label { display: grid; gap: 0.2rem; font-size: 0.92rem; color: var(--leise); }
+label.haken { display: flex; gap: 0.55rem; align-items: center; font-size: 1rem; color: var(--text); padding: 0.4rem 0; }
+label.haken input { width: 1.35rem; height: 1.35rem; flex: none; }
+
+input[type="text"], input[type="password"], input[type="number"], input[type="date"], input[type="time"], select, textarea {
+  font: inherit;
+  color: var(--text);
+  background: #fff;
+  border: 1px solid #b4b4b1;
+  border-radius: 0.5rem;
+  padding: 0.5rem 0.6rem;
+  min-height: 2.75rem;
+  width: 100%;
+  max-width: 100%;
+}
+input[type="color"] { width: 4.5rem; height: 2.75rem; padding: 0.15rem; border: 1px solid #b4b4b1; border-radius: 0.5rem; background: #fff; }
+input[type="file"] { font: inherit; color: var(--text); max-width: 100%; }
+form.reihe input[type="number"] { width: 6rem; }
+form.reihe input[type="date"], form.reihe input[type="time"] { width: auto; }
+input.link { font-size: 0.9rem; }
+/* Link für die Eltern: Feld und „Kopieren“ in einer Zeile; der Link bleibt im Feld und bricht nicht um. */
+.link-feld { display: flex; gap: 0.5rem; align-items: center; margin: 0.35rem 0; }
+.link-feld input.link { flex: 1 1 auto; min-width: 0; }
+.link-feld .knopf { flex: none; }
+.knopf[hidden] { display: none; }
+.eltern-link h3 { font-size: 1rem; margin: 0.9rem 0 0.2rem; }
+/* Seite des Teams (nur lesen): je Bereich eine Überschrift, darunter die zwei Listen. */
+.team-tag h3 { font-size: 1.1rem; margin: 1rem 0 0.3rem; padding-top: 0.6rem; border-top: 1px solid var(--linie); }
+.team-tag h4 { font-size: 0.95rem; margin: 0.6rem 0 0.2rem; }
+.team-tag .hinweis.abholung { background: var(--orange-hell); border-radius: 0.5rem; padding: 0.4rem 0.65rem; margin: 0.3rem 0; }
+.team-kinder { margin: 0 0 0.35rem; padding-left: 1.3rem; }
+.team-kinder li { margin: 0.1rem 0; }
+textarea { resize: vertical; }
+
+fieldset.wahl { border: 1px solid var(--linie); border-radius: 0.5rem; margin: 0; padding: 0.3rem 0.7rem 0.5rem; }
+fieldset.wahl legend { font-weight: 600; padding: 0 0.3rem; }
+
+.knopf {
+  font: inherit;
+  font-weight: 600;
+  min-height: 2.75rem;
+  padding: 0.5rem 1rem;
+  border-radius: 0.6rem;
+  border: 2px solid var(--knopf);
+  background: var(--knopf);
+  color: var(--knopf-text);
+  cursor: pointer;
+}
+.knopf.zweit { background: #fff; color: var(--knopf); }
+.knopf.warn { background: #fff; color: var(--rot); border-color: var(--rot); }
+.knopf.klein { min-height: 2.25rem; padding: 0.25rem 0.7rem; font-size: 0.9rem; }
+
+a:focus-visible, .knopf:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible {
+  outline: 3px solid var(--orange);
+  outline-offset: 2px;
+}
+
+/* Hilfe der Leitung: ein „?“ an jeder Karte öffnet ein kleines Fenster.
+   Das Fenster ist ein Popover des Browsers (ohne JavaScript): Esc oder ein Tipp
+   daneben schließt es. Kennt ein Browser kein Popover, steht der Text in der Karte. */
+.seite-zweck { color: var(--leise); margin: 0 0.25rem 0.5rem; }
+/* Die Ampel-Karte bleibt Flex (Gehäuse links, Text daneben); ihr „?“ steht im Text-Teil. */
+body.leitung .karte:not(.ampel) { display: flow-root; }
+.hilfe-knopf {
+  font: inherit;
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  flex: none;
+  border-radius: 50%;
+  border: 2px solid var(--knopf);
+  background: #fff;
+  color: var(--knopf);
+  cursor: pointer;
+}
+.hilfe-knopf:hover { background: var(--knopf); color: var(--knopf-text); }
+.hilfe-knopf.ecke { float: right; margin: -0.2rem -0.2rem 0 0.6rem; }
+.hilfe-knopf:focus-visible { outline: 3px solid var(--orange); outline-offset: 2px; }
+.hilfe-zeile { display: flex; align-items: center; justify-content: flex-end; gap: 0.5rem; color: var(--leise); font-size: 0.92rem; margin: 0.6rem 0 0; }
+.hilfe {
+  width: 30rem;
+  max-width: calc(100% - 2rem);
+  max-height: calc(100% - 2rem);
+  overflow: auto;
+  overflow-wrap: break-word;
+  margin: auto;
+  padding: 1rem 1.1rem;
+  border: 2px solid var(--orange);
+  border-radius: 0.75rem;
+  background: var(--karte);
+  color: var(--text);
+  box-shadow: 0 0.5rem 2rem rgba(0, 0, 0, 0.25);
+}
+.hilfe::backdrop { background: rgba(31, 42, 46, 0.35); }
+.hilfe .hilfe-titel { margin: 0 0 0.4rem; font-size: 1.1rem; color: var(--orange-text); }
+.hilfe p { margin: 0 0 0.8rem; }
+
+/* Auslösen: der Knopf öffnet ein Fenster mit Warnhinweis und dem Feld für „rot“
+   (Popover wie bei der Hilfe, ohne JavaScript). Kennt ein Browser kein Popover,
+   steht der Inhalt im Formular. */
+.bestaetigen {
+  width: 30rem;
+  max-width: calc(100% - 2rem);
+  max-height: calc(100% - 2rem);
+  overflow: auto;
+  overflow-wrap: break-word;
+  margin: auto;
+  padding: 1rem 1.1rem;
+  border: 2px solid var(--rot);
+  border-radius: 0.75rem;
+  background: var(--karte);
+  color: var(--text);
+  box-shadow: 0 0.5rem 2rem rgba(0, 0, 0, 0.25);
+}
+.bestaetigen::backdrop { background: rgba(31, 42, 46, 0.35); }
+.bestaetigen .bestaetigen-titel { margin: 0 0 0.4rem; font-size: 1.1rem; color: var(--rot); }
+.bestaetigen p { margin: 0 0 0.8rem; }
+.bestaetigen .warnung { font-weight: 600; }
+.bestaetigen label { margin: 0 0 0.8rem; font-size: 1rem; color: var(--text); }
+.bestaetigen .knoepfe { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0; }
+/* Warnung vor dem Reduzieren der Plätze: steht in der Karte, kein Fenster. */
+.bestaetigen.reduzieren, .bestaetigen.sicher-aendern, .bestaetigen.eltern-frage { width: auto; max-width: none; margin: 0.75rem 0; box-shadow: none; }
+a.knopf { display: inline-flex; align-items: center; text-decoration: none; }
+
+/* Andere Tage, Reiter der Leitung */
+nav.tage, nav.reiter { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.25rem 0 0.5rem; }
+nav.tage a, nav.reiter a {
+  text-decoration: none;
+  border: 1px solid var(--linie);
+  background: var(--karte);
+  border-radius: 999px;
+  padding: 0.4rem 0.85rem;
+  font-weight: 600;
+}
+nav.reiter a.aktiv { background: var(--orange); color: #33230a; border-color: var(--orange); }
+
+.werkzeug { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: end; }
+
+table.kinder { width: 100%; border-collapse: collapse; margin: 0.5rem 0; }
+table.kinder th { text-align: left; font-size: 0.85rem; color: var(--leise); padding: 0.3rem 0.25rem; }
+table.kinder td { padding: 0.4rem 0.25rem; border-top: 1px solid var(--linie); vertical-align: middle; }
+table.kinder td.zahl { font-variant-numeric: tabular-nums; }
+
+pre.beispiel, code { font: 0.9rem/1.4 ui-monospace, Menlo, Consolas, monospace; }
+pre.beispiel { background: var(--grau-hell); border-radius: 0.5rem; padding: 0.6rem 0.75rem; overflow-x: auto; }
+
+.fuss { color: var(--leise); font-size: 0.9rem; padding: 0.5rem 0.25rem; }
+
+@media (max-width: 34rem) {
+  table.kinder thead { display: none; }
+  table.kinder tr { display: block; border-top: 1px solid var(--linie); padding: 0.45rem 0; }
+  table.kinder td { display: inline-block; border: 0; padding: 0.1rem 0.5rem 0.1rem 0; }
+  table.kinder td.knoepfe { display: block; }
+}
+
+/* Kalender der Leitung: Kinder untereinander, Werktage nebeneinander. */
+.nur-js { display: none; }
+html.js .nur-js { display: block; }
+html.js .ohne-js { display: none; }
+
+.punkt { display: inline-block; width: 0.8rem; height: 0.8rem; border-radius: 50%; vertical-align: -0.05rem; }
+.punkt.abwesend { background: var(--orange); }
+
+.raster-rahmen { overflow: auto; max-height: 80vh; border: 1px solid var(--linie); border-radius: 0.5rem; margin: 0.5rem 0; }
+ul.abholzeiten { margin: 0.25rem 0 0.75rem; padding-left: 1.25rem; }
+table.raster { border-collapse: separate; border-spacing: 0; font-size: 0.85rem; }
+html.js table.raster { -webkit-user-select: none; user-select: none; }
+table.raster th, table.raster td { border-right: 1px solid var(--grau-hell); border-bottom: 1px solid var(--grau-hell); }
+table.raster thead th { position: sticky; top: 0; z-index: 2; background: var(--karte); font-weight: 600; text-align: center; line-height: 1.2; padding: 0.2rem 0; min-width: 1.9rem; color: var(--leise); }
+table.raster thead tr:nth-child(2) th { top: 1.75rem; }
+table.raster thead th.monat { text-align: left; padding: 0.3rem 0.45rem; height: 1.75rem; color: var(--text); border-left: 2px solid var(--linie); white-space: nowrap; }
+table.raster th.name { position: sticky; left: 0; z-index: 1; background: var(--karte); text-align: left; font-weight: 500; white-space: nowrap; padding: 0.2rem 0.6rem 0.2rem 0.5rem; border-right: 2px solid var(--linie); max-width: 11rem; overflow: hidden; text-overflow: ellipsis; }
+table.raster thead th.name { z-index: 3; top: 0; vertical-align: bottom; color: var(--text); }
+table.raster tr.gruppe th, table.raster tr.gruppe td { background: var(--grund); font-weight: 700; }
+table.raster .woche { border-left: 2px solid var(--linie); }
+table.raster thead th.heute { color: var(--text); box-shadow: inset 0 -3px 0 var(--hausgruen); }
+table.raster .schon { display: block; font-size: 0.6rem; line-height: 1; color: var(--gelb); }
+table.raster td[data-d] { height: 1.9rem; min-width: 1.9rem; text-align: center; padding: 0; position: relative; }
+html.js table.raster td[data-d] { cursor: pointer; }
+html.js table.raster td[data-d]:hover { background: var(--grau-hell); }
+table.raster td.abwesend::after { content: ""; position: absolute; left: 50%; top: 50%; width: 0.85rem; height: 0.85rem; margin: -0.425rem 0 0 -0.425rem; border-radius: 50%; background: var(--orange); }
+table.raster td.zug { background: var(--orange-hell); }
+table.raster td.zug.weg { background: var(--rot-hell); }
+table.raster td.zug.weg::after { opacity: 0.3; }
+table.raster td.wartet::after { opacity: 0.45; }
+/* Der Text steht für Vorlese-Programme in der Zelle, zu sehen ist der Punkt. */
+table.raster .nur-lesen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* ------------------------------------------------------------------
+   Breite Bildschirme. Alle Regeln hier gelten erst ab einer
+   Mindestbreite: am Handy und in schmalen Fenstern bleibt alles, wie
+   es oben steht. Ab 60rem (960px) nutzen die Seiten die Breite:
+   Eltern bei Rot zwei Spalten, Leitung Karten nebeneinander. */
+
+@media (min-width: 60rem) {
+  /* Kopf mit Logo und Inhalt sind gleich breit. */
+  body.ampel-gruen main, body.ampel-gruen .haus-innen,
+  body.ampel-gelb main, body.ampel-gelb .haus-innen { max-width: 46rem; }
+  body.ampel-rot main, body.ampel-rot .haus-innen { max-width: 74rem; }
+  /* Leitung und Technik angemeldet: über die volle Breite, der Rand bleibt. */
+  body.seite-tag main, body.seite-tag .haus-innen,
+  body.seite-kinder main, body.seite-kinder .haus-innen,
+  body.seite-einstellungen main, body.seite-einstellungen .haus-innen,
+  body.seite-technik main, body.seite-technik .haus-innen { max-width: none; }
+
+  /* Knöpfe unter einem Formular so breit wie ihr Text, nicht über die ganze Zeile. */
+  form.stapel > .knopf { justify-self: start; }
+
+  /* Fragen und Antworten: Zeilen nicht länger als etwa 75 Zeichen. */
+  .faq details.zeile p, .ntfy-anleitung details.zeile > * { max-width: 66ch; }
+
+  /* Eltern bei Grün und Gelb: eine ruhige Seite, die Ampel groß in der Mitte. */
+  body.ampel-gruen .karte.ampel, body.ampel-gelb .karte.ampel, body.offene-ampel .karte.ampel { gap: 2rem; padding: 2rem 2.25rem; margin: 1.25rem 0 1rem; }
+  body.ampel-gruen .karte.ampel .lichter, body.ampel-gelb .karte.ampel .lichter, body.offene-ampel .karte.ampel .lichter { gap: 0.6rem; padding: 0.75rem; border-radius: 2.6rem; align-self: center; }
+  body.ampel-gruen .licht:not(.klein), body.ampel-gelb .licht:not(.klein), body.offene-ampel .licht:not(.klein) { width: 4.2rem; height: 4.2rem; }
+  body.ampel-gruen .karte.ampel h2, body.ampel-gelb .karte.ampel h2, body.offene-ampel .karte.ampel h2 { font-size: 2rem; margin-bottom: 0.4rem; }
+  body.ampel-gruen .ampeltext > p, body.ampel-gelb .ampeltext > p, body.offene-ampel .ampeltext > p { font-size: 1.1rem; }
+
+  /* Eltern bei Rot: links Ampel, Mein Kind und Kommentare, rechts die Listen.
+     Die letzte, dehnbare Zeile nimmt die Höhe der Listen auf, damit die
+     Karten links dicht untereinander stehen. */
+  .rot-raster {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: auto auto auto auto 1fr;
+    column-gap: 1.5rem;
+    align-items: start;
+    margin-top: 0.75rem;
+  }
+  .rot-raster > * { grid-column: 1; }
+  .rot-raster > .listen { grid-column: 2; grid-row: 1 / -1; }
+  .rot-raster > .karte, .rot-raster > .listen > .karte { margin: 0 0 1rem; }
+  .rot-raster > nav.tage { margin: -0.25rem 0 1rem; }
+  /* Die kurze Zeile zum neuesten Kommentar nur am Handy: hier stehen die Kommentare links oben. */
+  .kommentar-kurz { display: none; }
+
+  /* Fragen und Antworten bei Rot über die ganze Breite, in zwei Spalten. */
+  body.ampel-rot .faq { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 2rem; align-items: start; }
+  body.ampel-rot .faq > h2, body.ampel-rot .faq > p { grid-column: 1 / -1; }
+  body.ampel-rot .faq details.zeile:last-child { border-bottom: 1px solid var(--linie); }
+
+  /* Leitung, Seiten „Tag“ und „Einstellungen“, und die Technik: die Karten
+     paarweise nebeneinander (Datum | Ampel, U3 | Ü3, Verlauf | Kommentare). */
+  body.seite-tag main, body.seite-einstellungen main, body.seite-technik main {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    column-gap: 1.5rem;
+    align-content: start;
+  }
+  body.seite-tag main > :not(.karte), body.seite-einstellungen main > :not(.karte), body.seite-technik main > :not(.karte) { grid-column: 1 / -1; }
+  body.seite-tag main > .karte, body.seite-einstellungen main > .karte, body.seite-technik main > .karte { margin: 0.75rem 0 0.5rem; }
+  /* Die Tabellen von U3 und Ü3 brauchen Platz: nebeneinander erst ab 80rem (siehe unten). */
+  body.seite-tag main > .bereich { grid-column: 1 / -1; }
+  /* Link für die Eltern: über die ganze Breite, heute und morgen nebeneinander. */
+  body.seite-tag main > .eltern-link { grid-column: 1 / -1; }
+  .link-tage { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 1.5rem; align-items: start; }
+
+  /* Leitung, Seite „Kinder“: je Gruppe eine Spalte, das Formular für ein neues Kind in einer Reihe. */
+  body.seite-kinder .gruppen-spalten { display: grid; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); column-gap: 1.5rem; align-items: start; }
+  body.seite-kinder .karte > form.stapel { grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); align-items: end; }
+}
+
+@media (min-width: 80rem) {
+  body.seite-tag main > .bereich { grid-column: auto; }
+}
+
+/* Link „Datenschutz“ unten auf jeder Seite, die Seite „Datenschutz“ */
+.seiten-fuss { text-align: center; font-size: 0.9rem; margin: 0 auto; padding: 0 0.75rem 1rem; }
+main .seiten-fuss { padding: 0.75rem 0.25rem 0; }
+.karte.datenschutz ul.punkte { margin: 0.4rem 0; padding-left: 1.2rem; }
+.karte.datenschutz ul.punkte li { margin: 0.25rem 0; }
+.leitung-text { overflow-wrap: anywhere; }
+
+/* Aushang mit QR-Code (Leitung > Einstellungen > „Aushang drucken“): am Bildschirm
+   ein weißes Blatt, beim Drucken nur das Blatt auf A4, ohne Fuß und ohne die Karte darüber. */
+.aushang-blatt { background: #fff; border: 1px solid var(--linie); border-radius: 10px; padding: 2rem 1.5rem; text-align: center; color: #000; }
+.aushang-blatt h1 { font-size: 2.4rem; margin: 0.2rem 0 1rem; }
+.aushang-kita { font-size: 1.5rem; font-weight: 700; margin: 0; }
+.aushang-blatt .qr { display: block; width: 100%; max-width: 20rem; height: auto; margin: 0 auto; }
+.aushang-adresse { font-size: 1.3rem; font-weight: 700; margin: 0.6rem 0 1.4rem; overflow-wrap: anywhere; }
+.aushang-satz { font-size: 1.25rem; margin: 0.6rem auto; max-width: 30rem; }
+
+@page { size: A4; margin: 15mm; }
+@media print {
+  body { background: #fff; display: block; min-height: 0; }
+  .nicht-drucken, .seiten-fuss, .haus-fuss { display: none !important; }
+  .haus { border-bottom: 0; }
+  body.aushang main { padding: 0; }
+  .aushang-blatt { border: 0; border-radius: 0; padding: 0; }
+  .aushang-blatt h1 { font-size: 34pt; color: #000; }
+  .aushang-kita { font-size: 22pt; }
+  .aushang-blatt .qr { width: 125mm; max-width: none; }
+  .aushang-adresse { font-size: 16pt; }
+  .aushang-satz { font-size: 16pt; max-width: none; }
+}
