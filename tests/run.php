@@ -147,7 +147,7 @@ const NB_LINKS_NACH_AUSSEN = [
     'https://play.google.com/store/apps/details?id=io.heckel.ntfy',
     'https://apps.apple.com/app/ntfy/id1625396347',
     'https://github.com/Gegenschuss/kita-ampel',
-    'https://gegenschuss.github.io/kita-ampel/demo/rundgang-eltern-1.html',
+    'https://gegenschuss.github.io/kita-ampel/demo/rundgang-eltern-1.html#hier',
 ];
 
 /** Ein erlaubter Link nach außen, genau so im HTML: nur <a href>, ohne Referrer. */

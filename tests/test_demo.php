@@ -33,6 +33,12 @@ const DEMO_TEILE = [
     ], 'Demo, nichts wird gespeichert. | Rundgang: Leitung · Technik | Leitung: Tag · Kinder · Abwesend · Einstellungen · Aushang | Team | Technik | Zur Demo für Eltern →'],
 ];
 
+/** Der Link auf eine Datei der Demo: auf einen Schritt eines Rundgangs mit #hier (dorthin scrollt der Browser), sonst die Datei. */
+function demoLink(string $datei): string
+{
+    return preg_match('/^rundgang-[a-z]+-\\d+\\.html$/', $datei) === 1 ? $datei . '#hier' : $datei;
+}
+
 /** Zu welcher Demo eine Seite gehört (Kürzel aus DEMO_TEILE); null = zu beiden. */
 function demoTeilVon(string $name): ?string
 {
@@ -71,15 +77,15 @@ const DEMO_OHNE_LEISTE = [
 
 /**
  * Die Rundgänge nach Rolle, in dieser Reihenfolge: Kürzel => [Titel, Zahl der Schritte,
- * [Schritt => der Knopf, der weiterführt], [Schritt => Überschrift des Abschnitts bei „Zur Stelle“]].
+ * [Schritt => der Knopf, der weiterführt], [Schritt ohne Ziel => Überschrift des Abschnitts mit id="hier"]].
  */
 const DEMO_RUNDGAENGE = [
     'eltern' => ['Eltern', 5, [3 => 'Platz abgeben', 4 => 'Freien Platz nehmen'],
-        [1 => 'Ampel auf Gelb', 2 => 'Mein Kind', 3 => 'Mein Kind', 4 => 'Mein Kind', 5 => 'Mitteilung aufs Handy bei Rot']],
+        [1 => 'Ampel auf Gelb', 2 => 'Mein Kind', 5 => 'Mitteilung aufs Handy bei Rot']],
     'leitung' => ['Leitung', 8, [1 => 'Importieren', 2 => 'Eintragen', 3 => 'Ampel auf Gelb schalten', 4 => 'Auslösen', 7 => 'Tag sperren und zählen'],
         [6 => 'Verlauf', 8 => 'Aushang']],
     'technik' => ['Technik', 4, [2 => 'Probe senden', 3 => 'Farben speichern'],
-        [1 => 'So geht’s', 2 => 'Ntfy', 3 => 'Logo', 4 => 'Datensicherung herunterladen']], // Technik 1: die Zeile „So geht’s“ oben
+        [1 => 'So geht’s', 4 => 'Datensicherung herunterladen']], // Technik 1: die Zeile „So geht’s“ oben
 ];
 
 /** Die Seiten des früheren Rundgangs „Von Grün zu Rot“: Weiterleitungen auf den Rundgang Leitung, ohne Leiste. */
@@ -165,7 +171,7 @@ test('Demo: jede Seite ohne Skript und ohne Netz, alle Links auf Dateien der Dem
     }
     foreach (DEMO_TEILE as [$start, $ziele]) {
         foreach (array_merge($ziele, ['datenschutz.html', 'impressum.html']) as $ziel) {
-            wahr(strpos($seiten[$start], 'href="' . $ziel . '"') !== false, 'Von der Startseite ' . $start . ' aus erreichbar: ' . $ziel);
+            wahr(strpos($seiten[$start], 'href="' . demoLink($ziel) . '"') !== false, 'Von der Startseite ' . $start . ' aus erreichbar: ' . $ziel);
         }
     }
 });
@@ -204,7 +210,7 @@ test('Demo: zwei getrennte Demos, jede Seite zeigt oben nur die Leiste ihrer Dem
             continue;
         }
         [, $ziele, $erwarteterText] = DEMO_TEILE[$teil];
-        gleich($ziele, $m[1], $name . ': nur die Ziele der ' . $teil . '-Demo, in dieser Reihenfolge');
+        gleich(array_map('demoLink', $ziele), $m[1], $name . ': nur die Ziele der ' . $teil . '-Demo, in dieser Reihenfolge');
         gleich($erwarteterText, $text, $name . ': Text der Leiste');
         // Der Link zur anderen Demo steht am Ende, klein und nach rechts gerückt.
         $andere = DEMO_TEILE[$teil === 'eltern' ? 'leitung' : 'eltern'][0];
@@ -214,6 +220,7 @@ test('Demo: zwei getrennte Demos, jede Seite zeigt oben nur die Leiste ihrer Dem
         $erwartet = in_array($name, $alleZiele, true) ? [[$name], ['page']]
             : (strpos($name, 'leitung-tag-') === 0 ? [['leitung-tag.html'], ['true']]
                 : (preg_match('/^rundgang-([a-z]+)-\\d+\\.html$/', $name, $r) === 1 ? [['rundgang-' . $r[1] . '-1.html'], ['true']] : [[], []]));
+        $erwartet[0] = array_map('demoLink', $erwartet[0]);
         gleich($erwartet, [$m[1], $m[2]], $name . ': hervorgehoben');
         gleich(count($erwartet[0]), substr_count($leiste, 'aria-current='), $name . ': nichts sonst hervorgehoben');
     }
@@ -343,7 +350,7 @@ function demoRundgangKastenLesen(string $html): string
     return preg_match('#<section class="demo-rundgang"[^>]*>.*?</section>#s', $html, $m) === 1 ? $m[0] : '';
 }
 
-test('Demo: drei Rundgänge nach Rolle (Eltern, Leitung, Technik) mit Zurück und Weiter, nur der Knopf des Schritts führt weiter, „Zur Stelle“ zeigt auf den Abschnitt, keine Links nach außen', function (): void {
+test('Demo: drei Rundgänge nach Rolle (Eltern, Leitung, Technik) mit Zurück und Weiter, nur der Knopf des Schritts führt weiter, „Zur Stelle“ zeigt auf das Ziel (ohne Ziel auf den Abschnitt), keine Links nach außen', function (): void {
     $seiten = demoSeitenLesen();
     $erwartet = [];
     foreach (DEMO_RUNDGAENGE as $kuerzel => [, $anzahl]) {
@@ -368,7 +375,7 @@ test('Demo: drei Rundgänge nach Rolle (Eltern, Leitung, Technik) mit Zurück un
         $rundgaenge = array_values(array_filter(array_keys(DEMO_RUNDGAENGE), static fn (string $k): bool => demoTeilVon('rundgang-' . $k . '-1.html') === $teil));
         $andere = DEMO_TEILE[$teil === 'eltern' ? 'leitung' : 'eltern'][0];
         gleich(
-            array_merge(array_map(static fn (string $k): string => 'rundgang-' . $k . '-1.html', $rundgaenge), ['#frei', $andere]),
+            array_merge(array_map(static fn (string $k): string => 'rundgang-' . $k . '-1.html#hier', $rundgaenge), ['#frei', $andere]),
             $m[1],
             $start . ': die Rundgänge der Demo, „Frei ansehen“, dann der Weg zur anderen Demo'
         );
@@ -396,18 +403,19 @@ test('Demo: drei Rundgänge nach Rolle (Eltern, Leitung, Technik) mit Zurück un
             $kasten = demoRundgangKastenLesen($html);
             wahr($kasten !== '', $name . ': der Kasten des Rundgangs');
             gleich(1, substr_count($html, 'class="demo-rundgang"'), $name . ': genau ein Kasten');
-            wahr(strpos($html, '</nav>' . $kasten) !== false, $name . ': der Kasten steht gleich unter der Leiste');
+            // Am Ende der Seite: dort bleibt er beim Scrollen unten stehen (sticky) und nimmt ganz unten seinen eigenen Platz ein.
+            wahr(preg_match('#</footer><div class="haus-fuss" aria-hidden="true"></div>' . preg_quote($kasten, '#') . '<div class="demo-dunkel"[^>]*></div></body></html>$#', $html) === 1, $name . ': der Kasten steht am Ende der Seite, dahinter die Abdunkelung');
             wahr(strpos($kasten, 'Rundgang ' . $titel . ' · Schritt ' . $n . ' von ' . $anzahl) !== false, $name . ': „Rundgang ' . $titel . ' · Schritt ' . $n . ' von ' . $anzahl . '“');
             // Zurück und Weiter; nach dem letzten Schritt der nächste Rundgang und „Jetzt frei herumklicken“.
-            $zurueck = $n === 1 ? $startseite : 'rundgang-' . $k . '-' . ($n - 1) . '.html';
-            $weiter = $n < $anzahl ? 'rundgang-' . $k . '-' . ($n + 1) . '.html' : ($naechster !== null ? 'rundgang-' . $naechster . '-1.html' : $startseite . '#frei');
+            $zurueck = $n === 1 ? $startseite : 'rundgang-' . $k . '-' . ($n - 1) . '.html#hier';
+            $weiter = $n < $anzahl ? 'rundgang-' . $k . '-' . ($n + 1) . '.html#hier' : ($naechster !== null ? 'rundgang-' . $naechster . '-1.html#hier' : $startseite . '#frei');
             preg_match_all('/<a href="([^"]*)" rel="(prev|next)"/', $kasten, $m);
             gleich([[$zurueck, $weiter], ['prev', 'next']], [$m[1], $m[2]], $name . ': Zurück und Weiter');
             if ($n === $anzahl) {
                 wahr(strpos($kasten, '>Jetzt frei herumklicken') !== false && strpos($kasten, '<a href="' . $startseite . '#frei"') !== false, $name . ': am Ende „Jetzt frei herumklicken“');
                 wahr($naechster === null || strpos($kasten, 'Zum nächsten Rundgang: ' . DEMO_RUNDGAENGE[$naechster][0]) !== false, $name . ': am Ende „Zum nächsten Rundgang“');
             }
-            // „Zur Stelle“ springt zum Abschnitt des Schritts.
+            // „Zur Stelle“ springt zurück zum Ziel des Schritts (ohne Ziel zu seinem Abschnitt).
             wahr(strpos($kasten, '<a href="#hier"') !== false && substr_count($html, 'id="hier"') === 1, $name . ': „Zur Stelle“ und genau eine Stelle');
             if (isset($stellen[$n])) {
                 $start = (int) strpos($html, 'id="hier"');
@@ -415,8 +423,8 @@ test('Demo: drei Rundgänge nach Rolle (Eltern, Leitung, Technik) mit Zurück un
                 wahr(strpos(substr($html, $start, (int) $ende - $start), '<h2>' . $stellen[$n] . '</h2>') !== false, $name . ': die Stelle ist der Abschnitt „' . $stellen[$n] . '“');
             }
             // Der Knopf des Schritts ist ein Link auf den nächsten Schritt; alle Formulare bleiben ohne Wirkung.
-            preg_match_all('/<a class="knopf[^"]*" href="(rundgang-[a-z]+-\d+\.html)"[^>]*>([^<]*)<\/a>/', $html, $knopf);
-            gleich(isset($knoepfe[$n]) ? [['rundgang-' . $k . '-' . ($n + 1) . '.html'], [$knoepfe[$n]]] : [[], []], [$knopf[1], $knopf[2]], $name . ': nur der Knopf des Schritts führt weiter');
+            preg_match_all('/<a class="knopf[^"]*" href="(rundgang-[a-z]+-\d+\.html#hier)"[^>]*>([^<]*)<\/a>/', $html, $knopf);
+            gleich(isset($knoepfe[$n]) ? [['rundgang-' . $k . '-' . ($n + 1) . '.html#hier'], [$knoepfe[$n]]] : [[], []], [$knopf[1], $knopf[2]], $name . ': nur der Knopf des Schritts führt weiter');
             gleich(substr_count($html, '<form'), substr_count($html, '<form onsubmit="return false"'), $name . ': kein Formular schickt etwas ab');
             // Keine Links nach außen: nur Dateien der Demo, Anker und der Link zum Quellcode.
             preg_match_all('/\b(?:href|action|formaction)="([^"]*)"/', demoOhneQuellcode($html, $name), $m);
@@ -438,7 +446,7 @@ test('Demo: drei Rundgänge nach Rolle (Eltern, Leitung, Technik) mit Zurück un
     }
     wahr(strpos($seiten['rundgang-eltern-4.html'], '1 Platz ist frei.') !== false, 'Eltern 4: ein Platz ist frei');
     wahr(strpos($seiten['rundgang-eltern-5.html'], 'Der Platz ist belegt.') !== false, 'Eltern 5: Meldung der App');
-    wahr(preg_match('/<section class="karte ntfy-anleitung" id="hier"><details open class="klappe" id="ntfy">/', $seiten['rundgang-eltern-5.html']) === 1, 'Eltern 5: die Anleitung für Ntfy ist offen, „Zur Stelle“ zeigt dorthin');
+    wahr(preg_match('/<section class="karte ntfy-anleitung" id="hier" style="scroll-margin-top:1em"><details open class="klappe" id="ntfy">/', $seiten['rundgang-eltern-5.html']) === 1, 'Eltern 5: die Anleitung für Ntfy ist offen, „Zur Stelle“ zeigt dorthin');
     wahr(strpos($seiten['rundgang-eltern-5.html'], 'Fragen und Antworten') !== false, 'Eltern 5: die Fragen und Antworten');
 
     // Leitung: Gelb, Auslösen mit ausgefülltem Formular, dann Rot mit vergebenen Plätzen, Ntfy und Mail.
@@ -464,11 +472,61 @@ test('Demo: die alten Seiten des Rundgangs (rundgang-1.html bis rundgang-6.html)
         $datei = nb_wurzel() . '/docs/demo/' . $name;
         wahr(is_file($datei), $name . ' gibt es');
         $html = (string) file_get_contents($datei);
-        wahr(strpos($html, '<meta http-equiv="refresh" content="0; url=' . $ziel . '">') !== false, $name . ': leitet weiter auf ' . $ziel);
+        wahr(strpos($html, '<meta http-equiv="refresh" content="0; url=' . $ziel . '#hier">') !== false, $name . ': leitet weiter auf ' . $ziel . '#hier');
         wahr(is_file(nb_wurzel() . '/docs/demo/' . $ziel), $name . ': das Ziel gibt es');
         gleich(0, preg_match('/<script\b/i', $html), $name . ': kein Skript');
         preg_match_all('/\bhref="([^"]*)"/', $html, $m);
-        gleich([$ziel, 'index.html'], $m[1], $name . ': ein Link zum Ziel und einer zum Start, nichts nach außen');
+        gleich([$ziel . '#hier', 'index.html'], $m[1], $name . ': ein Link zum Ziel und einer zum Start, nichts nach außen');
+    }
+});
+
+/** Der Tag (bis „>“), in dem id="hier" steht ('' = keiner). */
+function demoHierTag(string $html): string
+{
+    $stelle = strpos($html, ' id="hier"');
+    if ($stelle === false) {
+        return '';
+    }
+    $start = (int) strrpos(substr($html, 0, $stelle), '<');
+    return substr($html, $start, (int) strpos($html, '>', $stelle) - $start + 1);
+}
+
+test('Demo: jeder Rundgang-Schritt zeigt beim Öffnen sein Ziel (jeder Link auf einen Schritt endet auf #hier, id="hier" am Ziel, sonst am Abschnitt, mit scroll-margin; der Kasten bleibt stehen)', function (): void {
+    // Jeder Weg zu einem Schritt: Weiter, Zurück, der Knopf des Schritts, die Leiste, die Startseiten, der nächste Rundgang,
+    // die Weiterleitungen (auch ihr refresh), der Hinweis auf der Eltern-Seite (App und Demo) und die Links im Handbuch.
+    $quellen = [];
+    foreach (glob(nb_wurzel() . '/docs/demo/*.html') ?: [] as $datei) {
+        $quellen[basename($datei)] = (string) file_get_contents($datei);
+    }
+    $quellen['docs/HANDBUCH.md'] = (string) file_get_contents(nb_wurzel() . '/docs/HANDBUCH.md');
+    $quellen['Ansicht::RUNDGANG_ELTERN'] = 'href="' . Ansicht::RUNDGANG_ELTERN . '"';
+    $gezaehlt = 0;
+    foreach ($quellen as $name => $text) {
+        preg_match_all('/(?:href="|url=|\]\()((?:[^"()\s]*\/)?rundgang-[a-z]+-\d+\.html[^"()\s]*)["\)]/', $text, $m);
+        foreach ($m[1] as $ziel) {
+            $gezaehlt++;
+            wahr(substr($ziel, -strlen('.html#hier')) === '.html#hier', $name . ': der Link ' . $ziel . ' endet auf #hier');
+        }
+    }
+    wahr($gezaehlt > 100, 'Links auf Schritte gefunden: ' . $gezaehlt);
+
+    $seiten = demoSeitenLesen();
+    foreach (DEMO_RUNDGAENGE as $k => [, $anzahl, $knoepfe]) {
+        for ($n = 1; $n <= $anzahl; $n++) {
+            $name = 'rundgang-' . $k . '-' . $n . '.html';
+            $html = $seiten[$name] ?? '';
+            gleich(1, substr_count($html, 'id="hier"'), $name . ': genau ein id="hier"');
+            $tag = demoHierTag($html);
+            $ziele = substr_count($html, 'data-demo-ziel');
+            if ($ziele > 0 || isset($knoepfe[$n]) || isset(DEMO_ZIEL_ANDERS[$name])) {
+                wahr(strpos($tag, ' data-demo-ziel') !== false, $name . ': id="hier" sitzt am Ziel: ' . $tag);
+            } else {
+                wahr(strpos($tag, '<section ') === 0, $name . ': ohne Ziel sitzt id="hier" am Abschnitt: ' . $tag);
+            }
+            wahr(preg_match('/ style="[^"]*scroll-margin-top:[^"]*"/', $tag) === 1, $name . ': das Ziel hat ein scroll-margin: ' . $tag);
+            // Der Kasten mit dem Text des Schritts bleibt beim Scrollen am unteren Rand stehen.
+            wahr(preg_match('/^<section class="demo-rundgang"[^>]* style="position:sticky;bottom:/', demoRundgangKastenLesen($html)) === 1, $name . ': der Kasten bleibt stehen (sticky unten)');
+        }
     }
 });
 
@@ -583,7 +641,7 @@ test('Eltern-Seite: oben der Hinweis auf den Rundgang Eltern (einmal je Gerät, 
     $hinweis = '<aside class="rundgang-hinweis" id="rundgang-hinweis" hidden><p>Neu hier? '
         . '<a href="' . Ansicht::RUNDGANG_ELTERN . '" rel="noopener noreferrer" target="_blank">Schau dir den kurzen Rundgang an.</a></p>'
         . '<a class="zu" href="#rundgang-hinweis" role="button" aria-label="Hinweis schließen">✕</a></aside>';
-    gleich('https://gegenschuss.github.io/kita-ampel/demo/rundgang-eltern-1.html', Ansicht::RUNDGANG_ELTERN, 'Link auf den Rundgang Eltern der öffentlichen Demo');
+    gleich('https://gegenschuss.github.io/kita-ampel/demo/rundgang-eltern-1.html#hier', Ansicht::RUNDGANG_ELTERN, 'Link auf den Rundgang Eltern der öffentlichen Demo');
     foreach (['2026-12-07' => 'gelb', '2026-12-08' => 'grün'] as $datum => $farbe) {
         $html = $ansicht->eltern('/', $datum, '2026-12-07', ['2026-12-07'], [], null);
         gleich(1, substr_count($html, $hinweis), 'Eltern-Seite (' . $farbe . '): der Hinweis genau einmal, versteckt (ohne Skript keiner)');
@@ -612,7 +670,7 @@ test('Eltern-Seite: oben der Hinweis auf den Rundgang Eltern (einmal je Gerät, 
         $eltern = $name === 'index.html' || strpos($name, 'tag-') === 0;
         gleich($eltern ? 1 : 0, substr_count($html, 'class="rundgang-hinweis"'), $name . ': Hinweis ' . ($eltern ? 'genau einmal' : 'keiner'));
         if ($eltern) {
-            wahr(strpos($html, '<aside class="rundgang-hinweis" id="rundgang-hinweis"><p>Neu hier? <a href="rundgang-eltern-1.html" rel="noopener noreferrer" target="_blank">') !== false, $name . ': Hinweis sichtbar, Link auf den Rundgang Eltern der Demo');
+            wahr(strpos($html, '<aside class="rundgang-hinweis" id="rundgang-hinweis"><p>Neu hier? <a href="rundgang-eltern-1.html#hier" rel="noopener noreferrer" target="_blank">') !== false, $name . ': Hinweis sichtbar, Link auf den Rundgang Eltern der Demo');
         }
     }
 
@@ -625,17 +683,17 @@ test('Eltern-Seite: oben der Hinweis auf den Rundgang Eltern (einmal je Gerät, 
             $kasten = demoRundgangKastenLesen($html);
             gleich(1, substr_count($html, 'class="demo-dunkel"'), $name . ': genau eine Abdunkelung');
             wahr(strpos($html, $kasten . $dunkel) !== false, $name . ': die Abdunkelung gleich nach dem Kasten, über der ganzen Seite');
-            wahr(preg_match('/^<section class="demo-rundgang"[^>]* style="position:relative;z-index:1002;/', $kasten) === 1, $name . ': der Kasten liegt über der Abdunkelung');
+            wahr(preg_match('/^<section class="demo-rundgang"[^>]* style="position:sticky;bottom:[^;"]*;z-index:1002;/', $kasten) === 1, $name . ': der Kasten liegt über der Abdunkelung');
             wahr(strpos($kasten, 'box-shadow:') !== false && strpos($kasten, 'border-radius:') !== false, $name . ': der Kasten ist eingeblendet wie eine Karte');
             // Genau ein Ziel, wenn es etwas zu tippen gibt (der Knopf oder das eigene Ziel), sonst keins.
             preg_match_all('/<(a|button)\b[^>]* data-demo-ziel style="position:relative;z-index:1001;[^"]*">([^<]*)</', $html, $m);
             gleich(substr_count($html, 'data-demo-ziel'), count($m[0]), $name . ': jedes Ziel ist hell über der Abdunkelung');
             if (isset(DEMO_ZIEL_ANDERS[$name])) {
-                gleich(1, substr_count($html, DEMO_ZIEL_ANDERS[$name] . ' data-demo-ziel style="'), $name . ': das Ziel ist ' . DEMO_ZIEL_ANDERS[$name]);
+                gleich(1, substr_count($html, DEMO_ZIEL_ANDERS[$name] . ' id="hier" data-demo-ziel style="'), $name . ': das Ziel ist ' . DEMO_ZIEL_ANDERS[$name]);
                 gleich(1, count($m[0]), $name . ': genau ein Ziel');
             } elseif (isset($knoepfe[$n])) {
                 gleich([[$knoepfe[$n]]], [$m[2]], $name . ': genau ein Ziel, der Knopf „' . $knoepfe[$n] . '“');
-                wahr(preg_match('/<a class="knopf[^"]*" href="rundgang-' . $k . '-' . ($n + 1) . '\.html" data-demo-ziel /', $html) === 1, $name . ': das Ziel führt zum nächsten Schritt');
+                wahr(preg_match('/<a class="knopf[^"]*" href="rundgang-' . $k . '-' . ($n + 1) . '\.html#hier" id="hier" data-demo-ziel /', $html) === 1, $name . ': das Ziel führt zum nächsten Schritt');
             } else {
                 gleich(0, count($m[0]), $name . ': ohne Knopf kein Ziel, nur Kasten und Abdunkelung');
             }

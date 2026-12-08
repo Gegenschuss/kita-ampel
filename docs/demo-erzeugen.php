@@ -81,11 +81,17 @@ const DEMO_LINK_STIL = 'display:inline-block;padding:.45em .9em;border:2px solid
 /**
  * Hervorhebung im Rundgang (ohne Skript): eine graue Fläche über der ganzen Seite (sie fängt keine Klicks), darüber
  * der Kasten des Schritts, eingeblendet wie eine Karte, und das Ziel des Schritts (der Knopf, auf den man tippen
- * soll) mit gelbem Rand. Der Kasten steht oben vor der Seite und verdeckt so nie das Ziel.
+ * soll) mit gelbem Rand. Jeder Link auf einen Schritt endet auf #hier (demoSchrittLink): der Browser scrollt das
+ * Ziel (id="hier") nach oben, mit einem Viertel des Bildes darüber (scroll-margin-top); bei einem Schritt ohne
+ * Ziel seinen Abschnitt (DEMO_STELLE_STIL). Der Kasten steht am Ende der Seite und bleibt beim Scrollen am unteren
+ * Rand stehen (sticky): so verdeckt er nie das Ziel, auch nicht ganz unten auf der Seite, denn dort nimmt er seinen
+ * eigenen Platz ein. Ist er am Handy zu hoch, scrollt er in sich (max-height).
  */
 const DEMO_DUNKEL = '<div class="demo-dunkel" aria-hidden="true" style="position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:1000;pointer-events:none"></div>';
-const DEMO_RUNDGANG_STIL = 'position:relative;z-index:1002;margin:.6em;border:2px solid #222;border-radius:.6em;box-shadow:0 .3em 1.2em rgba(0,0,0,.45);';
-const DEMO_ZIEL_STIL = 'position:relative;z-index:1001;box-shadow:0 0 0 4px #fff4c2,0 0 0 7px #222';
+const DEMO_RUNDGANG_STIL = 'position:sticky;bottom:.6em;z-index:1002;margin:.6em;max-height:60vh;overflow:auto;border:2px solid #222;border-radius:.6em;box-shadow:0 .3em 1.2em rgba(0,0,0,.45);';
+const DEMO_ZIEL_STIL = 'position:relative;z-index:1001;box-shadow:0 0 0 4px #fff4c2,0 0 0 7px #222;scroll-margin-top:25vh';
+/** Der Abschnitt eines Schritts ohne Ziel: der Browser scrollt ihn mit etwas Abstand nach oben. */
+const DEMO_STELLE_STIL = 'scroll-margin-top:1em';
 
 /**
  * Die zwei Demos: Kürzel => [Titel, Startseite]. Die Eltern bekommen ihre eigene
@@ -372,7 +378,7 @@ function demoRundgaenge(string $temp, array $tage, string $heute): array
         $fertig += demoRundgangFertig($kuerzel, $bauen($temp . '/rundgang-' . $kuerzel, $heute), $tage, $heute);
     }
     for ($n = 1; $n <= DEMO_RUNDGANG_ALT; $n++) {
-        $fertig['rundgang-' . $n . '.html'] = demoWeiterleitung('rundgang-leitung-1.html', 'Rundgang Leitung');
+        $fertig['rundgang-' . $n . '.html'] = demoWeiterleitung(demoSchrittLink('leitung', 1), 'Rundgang Leitung');
     }
     return $fertig;
 }
@@ -415,10 +421,11 @@ function demoDaten(Notbetreuung $nb, string $heute): array
  * (U3 heute und am Mittwoch, damit es einen Platz zum Tauschen gibt), Platz
  * abgeben, eine andere Familie nimmt ihn, zum Schluss die Mitteilung aufs Handy.
  *
- * Ein Schritt: html (Seite aus Ansicht), text (Satz im Kasten), stelle (wohin
- * „Zur Stelle“ springt, siehe demoStelle), auf (Klappen, die offen stehen),
- * knopf und ab (der Knopf, der weiterführt, gesucht nach ab; er ist das Ziel,
- * das hell bleibt), ziel (ein anderes Ziel als der Knopf: sein Tag bis „>“).
+ * Ein Schritt: html (Seite aus Ansicht), text (Satz im Kasten), auf (Klappen,
+ * die offen stehen), knopf und ab (der Knopf, der weiterführt, gesucht nach ab;
+ * er ist das Ziel, das hell bleibt), ziel (ein anderes Ziel als der Knopf: sein
+ * Tag bis „>“), stelle (nur ohne Ziel: der Abschnitt, zu dem der Schritt scrollt,
+ * siehe demoStelle).
  *
  * @return array<int,array<string,mixed>>
  */
@@ -463,7 +470,6 @@ function demoRundgangEltern(string $ordner, string $heute): array
     // 3. Den Platz abgeben, weitergeben oder tauschen: alles bei „Mein Kind“.
     $schritte[] = [
         'html' => $seite,
-        'stelle' => '<section class="karte mein"',
         'auf' => ['Platz direkt weitergeben an …', 'Platz tauschen …'],
         'knopf' => '<button type="submit" class="knopf zweit">Platz abgeben</button>',
         'ab' => 'name="aktion" value="abgabe"',
@@ -474,7 +480,6 @@ function demoRundgangEltern(string $ordner, string $heute): array
     $nb->schritt($tagId, $abgeben, 'abgabe', 'eltern', $uhr('07:10'), DEMO_IP[0]);
     $schritte[] = [
         'html' => $ansicht('07:14')->eltern('/', $heute, $heute, $daten, [$nehmen], null),
-        'stelle' => '<section class="karte mein"',
         'knopf' => '<button type="submit" class="knopf">Freien Platz nehmen</button>',
         'ab' => 'name="aktion" value="notplatz"',
         'text' => 'Jetzt bist du bei der Familie von ' . $b . '. ' . $b . ' hat keinen Platz, aber gerade ist einer frei geworden. Tipp auf <strong>Freien Platz nehmen</strong>.',
@@ -509,7 +514,6 @@ function demoRundgangLeitung(string $ordner, string $heute): array
     // 1. Kinder: einzeln aufnehmen oder die Liste importieren.
     $schritte[] = [
         'html' => $ansicht('06:30')->adminKinder(null),
-        'stelle' => '<summary>Kinderliste importieren</summary>',
         'auf' => ['Kinderliste importieren'],
         'knopf' => '<button type="submit" class="knopf">Importieren</button>',
         'ab' => '<summary>Kinderliste importieren',
@@ -529,7 +533,6 @@ function demoRundgangLeitung(string $ordner, string $heute): array
     $html = demoEinfuegen($ansicht('06:40')->adminKalender($heute, null), '<option value="' . $krank . '"', ' selected', 'name="kind_id"');
     $schritte[] = [
         'html' => $html,
-        'stelle' => '<summary>Abwesenheit von Hand eintragen</summary>',
         'auf' => ['Abwesenheit von Hand eintragen'],
         'knopf' => '<button type="submit" class="knopf">Eintragen</button>',
         'ab' => '<summary>Abwesenheit von Hand eintragen',
@@ -543,7 +546,6 @@ function demoRundgangLeitung(string $ordner, string $heute): array
     $html = demoEinfuegen($ansicht('06:45')->adminTag($heute, $heute, null, DEMO_ADRESSE), 'name="hinweis" maxlength="200" value=""', 'name="hinweis" maxlength="200" value="' . e($hinweis) . '"', '', true);
     $schritte[] = [
         'html' => $html,
-        'stelle' => '<button type="submit" class="knopf zweit">Ampel auf Gelb schalten</button>',
         'knopf' => '<button type="submit" class="knopf zweit">Ampel auf Gelb schalten</button>',
         'text' => 'Kolleginnen fallen aus, es wird knapp. Schalte den Tag auf Gelb: Die Eltern sehen dann, dass es eine Notbetreuung geben kann. Tipp auf <strong>Ampel auf Gelb schalten</strong>. '
             . 'Die Schritte für jeden Tag stehen auch oben auf dieser Seite unter „So geht’s“.',
@@ -555,7 +557,6 @@ function demoRundgangLeitung(string $ordner, string $heute): array
     $html = demoEinfuegen($html, 'name="bestaetigung"', ' value="rot"', 'id="ausloesen-U3"');
     $schritte[] = [
         'html' => $html,
-        'stelle' => '<section class="karte bereich"',
         'knopf' => '<button type="submit" class="knopf warn">Auslösen</button>',
         'ab' => 'id="ausloesen-U3"',
         // „Auslösen“ steht im Fenster, das sich erst öffnet (es liegt dann über allem): hell bleibt zuerst „U3 auslösen“.
@@ -595,7 +596,6 @@ function demoRundgangLeitung(string $ordner, string $heute): array
     // 7. Plätze ändern, Rot aufheben; am Ende des Tages sperren und zählen.
     $schritte[] = [
         'html' => $ansicht('16:30')->adminTag($heute, $heute, null, DEMO_ADRESSE),
-        'stelle' => '<section class="karte bereich"',
         'auf' => ['Rot aufheben'],
         'knopf' => '<button type="submit" class="knopf">Tag sperren und zählen</button>',
         'ab' => '<section class="karte bereich"',
@@ -632,14 +632,12 @@ function demoRundgangTechnik(string $ordner, string $heute): array
         ],
         [
             'html' => $html,
-            'stelle' => '<h2>Ntfy</h2>',
             'knopf' => '<button type="submit" class="knopf zweit">Probe senden</button>',
             'ab' => '<h2>Ntfy</h2>',
             'text' => 'Bei Rot gehen eine Mitteilung über Ntfy und eine Mail raus. Trag hier den Ntfy-Server ein und darunter den Mail-Server (SMTP). Tipp auf <strong>Probe senden</strong>.',
         ],
         [
             'html' => $html,
-            'stelle' => '<h2>Logo</h2>',
             'knopf' => '<button type="submit" class="knopf">Farben speichern</button>',
             'ab' => '<h2>Farben</h2>',
             'text' => 'Mit Logo und Farben sieht die App aus wie eure Kita. Lade das Logo hoch und wähl darunter die Farben. Tipp auf <strong>Farben speichern</strong>.',
@@ -667,11 +665,13 @@ function demoTechnikSeite(Ansicht $ansicht, Notbetreuung $nb): string
 }
 
 /**
- * Die Schritte eines Rundgangs als feste Seiten: oben der Kasten, die Seite
- * dahinter abgedunkelt (DEMO_DUNKEL), die Klappen des Schritts offen, „Zur
- * Stelle“ (id="hier"), und nur der Knopf des Schritts wird ein Link auf den
- * nächsten Schritt; er ist das Ziel und bleibt hell. Ein Schritt ohne Knopf hat
- * kein Ziel: nur Kasten und Abdunkelung. Alle anderen Formulare bleiben ohne
+ * Die Schritte eines Rundgangs als feste Seiten: der Kasten (am Ende, er bleibt
+ * unten stehen), die Seite dahinter abgedunkelt (DEMO_DUNKEL), die Klappen des
+ * Schritts offen, und nur der Knopf des Schritts wird ein Link auf den
+ * nächsten Schritt; er ist das Ziel und bleibt hell. Das Ziel trägt id="hier":
+ * dorthin scrollt der Browser, weil jeder Link auf einen Schritt auf #hier endet.
+ * Ein Schritt ohne Knopf hat kein Ziel: nur Kasten und Abdunkelung, id="hier"
+ * sitzt an seinem Abschnitt (stelle). Alle anderen Formulare bleiben ohne
  * Wirkung wie in der übrigen Demo.
  *
  * @param array<int,array<string,mixed>> $schritte
@@ -686,13 +686,19 @@ function demoRundgangFertig(string $kuerzel, array $schritte, array $tage, strin
         $n = $i + 1;
         $name = demoRundgangDatei($kuerzel, $n);
         $html = demoUmbauen((string) $s['html'], $tage, $heute, $name);
-        $html = demoEinfuegen($html, '</nav>', demoRundgangKasten($kuerzel, $n, $anzahl, (string) $s['text']) . DEMO_DUNKEL);
+        $html = demoEinfuegen($html, '</body>', demoRundgangKasten($kuerzel, $n, $anzahl, (string) $s['text']) . DEMO_DUNKEL . '</body>', '', true);
         foreach ($s['auf'] ?? [] as $klappe) {
             $html = demoAufklappen($html, (string) $klappe);
         }
-        $html = demoStelle($html, (string) $s['stelle']);
         $knopf = (string) ($s['knopf'] ?? '');
         $ziel = (string) ($s['ziel'] ?? '');
+        if (($knopf === '' && $ziel === '') !== isset($s['stelle'])) {
+            fwrite(STDERR, 'Demo: Schritt ' . $n . ' des Rundgangs ' . $kuerzel . " braucht entweder ein Ziel (knopf, ziel) oder eine Stelle.\n");
+            exit(1);
+        }
+        if (isset($s['stelle'])) {
+            $html = demoStelle($html, (string) $s['stelle']);
+        }
         if ($knopf !== '') {
             if ($n === $anzahl) {
                 fwrite(STDERR, 'Demo: der letzte Schritt des Rundgangs ' . $kuerzel . " hat keinen nächsten Schritt für seinen Knopf.\n");
@@ -700,7 +706,7 @@ function demoRundgangFertig(string $kuerzel, array $schritte, array $tage, strin
             }
             // Nur dieser eine Knopf führt weiter, als Link im Aussehen des Knopfs; er ist das Ziel des Schritts und bleibt hell.
             preg_match('/class="([^"]*)"/', $knopf, $k);
-            $link = '<a class="' . $k[1] . '" href="' . demoRundgangDatei($kuerzel, $n + 1) . '"' . ($ziel === '' ? demoZielAttribute() : '') . '>' . strip_tags($knopf) . '</a>';
+            $link = '<a class="' . $k[1] . '" href="' . demoSchrittLink($kuerzel, $n + 1) . '"' . ($ziel === '' ? demoZielAttribute() : '') . '>' . strip_tags($knopf) . '</a>';
             $html = demoEinfuegen($html, $knopf, $link, (string) ($s['ab'] ?? ''), true);
         }
         if ($ziel !== '') {
@@ -712,15 +718,21 @@ function demoRundgangFertig(string $kuerzel, array $schritte, array $tage, strin
     return $fertig;
 }
 
-/** Die Hervorhebung des Ziels eines Schritts (bleibt hell über der Abdunkelung). */
+/** Die Hervorhebung des Ziels eines Schritts (bleibt hell über der Abdunkelung); dorthin scrollt der Browser (id="hier"). */
 function demoZielAttribute(): string
 {
-    return ' data-demo-ziel style="' . DEMO_ZIEL_STIL . '"';
+    return ' id="hier" data-demo-ziel style="' . DEMO_ZIEL_STIL . '"';
 }
 
 function demoRundgangDatei(string $kuerzel, int $n): string
 {
     return 'rundgang-' . $kuerzel . '-' . $n . '.html';
+}
+
+/** Ein Link auf einen Schritt: auf #hier, damit der Browser gleich zum Ziel des Schritts scrollt. */
+function demoSchrittLink(string $kuerzel, int $n): string
+{
+    return demoRundgangDatei($kuerzel, $n) . '#hier';
 }
 
 /** Der Rundgang nach $kuerzel in DEMO_RUNDGAENGE, nur in derselben Demo; null nach dem letzten. */
@@ -757,9 +769,9 @@ function demoTeil(string $name): ?string
 }
 
 /**
- * Der Kasten oben auf jeder Seite eines Rundgangs: „Rundgang Eltern · Schritt n
- * von m“, der Satz des Schritts mit „Zur Stelle“ (am Handy liegt sie weiter
- * unten), „Zurück“ und „Weiter“. Vor Schritt 1 kommt die Startseite seiner Demo; nach dem
+ * Der Kasten auf jeder Seite eines Rundgangs (er bleibt unten stehen): „Rundgang
+ * Eltern · Schritt n von m“, der Satz des Schritts mit „Zur Stelle“ (zurück zum
+ * Ziel, wenn man weggescrollt hat), „Zurück“ und „Weiter“. Vor Schritt 1 kommt die Startseite seiner Demo; nach dem
  * letzten Schritt „Zum nächsten Rundgang“ (nur in derselben Demo: Leitung, dann Technik) und
  * „Jetzt frei herumklicken“ (auf der Startseite seiner Demo).
  */
@@ -768,13 +780,13 @@ function demoRundgangKasten(string $kuerzel, int $n, int $anzahl, string $text):
     $weiss = DEMO_LINK_STIL . 'background:#fff;color:#222';
     $schwarz = DEMO_LINK_STIL . 'background:#222;color:#fff';
     $start = DEMO_TEILE[(string) demoTeil(demoRundgangDatei($kuerzel, 1))][1];
-    $zurueck = $n === 1 ? [$start, '← Zum Start'] : [demoRundgangDatei($kuerzel, $n - 1), '← Zurück'];
+    $zurueck = $n === 1 ? [$start, '← Zum Start'] : [demoSchrittLink($kuerzel, $n - 1), '← Zurück'];
     $links = '<a href="' . $zurueck[0] . '" rel="prev" style="' . $weiss . '">' . e($zurueck[1]) . '</a>';
     $naechster = demoNaechsterRundgang($kuerzel);
     if ($n < $anzahl) {
-        $links .= '<a href="' . demoRundgangDatei($kuerzel, $n + 1) . '" rel="next" style="' . $schwarz . '">Weiter →</a>';
+        $links .= '<a href="' . demoSchrittLink($kuerzel, $n + 1) . '" rel="next" style="' . $schwarz . '">Weiter →</a>';
     } elseif ($naechster !== null) {
-        $links .= '<a href="' . demoRundgangDatei($naechster, 1) . '" rel="next" style="' . $schwarz . '">' . e('Zum nächsten Rundgang: ' . DEMO_RUNDGAENGE[$naechster] . ' →') . '</a>'
+        $links .= '<a href="' . demoSchrittLink($naechster, 1) . '" rel="next" style="' . $schwarz . '">' . e('Zum nächsten Rundgang: ' . DEMO_RUNDGAENGE[$naechster] . ' →') . '</a>'
             . '<a href="' . $start . '#frei" style="' . $weiss . '">Jetzt frei herumklicken</a>';
     } else {
         $links .= '<a href="' . $start . '#frei" rel="next" style="' . $schwarz . '">Jetzt frei herumklicken →</a>';
@@ -782,7 +794,7 @@ function demoRundgangKasten(string $kuerzel, int $n, int $anzahl, string $text):
     return '<section class="demo-rundgang" aria-label="Rundgang ' . e(DEMO_RUNDGAENGE[$kuerzel]) . '" style="' . DEMO_RUNDGANG_STIL . DEMO_KASTEN_STIL . '">'
         . '<div style="max-width:40em;margin:0 auto">'
         . '<p style="margin:0 0 .3em;font-weight:700">Rundgang ' . e(DEMO_RUNDGAENGE[$kuerzel]) . ' · Schritt ' . $n . ' von ' . $anzahl . '</p>'
-        . '<p style="margin:0 0 .7em">' . $text . ' <a href="#hier" style="color:#222;white-space:nowrap">Zur Stelle ↓</a></p>'
+        . '<p style="margin:0 0 .7em">' . $text . ' <a href="#hier" style="color:#222;white-space:nowrap">Zur Stelle</a></p>'
         . '<p style="margin:0;display:flex;flex-wrap:wrap;gap:.6em">' . $links . '</p></div></section>';
 }
 
@@ -795,7 +807,7 @@ function demoStartKasten(string $teil): string
     $knoepfe = '';
     foreach (DEMO_RUNDGAENGE as $kuerzel => $titel) {
         if (demoTeil(demoRundgangDatei($kuerzel, 1)) === $teil) {
-            $knoepfe .= '<a href="' . demoRundgangDatei($kuerzel, 1) . '" style="' . DEMO_LINK_STIL . 'background:#222;color:#fff">' . e('Rundgang ' . $titel) . '</a>';
+            $knoepfe .= '<a href="' . demoSchrittLink($kuerzel, 1) . '" style="' . DEMO_LINK_STIL . 'background:#222;color:#fff">' . e('Rundgang ' . $titel) . '</a>';
         }
     }
     $knoepfe .= '<a href="#frei" style="' . DEMO_LINK_STIL . 'background:#fff;color:#222">Frei ansehen</a>';
@@ -825,8 +837,9 @@ function demoWeiterleitung(string $ziel, string $titel): string
 }
 
 /**
- * „Zur Stelle“: id="hier" an den Abschnitt (<section>), in dem $marke steht
- * (oder der mit $marke beginnt). Fehlt die Stelle, bricht das Skript ab.
+ * Die Stelle eines Schritts ohne Ziel: id="hier" (mit scroll-margin) an den
+ * Abschnitt (<section>), in dem $marke steht (oder der mit $marke beginnt).
+ * Fehlt die Stelle, bricht das Skript ab.
  */
 function demoStelle(string $html, string $marke): string
 {
@@ -837,12 +850,12 @@ function demoStelle(string $html, string $marke): string
         exit(1);
     }
     $ende = (int) strpos($html, '>', $start);
-    if (strpos(substr($html, $start, $ende - $start), ' id=') !== false) {
-        fwrite(STDERR, 'Demo: der Abschnitt bei ' . $marke . " hat schon eine id.\n");
+    if (preg_match('/ (id|style)=/', substr($html, $start, $ende - $start)) === 1) {
+        fwrite(STDERR, 'Demo: der Abschnitt bei ' . $marke . " hat schon eine id oder einen style.\n");
         exit(1);
     }
     // Ans Ende des Tags: so findet eine Marke wie <section class="karte bereich" den Abschnitt weiter.
-    return substr_replace($html, ' id="hier"', $ende, 0);
+    return substr_replace($html, ' id="hier" style="' . DEMO_STELLE_STIL . '"', $ende, 0);
 }
 
 /** Die Klappe (<details>) mit dieser Überschrift (<summary>) offen. Fehlt sie, bricht das Skript ab. */
@@ -917,7 +930,7 @@ function demoZiel(string $adresse, array $tage, string $heute): string
     }
     // Der Hinweis oben auf der Eltern-Seite zeigt in der App auf die Demo im Netz, hier auf den Rundgang daneben.
     if ($adresse === Ansicht::RUNDGANG_ELTERN) {
-        return demoRundgangDatei('eltern', 1);
+        return demoSchrittLink('eltern', 1);
     }
     $teile = parse_url($adresse);
     if ($teile === false || isset($teile['scheme']) || isset($teile['host'])) {
@@ -1003,7 +1016,7 @@ function demoLeiste(string $name): string
         foreach ($links as $text => $datei) {
             $aktuell = $datei === $name ? 'page' : (($datei === 'leitung-tag.html' && strpos($name, 'leitung-tag-') === 0)
                 || (preg_match('/^rundgang-([a-z]+)-\\d+\\.html$/', $name, $r) === 1 && $datei === demoRundgangDatei($r[1], 1)) ? 'true' : '');
-            $teile[] = '<a href="' . e($datei) . '"'
+            $teile[] = '<a href="' . e(strpos($datei, 'rundgang-') === 0 ? $datei . '#hier' : $datei) . '"'
                 . ($aktuell !== '' ? ' aria-current="' . $aktuell . '" style="color:#fff;font-weight:700;text-decoration-thickness:2px"' : ' style="color:#fff"')
                 . '>' . e($text) . '</a>';
         }

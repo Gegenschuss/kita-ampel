@@ -923,7 +923,7 @@ final class Ansicht
     public const NTFY_GOOGLE_PLAY = 'https://play.google.com/store/apps/details?id=io.heckel.ntfy';
     public const NTFY_APP_STORE = 'https://apps.apple.com/app/ntfy/id1625396347';
     /** Der Rundgang Eltern der öffentlichen Demo: der Hinweis oben auf der Eltern-Seite verlinkt ihn (in neuem Tab). */
-    public const RUNDGANG_ELTERN = 'https://gegenschuss.github.io/kita-ampel/demo/rundgang-eltern-1.html';
+    public const RUNDGANG_ELTERN = 'https://gegenschuss.github.io/kita-ampel/demo/rundgang-eltern-1.html#hier';
 
     /** Ein Link nach außen: nur eine der Adressen oben, ohne Referrer; $neuerTab: öffnet in einem neuen Tab. */
     public static function linkNachAussen(string $adresse, string $text, bool $neuerTab = false): string

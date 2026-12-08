@@ -355,9 +355,9 @@ test('Demo (Regel 9): die drei Zeilen „So geht’s“ sind zu sehen, die Rundg
     $eltern = $lesen('rundgang-eltern-5.html');
     soGehtsEnthaelt('href="#' . Ansicht::NTFY_ANKER . '"', $eltern, 'Eltern 5: Sprung zur Mitteilung aufs Handy');
     soGehtsEnthaelt('„So geht’s“ mit allen Schritten', $eltern, 'Eltern 5: Hinweis im Kasten');
-    // Technik, erster Schritt: die Zeile steht offen, „Zur Stelle“ zeigt auf sie.
+    // Technik, erster Schritt: die Zeile steht offen, der Rundgang scrollt zu ihr (id="hier").
     $technik = $lesen('rundgang-technik-1.html');
-    soGehtsEnthaelt('<section class="so-gehts" id="hier"><details open class="klappe">', $technik, 'Technik 1: offen und die Stelle');
+    soGehtsEnthaelt('<section class="so-gehts" id="hier" style="scroll-margin-top:1em"><details open class="klappe">', $technik, 'Technik 1: offen und die Stelle');
     soGehtsEnthaelt('Oben steht „So geht’s“', $technik, 'Technik 1: Hinweis im Kasten');
     soGehtsEnthaelt('unter „So geht’s“', $lesen('rundgang-leitung-3.html'), 'Leitung 3: Hinweis im Kasten');
 });
