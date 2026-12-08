@@ -64,12 +64,12 @@ a { color: var(--knopf); font-weight: 600; }
 
 .kopf { padding: 0.75rem 0.25rem 0.5rem; }
 
-/* Hinweis oben auf der Eltern-Seite: einmal je Gerät (public/hinweis.js); in der Demo schließt ✕ ihn über :target. */
-.rundgang-hinweis { display: flex; align-items: center; gap: 0.5rem; margin: 0.25rem 0 0.25rem; padding: 0.45rem 0.5rem 0.45rem 0.85rem;
+/* Hinweis „Neu hier?“ oben auf der Eltern-Seite: einmal je Gerät (public/hinweis.js), ✕ schließt ihn. */
+.neu-hier { display: flex; align-items: center; gap: 0.5rem; margin: 0.25rem 0 0.25rem; padding: 0.45rem 0.5rem 0.45rem 0.85rem;
   background: var(--orange-hell); border-radius: 0.6rem; font-size: 0.95rem; }
-.rundgang-hinweis[hidden], .rundgang-hinweis:target { display: none; }
-.rundgang-hinweis p { flex: 1; margin: 0; }
-.rundgang-hinweis .zu { flex: none; padding: 0.25rem 0.55rem; color: var(--text); text-decoration: none; font-size: 1.05rem; line-height: 1; border-radius: 0.4rem; }
+.neu-hier[hidden] { display: none; }
+.neu-hier p { flex: 1; margin: 0; }
+.neu-hier .zu { flex: none; padding: 0.25rem 0.55rem; color: var(--text); text-decoration: none; font-size: 1.05rem; line-height: 1; border-radius: 0.4rem; }
 .kopf .datum { color: var(--leise); margin: 0.1rem 0 0; }
 
 .karte {

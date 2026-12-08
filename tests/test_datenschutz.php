@@ -1035,7 +1035,7 @@ test('Kein Aufruf nach außen im Code der App (src/, bin/, public/) außer je ei
     gleich(1, count(dsAussenOhneAusnahme(dsAussenTreffer('src/Mail.php', $zweiter))), 'Anfrage über einen Stream in src/Mail.php fällt auf');
 
     // Links nach außen: genau die feste Liste, im Code an einer Stelle (Ansicht), sonst keine Adresse.
-    gleich(NB_LINKS_NACH_AUSSEN, [Ansicht::NTFY_SEITE, Ansicht::NTFY_GOOGLE_PLAY, Ansicht::NTFY_APP_STORE, Ansicht::QUELLCODE, Ansicht::RUNDGANG_ELTERN], 'Die Links im Code sind genau die feste Liste');
+    gleich(NB_LINKS_NACH_AUSSEN, [Ansicht::NTFY_SEITE, Ansicht::NTFY_GOOGLE_PLAY, Ansicht::NTFY_APP_STORE, Ansicht::QUELLCODE, Ansicht::DEMO_ELTERN], 'Die Links im Code sind genau die feste Liste');
     // Dazu nur das Beispiel im Feld der Technik (die Adresse des Quelltexts ist Ansicht::QUELLCODE, auch im Text von Ansicht::LIZENZ_SATZ).
     $erlaubt = array_merge(NB_LINKS_NACH_AUSSEN, ['https://ntfy.example.org']);
     $adressen = [];

@@ -294,7 +294,7 @@ test('public/ enthält keine neue Datei', function (): void {
     $dateien = array_map('basename', glob(nb_wurzel() . '/public/*') ?: []);
     sort($dateien);
     // Dazu kopieren.js, das kleine eigene Skript für „Kopieren“ in der Karte „Link für die Eltern“.
-    // Dazu hinweis.js, das kleine eigene Skript für den Hinweis auf den Rundgang oben auf der Eltern-Seite.
+    // Dazu hinweis.js, das kleine eigene Skript für den Hinweis „Neu hier?“ oben auf der Eltern-Seite.
     // Das Logo liegt im Ordner der Kita, nicht mehr hier.
     gleich(['app.css', 'hinweis.js', 'index.php', 'kalender.js', 'kopieren.js', 'robots.txt'], $dateien);
 });

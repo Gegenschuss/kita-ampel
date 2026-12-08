@@ -1,16 +1,16 @@
-// Der Hinweis oben auf der Eltern-Seite („Neu hier?“ mit Link auf den Rundgang
-// der Demo). Er erscheint je Gerät einmal: beim ersten Öffnen merkt sich der
+// Der Hinweis oben auf der Eltern-Seite („Neu hier?“ mit Link auf die Demo für
+// Eltern). Er erscheint je Gerät einmal: beim ersten Öffnen merkt sich der
 // Browser, dass er da war (localStorage, kein Cookie, nichts auf dem Server);
 // ✕ schließt ihn gleich. Ohne dieses Skript bleibt er versteckt. Keine
 // Bibliothek, nichts von außen.
 (function () {
   'use strict';
 
-  var hinweis = document.getElementById('rundgang-hinweis');
+  var hinweis = document.getElementById('neu-hier');
   if (!hinweis) {
     return;
   }
-  var schluessel = 'kita-ampel-rundgang-hinweis';
+  var schluessel = 'kita-ampel-neu-hier';
   try {
     if (window.localStorage.getItem(schluessel) !== null) {
       return;

@@ -307,6 +307,6 @@ test('Im Netz sichtbar ist nur public/, darin nur Einstieg, Aussehen, das Kalend
     // Das Logo liegt nicht mehr hier, sondern im Ordner der Kita (APP_KITA_DIR);
     // die App gibt es unter /logo.png aus (Web::logoAusliefern).
     // Dazu kopieren.js, das kleine eigene Skript für „Kopieren“ in der Karte „Link für die Eltern“,
-    // und hinweis.js für den Hinweis auf den Rundgang oben auf der Eltern-Seite.
+    // und hinweis.js für den Hinweis „Neu hier?“ oben auf der Eltern-Seite.
     gleich(['app.css', 'hinweis.js', 'index.php', 'kalender.js', 'kopieren.js', 'robots.txt'], $dateien);
 });

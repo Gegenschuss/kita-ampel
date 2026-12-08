@@ -138,8 +138,8 @@ function wirft(callable $arbeit, string $was = ''): string
 
 /**
  * Die einzigen Links nach außen, fest: die Seite von ntfy, die App in den
- * beiden Läden, der Quellcode der App (unten auf jeder Seite) und der Rundgang
- * Eltern der Demo (Hinweis oben auf der Eltern-Seite). Sonst
+ * beiden Läden, der Quellcode der App (unten auf jeder Seite) und die Demo
+ * für Eltern (Hinweis „Neu hier?“ oben auf der Eltern-Seite). Sonst
  * verweist keine Seite auf einen fremden Server.
  */
 const NB_LINKS_NACH_AUSSEN = [
@@ -147,7 +147,7 @@ const NB_LINKS_NACH_AUSSEN = [
     'https://play.google.com/store/apps/details?id=io.heckel.ntfy',
     'https://apps.apple.com/app/ntfy/id1625396347',
     'https://github.com/Gegenschuss/kita-ampel',
-    'https://gegenschuss.github.io/kita-ampel/demo/rundgang-eltern-1.html#hier',
+    'https://gegenschuss.github.io/kita-ampel/demo/',
 ];
 
 /** Ein erlaubter Link nach außen, genau so im HTML: nur <a href>, ohne Referrer. */

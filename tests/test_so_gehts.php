@@ -337,7 +337,7 @@ test('Die Texte: keine förmliche Anrede, kein „?“-Fenster, ohne Skript', fu
     wahr(isset($m[0]) && strpos($m[0], 'popover') === false && strpos($m[0], '<script') === false && strpos($m[0], 'onclick') === false, 'Nur <details>, kein Skript');
 });
 
-test('Demo (Regel 9): die drei Zeilen „So geht’s“ sind zu sehen, die Rundgänge weisen darauf hin', function (): void {
+test('Demo (Regel 9): die drei Zeilen „So geht’s“ sind zu sehen, die Startseiten weisen darauf hin', function (): void {
     $demo = nb_wurzel() . '/docs/demo/';
     $lesen = static function (string $datei) use ($demo): string {
         wahr(is_file($demo . $datei), 'docs/demo/' . $datei . ' gibt es');
@@ -351,13 +351,7 @@ test('Demo (Regel 9): die drei Zeilen „So geht’s“ sind zu sehen, die Rundg
     }
     soGehtsNicht('so-gehts', $lesen('leitung-kinder.html'), 'Leitung nur auf „Tag“');
     soGehtsNicht('so-gehts', $lesen('team.html'), 'Team-Seite unverändert');
-    // Eltern, letzter Schritt: der Sprung zur Mitteilung aufs Handy und der Hinweis im Kasten.
-    $eltern = $lesen('rundgang-eltern-5.html');
-    soGehtsEnthaelt('href="#' . Ansicht::NTFY_ANKER . '"', $eltern, 'Eltern 5: Sprung zur Mitteilung aufs Handy');
-    soGehtsEnthaelt('„So geht’s“ mit allen Schritten', $eltern, 'Eltern 5: Hinweis im Kasten');
-    // Technik, erster Schritt: die Zeile steht offen, der Rundgang scrollt zu ihr (id="hier").
-    $technik = $lesen('rundgang-technik-1.html');
-    soGehtsEnthaelt('<section class="so-gehts" id="hier" style="scroll-margin-top:1em"><details open class="klappe">', $technik, 'Technik 1: offen und die Stelle');
-    soGehtsEnthaelt('Oben steht „So geht’s“', $technik, 'Technik 1: Hinweis im Kasten');
-    soGehtsEnthaelt('unter „So geht’s“', $lesen('rundgang-leitung-3.html'), 'Leitung 3: Hinweis im Kasten');
+    // Die Startseiten nennen „So geht’s“ in „Probier mal“ (statt der früheren Rundgänge).
+    soGehtsEnthaelt('„So geht’s“', $lesen('index.html'), 'Eltern-Start: „Probier mal“ nennt „So geht’s“');
+    soGehtsEnthaelt('Öffne „So geht’s“ auf der Seite „Tag“ und auf der Seite „Technik“.', $lesen('leitung-tag.html'), 'Leitung-Start: „Probier mal“ nennt „So geht’s“');
 });

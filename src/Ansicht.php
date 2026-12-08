@@ -724,7 +724,7 @@ final class Ansicht
         // Sind die Namen versteckt, steht ohne Eingabe kein Kindername auf der Seite.
         $versteckt = $nb->namenVersteckt();
 
-        $inhalt = self::rundgangHinweis() . '<header class="kopf"><h1>Notbetreuung</h1><p class="datum">' . e(nb_datum_lang($datum))
+        $inhalt = self::neuHierHinweis() . '<header class="kopf"><h1>Notbetreuung</h1><p class="datum">' . e(nb_datum_lang($datum))
             . ($datum === $heute ? ' · heute' : '') . '</p></header>';
         $inhalt .= self::meldung($meldung);
 
@@ -914,7 +914,7 @@ final class Ansicht
 
     /**
      * Die einzigen Links nach außen: die Seite von ntfy und die App in
-     * den beiden Läden, der Rundgang Eltern der Demo (Hinweis oben auf der
+     * den beiden Läden, die Demo für Eltern (Hinweis „Neu hier?“ oben auf der
      * Eltern-Seite), dazu der Quellcode unten auf jeder Seite (QUELLCODE).
      * Nur Links (<a href>), nichts wird geladen. Die feste Liste
      * steht auch in tests/run.php (NB_LINKS_NACH_AUSSEN).
@@ -922,8 +922,8 @@ final class Ansicht
     public const NTFY_SEITE = 'https://ntfy.sh';
     public const NTFY_GOOGLE_PLAY = 'https://play.google.com/store/apps/details?id=io.heckel.ntfy';
     public const NTFY_APP_STORE = 'https://apps.apple.com/app/ntfy/id1625396347';
-    /** Der Rundgang Eltern der öffentlichen Demo: der Hinweis oben auf der Eltern-Seite verlinkt ihn (in neuem Tab). */
-    public const RUNDGANG_ELTERN = 'https://gegenschuss.github.io/kita-ampel/demo/rundgang-eltern-1.html#hier';
+    /** Die öffentliche Demo für Eltern: der Hinweis „Neu hier?“ oben auf der Eltern-Seite verlinkt sie (in neuem Tab). */
+    public const DEMO_ELTERN = 'https://gegenschuss.github.io/kita-ampel/demo/';
 
     /** Ein Link nach außen: nur eine der Adressen oben, ohne Referrer; $neuerTab: öffnet in einem neuen Tab. */
     public static function linkNachAussen(string $adresse, string $text, bool $neuerTab = false): string
@@ -932,15 +932,15 @@ final class Ansicht
     }
 
     /**
-     * Der Hinweis oben auf der Eltern-Seite: „Neu hier?“ mit Link auf den Rundgang
-     * Eltern der Demo. Er ist versteckt; public/hinweis.js zeigt ihn je Gerät einmal
+     * Der Hinweis oben auf der Eltern-Seite: „Neu hier?“ mit Link auf die Demo für
+     * Eltern, in der man frei herumklicken kann. Er ist versteckt; public/hinweis.js zeigt ihn je Gerät einmal
      * (gemerkt im Browser, nichts auf dem Server), ✕ schließt ihn. Ohne Skript kein Hinweis.
      */
-    private static function rundgangHinweis(): string
+    private static function neuHierHinweis(): string
     {
-        return '<aside class="rundgang-hinweis" id="rundgang-hinweis" hidden>'
-            . '<p>Neu hier? ' . self::linkNachAussen(self::RUNDGANG_ELTERN, 'Schau dir den kurzen Rundgang an.', true) . '</p>'
-            . '<a class="zu" href="#rundgang-hinweis" role="button" aria-label="Hinweis schließen">✕</a></aside>';
+        return '<aside class="neu-hier" id="neu-hier" hidden>'
+            . '<p>Neu hier? ' . self::linkNachAussen(self::DEMO_ELTERN, 'Probier die Demo aus.', true) . '</p>'
+            . '<a class="zu" href="#neu-hier" role="button" aria-label="Hinweis schließen">✕</a></aside>';
     }
 
     /**
@@ -1904,7 +1904,7 @@ final class Ansicht
             ],
             'Alle diese Cookies braucht die App, damit sie funktioniert. Es gibt keine Werbung, keine Statistik und keine Cookies anderer Firmen. '
             . 'Die Seite lädt nichts von fremden Servern: Schrift, Bilder und Programme kommen nur von hier.',
-            'Ohne Cookie merkt sich dein Browser nur noch, dass er dir oben auf der Eltern-Seite den Hinweis auf den Rundgang schon gezeigt hat. '
+            'Ohne Cookie merkt sich dein Browser nur noch, dass er dir oben auf der Eltern-Seite den Hinweis „Neu hier?“ schon gezeigt hat. '
             . 'Das bleibt auf deinem Gerät; die App bekommt davon nichts.',
         ]);
 
