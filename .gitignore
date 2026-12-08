@@ -19,6 +19,9 @@ data/
 *.db-wal
 *.db-shm
 
+# Paket von server/einspielen.sh --agent (wird nach dem Lauf gelöscht)
+/.einspielen/
+
 # Sicherungen (vom Server geholt oder aus der App heruntergeladen)
 *.gz
 *.bak

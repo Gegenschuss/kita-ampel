@@ -321,6 +321,214 @@ for skript in einrichten.sh einspielen.sh; do
 done
 
 # ---------------------------------------------------------------------------
+echo "Einspielen über agent_server.py (Attrappe)"
+
+# Die Attrappe von agent_server.py: put legt die Datei in ein „Home“ des Servers (nur Dateien aus
+# dem Projekt), "-- BEFEHL" führt ihn dort aus, mit einem Ordner statt /srv/apps. Auf dem „Server“
+# schreiben apps-sicherung und rsync mit (rsync als „server-rsync“), rsync arbeitet dann echt.
+# ATTRAPPE_PUT_EXIT=1: put scheitert (ein halbes Paket bleibt liegen); ATTRAPPE_PUT_HALB=1: put
+# meldet Erfolg, aber nur ein Teil kommt an; ATTRAPPE_SICHERUNG_EXIT=1: die Sicherung scheitert.
+AGENT="$ARBEIT/agent"
+# So, wie das Skript den Ordner des Projekts nennt (git löst Links auf, etwa /var -> /private/var).
+REPO_ECHT="$(git -C "$REPO" rev-parse --show-toplevel)"
+AGENT_HOME="$AGENT/home"
+AGENT_SRV="$AGENT/srv"
+mkdir -p "$AGENT/bin" "$AGENT_HOME" "$AGENT_SRV/beispiel-app/app" "$AGENT_SRV/beispiel-app/kita"
+cat >"$AGENT/agent_server.py" <<ENDE
+#!/usr/bin/env bash
+printf 'agent_server %s\n' "\$*" >>"$PROTOKOLL"
+shift
+case "\$1" in
+  put)
+    case "\$2" in "$REPO_ECHT"/*) ;; *) echo "put: nur Dateien aus dem Projektordner" >&2; exit 1 ;; esac
+    ziel="$AGENT_HOME/\${3:-\$(basename "\$2")}"
+    if [ "\${ATTRAPPE_PUT_EXIT:-0}" != 0 ]; then head -c 10 "\$2" >"\$ziel"; exit 1; fi
+    if [ "\${ATTRAPPE_PUT_HALB:-0}" != 0 ]; then head -c 10 "\$2" >"\$ziel"; exit 0; fi
+    cp "\$2" "\$ziel"
+    ;;
+  --)
+    shift
+    cd "$AGENT_HOME" && HOME="$AGENT_HOME" APPS_ORDNER="$AGENT_SRV" PATH="$AGENT/bin:\$PATH" "\$@"
+    ;;
+  *) exit 2 ;;
+esac
+ENDE
+cat >"$AGENT/bin/apps-sicherung" <<ENDE
+#!/usr/bin/env bash
+printf 'apps-sicherung %s\n' "\$*" >>"$PROTOKOLL"
+exit "\${ATTRAPPE_SICHERUNG_EXIT:-0}"
+ENDE
+cat >"$AGENT/bin/rsync" <<ENDE
+#!/usr/bin/env bash
+printf 'server-rsync %s\n' "\$*" >>"$PROTOKOLL"
+[ -n "$ECHTES_RSYNC" ] || exit 0
+exec "$ECHTES_RSYNC" "\$@"
+ENDE
+chmod +x "$AGENT/agent_server.py" "$AGENT/bin/apps-sicherung" "$AGENT/bin/rsync"
+APP_SRV="$AGENT_SRV/beispiel-app/app"
+KITA_SRV="$AGENT_SRV/beispiel-app/kita"
+
+einspielen_agent() {
+  REPO_ORDNER="$REPO" AGENT_SERVER="$AGENT/agent_server.py" AGENT_PYTHON=bash \
+    bash "$SERVER_ORDNER/einspielen.sh" --agent ampel --app beispiel-app --domain app.example.org "$@" </dev/null
+}
+rechte() { ls -ld "$1" 2>/dev/null | awk '{print substr($1, 1, 10)}'; }
+
+leeren
+echo alt >"$APP_SRV/weg.php"
+mkdir -p "$APP_SRV/docs"
+echo alt >"$APP_SRV/docs/alt.html"
+echo alt >"$KITA_SRV/alt.txt"
+einspielen_agent >"$aus" 2>&1
+ergebnis=$?
+if [ "$ergebnis" -eq 0 ]; then ok "agent: läuft ohne Fehler durch"; else fehl "agent: läuft ohne Fehler durch" "$(tail -5 "$aus" | tr '\n' ' ')"; fi
+hoch="$(zeile_von '^agent_server ampel put ')"
+skript="$(zeile_von '^agent_server ampel -- bash -s -- --app beispiel-app ')"
+sicherung="$(zeile_von '^apps-sicherung beispiel-app$')"
+kita_zeile="$(zeile_von '^server-rsync .*/kita/$')"
+code_zeile="$(zeile_von '^server-rsync .*/app/$')"
+pruefe "agent: lädt das Paket hoch" [ -n "$hoch" ]
+pruefe "agent: aus dem Ordner .einspielen/ im Projekt, ins Home des Servers" \
+  enthaelt "$PROTOKOLL" "^agent_server ampel put $REPO_ECHT/\\.einspielen/einspielen-beispiel-app\\.tar\\.gz einspielen-beispiel-app\\.tar\\.gz$"
+pruefe "agent: startet das Skript am Server mit Prüfsumme und Kita" \
+  enthaelt "$PROTOKOLL" '^agent_server ampel -- bash -s -- --app beispiel-app --paket einspielen-beispiel-app\.tar\.gz --pruefsumme [0-9a-f]{64} --kita$'
+pruefe "agent: erst hochladen, dann das Skript" [ "${hoch:-99}" -lt "${skript:-0}" ]
+pruefe "agent: sichert die Datenbank" [ -n "$sicherung" ]
+pruefe "agent: sichert VOR Kita und Code" [ "${sicherung:-99}" -lt "${kita_zeile:-0}" -a "${sicherung:-99}" -lt "${code_zeile:-0}" ]
+pruefe "agent: Kita vor dem Code" [ "${kita_zeile:-99}" -lt "${code_zeile:-0}" ]
+pruefe "agent: Code in einem Zug (--delay-updates, --delete-after), ohne Besitzer und Gruppe" \
+  enthaelt "$PROTOKOLL" '^server-rsync -rlpt --delay-updates --delete-after .*/app/ .*/beispiel-app/app/$'
+pruefe "agent: Kita mit Rechten, alte Dateien dort fliegen raus" enthaelt "$PROTOKOLL" '^server-rsync -rtp --delete .*/kita/ .*/beispiel-app/kita/$'
+pruefe "agent: lädt PHP neu" enthaelt "$PROTOKOLL" "^systemctl reload php\\*-fpm\\.service$"
+pruefe "agent: prüft die Seite" enthaelt "$PROTOKOLL" '^curl .*https://app\.example\.org/'
+pruefe "agent: keine Verbindung vom Mac außer agent_server.py" enthaelt_nicht "$PROTOKOLL" '^(s[s]h|rsync) '
+pruefe "agent: das Paket ist auf dem Server gelöscht" [ -z "$(ls -A "$AGENT_HOME")" ]
+pruefe "agent: das Paket ist im Projekt gelöscht" [ ! -e "$REPO/.einspielen" ]
+pruefe "agent: der Ordner .einspielen/ ist in Git ausgenommen" git -C "$SERVER_ORDNER/.." check-ignore -q .einspielen/einspielen-app.tar.gz
+if [ -n "$ECHTES_RSYNC" ]; then
+  pruefe "agent: der Code ist angekommen" [ -f "$APP_SRV/public/index.php" ]
+  pruefe "agent: die Fassung steht in VERSION" [ "$(cat "$APP_SRV/VERSION" 2>/dev/null)" = "$(git -C "$REPO" rev-parse --short main)" ]
+  pruefe "agent: Ordner der App 755, Unterordner 755, Dateien 644" \
+    [ "$(rechte "$APP_SRV")" = drwxr-xr-x -a "$(rechte "$APP_SRV/public")" = drwxr-xr-x -a "$(rechte "$APP_SRV/public/index.php")" = -rw-r--r-- ]
+  pruefe "agent: ausführbare Dateien bleiben ausführbar (755)" [ "$(rechte "$APP_SRV/bin/lauf.sh")" = -rwxr-xr-x ]
+  pruefe "agent: server/, tests/, docs/, kita-beispiel/, *.md und .gitignore bleiben draußen" \
+    [ ! -e "$APP_SRV/server" -a ! -e "$APP_SRV/tests" -a ! -e "$APP_SRV/docs" -a ! -e "$APP_SRV/kita-beispiel" -a ! -e "$APP_SRV/LIESMICH.md" -a ! -e "$APP_SRV/.gitignore" ]
+  pruefe "agent: alte Dateien sind weg" [ ! -e "$APP_SRV/weg.php" ]
+  pruefe "agent: Ordner der Kita: nur logo.png und kita.txt" [ "$(ls -A "$KITA_SRV" | LC_ALL=C sort | tr '\n' ' ')" = "kita.txt logo.png " ]
+  pruefe "agent: Ordner der Kita: Dateien 644" [ "$(rechte "$KITA_SRV/kita.txt")" = -rw-r--r-- -a "$(rechte "$KITA_SRV/logo.png")" = -rw-r--r-- ]
+  pruefe "agent: kein Zwischen-Ordner von --delay-updates bleibt liegen" [ -z "$(find "$APP_SRV" -name '.~tmp~')" ]
+else
+  echo "  übersprungen: kein rsync für die Dateien am „Server“"
+fi
+
+# Strenge umask auf dem Mac: Das Paket bringt die Rechte trotzdem mit.
+if [ -n "$ECHTES_RSYNC" ]; then
+  leeren
+  (umask 077 && einspielen_agent) >"$aus" 2>&1
+  pruefe "agent: mit umask 077 läuft durch" [ $? -eq 0 ]
+  unlesbar="$(find "$APP_SRV" "$KITA_SRV" ! -perm -044 2>/dev/null | tr '\n' ' ')"
+  if [ -z "$unlesbar" ]; then ok "agent: mit umask 077 ist nichts für andere unlesbar"; else fehl "agent: mit umask 077 ist nichts für andere unlesbar" "$unlesbar"; fi
+fi
+
+leeren
+cp -R "$AGENT_SRV" "$AGENT/srv-vorher"
+einspielen_agent --probe >"$aus" 2>&1
+pruefe "agent: Probelauf läuft durch" [ $? -eq 0 ]
+pruefe "agent: Probelauf lädt nichts hoch" enthaelt_nicht "$PROTOKOLL" '^agent_server ampel put '
+pruefe "agent: Probelauf startet das Skript am Server mit --probe" \
+  enthaelt "$PROTOKOLL" '^agent_server ampel -- bash -s -- --probe --app beispiel-app --paket einspielen-beispiel-app\.tar\.gz --kita$'
+pruefe "agent: Probelauf sichert nicht, überträgt nichts, lädt nichts neu" enthaelt_nicht "$PROTOKOLL" '^(apps-sicherung|server-rsync|systemctl|curl) '
+pruefe "agent: Probelauf zeigt, was er täte" enthaelt "$aus" 'würde sichern: apps-sicherung beispiel-app'
+pruefe "agent: Probelauf ändert am Server nichts" diff -r "$AGENT/srv-vorher" "$AGENT_SRV"
+pruefe "agent: Probelauf lässt kein Paket liegen" [ -z "$(ls -A "$AGENT_HOME")" -a ! -e "$REPO/.einspielen" ]
+rm -rf "$AGENT/srv-vorher"
+
+leeren
+echo neu >"$APP_SRV/neu-seit-vorher.php"
+ATTRAPPE_SICHERUNG_EXIT=1 einspielen_agent >"$aus" 2>&1
+pruefe "agent: bricht ab, wenn die Sicherung scheitert" [ $? -ne 0 ]
+pruefe "  und sagt es" enthaelt "$aus" '^ABBRUCH: Die Sicherung ist fehlgeschlagen\. Es wurde nichts übertragen\.$'
+pruefe "  und spielt nichts ein" enthaelt_nicht "$PROTOKOLL" '^server-rsync '
+pruefe "  der Code am Server ist unverändert" [ -e "$APP_SRV/neu-seit-vorher.php" ]
+pruefe "  und ruft die Seite nicht auf" enthaelt_nicht "$PROTOKOLL" '^curl '
+pruefe "  das Paket ist auf beiden Seiten gelöscht" [ -z "$(ls -A "$AGENT_HOME")" -a ! -e "$REPO/.einspielen" ]
+
+leeren
+ATTRAPPE_PUT_EXIT=1 einspielen_agent >"$aus" 2>&1
+pruefe "agent: bricht ab, wenn das Hochladen scheitert" [ $? -ne 0 ]
+pruefe "  und sagt es" enthaelt "$aus" '^ABBRUCH: Das Hochladen ist fehlgeschlagen'
+pruefe "  und startet am Server nichts, sichert nicht" \
+  bash -c '! grep -Eq "^agent_server ampel -- bash|^apps-sicherung|^server-rsync" "$1"' _ "$PROTOKOLL"
+pruefe "  und löscht das halbe Paket am Server" enthaelt "$PROTOKOLL" '^agent_server ampel -- rm -f -- einspielen-beispiel-app\.tar\.gz$'
+pruefe "  das Paket ist auf beiden Seiten gelöscht" [ -z "$(ls -A "$AGENT_HOME")" -a ! -e "$REPO/.einspielen" ]
+pruefe "  der Code am Server ist unverändert" [ -e "$APP_SRV/neu-seit-vorher.php" ]
+
+leeren
+ATTRAPPE_PUT_HALB=1 einspielen_agent >"$aus" 2>&1
+pruefe "agent: bricht ab, wenn nur ein Teil des Pakets ankommt (Prüfsumme)" [ $? -ne 0 ]
+pruefe "  und sagt es" enthaelt "$aus" 'nicht vollständig angekommen'
+pruefe "  und sichert nicht, spielt nichts ein" enthaelt_nicht "$PROTOKOLL" '^(apps-sicherung|server-rsync) '
+pruefe "  das Paket ist auf beiden Seiten gelöscht" [ -z "$(ls -A "$AGENT_HOME")" -a ! -e "$REPO/.einspielen" ]
+rm -f "$APP_SRV/neu-seit-vorher.php"
+
+# Ohne privat/kita/: kein Ordner der Kita im Paket, am Server bleibt er, wie er ist.
+leeren
+mv "$REPO/privat/kita" "$REPO/privat/kita-weg"
+einspielen_agent >"$aus" 2>&1
+pruefe "agent: ohne Ordner der Kita: läuft durch" [ $? -eq 0 ]
+pruefe "  ohne --kita" enthaelt_nicht "$PROTOKOLL" '^agent_server .* --kita'
+pruefe "  und lässt ihn am Server, wie er ist" enthaelt_nicht "$PROTOKOLL" '^server-rsync .*/kita/$'
+mv "$REPO/privat/kita-weg" "$REPO/privat/kita"
+
+leeren
+REPO_ORDNER="$REPO" bash "$SERVER_ORDNER/einspielen.sh" --agent ampel --app beispiel-app --domain app.example.org >"$aus" 2>&1 </dev/null
+pruefe "agent: ohne AGENT_SERVER Abbruch" [ $? -ne 0 ]
+pruefe "  und nennt AGENT_SERVER" enthaelt "$aus" '^ABBRUCH: AGENT_SERVER ist nicht gesetzt'
+pruefe "  und startet nichts" [ ! -s "$PROTOKOLL" ]
+
+for falsch in "--ziel $ZIEL" "--app" "--domain x" "--nur-pruefen --nur-paket"; do
+  leeren
+  # shellcheck disable=SC2086  # die Angaben sollen in einzelne Wörter zerfallen
+  einspielen_agent $falsch >"$aus" 2>&1
+  pruefe "agent: lehnt ab: $falsch" [ $? -ne 0 ] && pruefe "  ohne etwas zu starten" [ ! -s "$PROTOKOLL" ]
+done
+for falsch in "--app beispiel-app" "--nur-paket"; do
+  leeren
+  # shellcheck disable=SC2086
+  einspielen $falsch >"$aus" 2>&1
+  pruefe "ohne --agent: lehnt ab: $falsch" [ $? -ne 0 ] && pruefe "  ohne etwas zu starten" [ ! -s "$PROTOKOLL" ]
+done
+
+# --nur-paket: das Paket bleibt liegen, die Schritte mit agent_server.py stehen in der Ausgabe.
+leeren
+REPO_ORDNER="$REPO" bash "$SERVER_ORDNER/einspielen.sh" --agent ampel --app beispiel-app --domain app.example.org --nur-paket >"$aus" 2>&1 </dev/null
+pruefe "agent --nur-paket: läuft ohne AGENT_SERVER durch" [ $? -eq 0 ]
+pruefe "  und ruft agent_server.py nicht auf" [ ! -s "$PROTOKOLL" ]
+pruefe "  das Paket liegt im Projekt" [ -s "$REPO/.einspielen/einspielen-beispiel-app.tar.gz" ]
+pruefe "  nennt put" enthaelt "$aus" '^  agent_server\.py ampel put \.einspielen/einspielen-beispiel-app\.tar\.gz einspielen-beispiel-app\.tar\.gz$'
+pruefe "  nennt das Skript am Server" enthaelt "$aus" '^  agent_server\.py ampel -- bash -s -- --app beispiel-app --paket einspielen-beispiel-app\.tar\.gz --pruefsumme [0-9a-f]{64} --kita < server/remote/paket-einspielen\.sh$'
+pruefe "  nennt die Prüfung" enthaelt "$aus" '--nur-pruefen$'
+if [ -s "$REPO/.einspielen/einspielen-beispiel-app.tar.gz" ]; then
+  inhalt="$(tar -tzf "$REPO/.einspielen/einspielen-beispiel-app.tar.gz" | sed -e 's|^\./||' -e '/^$/d' -e '/\/$/d' | LC_ALL=C sort | tr '\n' ' ')"
+  pruefe "  im Paket: app/ ohne Ausschlüsse, kita/ nur logo.png und kita.txt" \
+    [ "$inhalt" = "app/VERSION app/bin/lauf.sh app/public/index.php app/public/robots.txt kita/kita.txt kita/logo.png " ]
+  pruefe "  keine ._-Dateien vom Mac im Paket" bash -c '! tar -tzf "$1" | grep "/\._" >/dev/null' _ "$REPO/.einspielen/einspielen-beispiel-app.tar.gz"
+fi
+rm -rf "$REPO/.einspielen"
+
+leeren
+einspielen_agent --nur-pruefen >"$aus" 2>&1
+pruefe "agent --nur-pruefen: prüft nur die Seite" [ $? -eq 0 ]
+pruefe "  ruft agent_server.py nicht auf" enthaelt_nicht "$PROTOKOLL" '^agent_server '
+pruefe "  prüft die Seite und /robots.txt" bash -c 'grep "^curl .*https://app\.example\.org/$" "$1" >/dev/null && grep "^curl .*robots\.txt" "$1" >/dev/null' _ "$PROTOKOLL"
+
+pruefe "paket-einspielen.sh: letzte Zeile startet haupt()" [ "$(tail -1 "$SERVER_ORDNER/remote/paket-einspielen.sh")" = 'haupt "$@"' ]
+pruefe "paket-einspielen.sh: ausführbar wie die anderen Server-Skripte" [ -x "$SERVER_ORDNER/remote/paket-einspielen.sh" ]
+pruefe "einspielen.sh: nennt den Ordner des Starters nicht" enthaelt_nicht "$SERVER_ORDNER/einspielen.sh" '\.kal''mido'
+pruefe "lib.sh: nennt den Ordner des Starters nicht" enthaelt_nicht "$SERVER_ORDNER/lib.sh" '\.kal''mido'
+pruefe "server/README.md: nennt AGENT_SERVER" enthaelt "$SERVER_ORDNER/README.md" 'AGENT_SERVER'
+
+# ---------------------------------------------------------------------------
 echo "Einrichten vom Mac aus"
 
 leeren

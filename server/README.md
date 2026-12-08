@@ -1,6 +1,7 @@
 # Server einrichten und App einspielen
 
-Zwei Skripte, die auf dem Mac gestartet werden. Die Arbeit am Server läuft über SSH.
+Zwei Skripte, die auf dem Mac gestartet werden. Die Arbeit am Server läuft über SSH; das Einspielen geht auch über
+`agent_server.py` des Agenten-Starters (siehe „Über agent_server.py“).
 Es gibt kein Staging: Eingespielt wird direkt in die Live-Instanz.
 
 | Skript | Wann | Was |
@@ -144,6 +145,62 @@ Einen anderen Zweig einspielen:
 ```bash
 server/einspielen.sh --zweig mein-zweig
 ```
+
+### Über agent_server.py
+
+Der Agent kommt nicht per `ssh` oder `rsync` auf den Server, nur über `agent_server.py` des Agenten-Starters. Dafür hat
+`einspielen.sh` einen zweiten Weg. Nur der Transport ist anders; Paket, Schritte und Prüfung sind dieselben:
+
+```bash
+AGENT_SERVER=PFAD/agent_server.py AGENT_PYTHON=PYTHON server/einspielen.sh --agent ampel --app NAME --domain DOMAIN --probe
+```
+
+```bash
+AGENT_SERVER=PFAD/agent_server.py AGENT_PYTHON=PYTHON server/einspielen.sh --agent ampel --app NAME --domain DOMAIN
+```
+
+- `--agent ampel` ist der Name des Servers beim Starter (`agent_server.py list`). `APP` und `DOMAIN` kommen als Optionen
+  (`--app`, `--domain`, wenn nötig `--webroot`, `--zweig`): Dieser Weg liest keine Ziel-Datei, weil sie eine Env-Datei
+  ist.
+- Das Paket (tar mit `app/` und, falls es `privat/kita/` gibt, `kita/` mit `logo.png` und `kita.txt`) entsteht im
+  Projekt unter `.einspielen/`. Git erfasst den Ordner nicht, und `put` nimmt nur Dateien aus dem Projektordner. Die
+  Ausschlüsse (`server/`, `tests/`, `docs/`, `kita-beispiel/`, `*.md`, `.gitignore`) sind schon herausgenommen.
+- `agent_server.py ampel put` legt das Paket ins Home des Benutzers am Server. Dann läuft dort
+  `server/remote/paket-einspielen.sh` (über `agent_server.py ampel -- bash -s`): Prüfsumme (SHA-256), Datenbank
+  sichern (scheitert das, wird nichts eingespielt), Ordner der Kita, Code in einem Zug (`rsync --delay-updates
+  --delete-after` auf dem Server, alte Dateien gehen), PHP neu laden. Danach prüft `einspielen.sh` die Seite über HTTPS
+  wie beim Weg über SSH.
+- Das Paket wird auf beiden Seiten gelöscht, auch nach einem Fehler. Scheitert das Hochladen, wird am Server nichts
+  gesichert und nichts eingespielt; ein halb angekommenes Paket löscht das Skript dort.
+- Der Probelauf (`--probe`) lädt nichts hoch. Am Server läuft nur das Skript mit `--probe`: Es prüft, ob es die App und
+  `apps-sicherung` gibt, und zeigt, was es täte.
+
+**Wie der Starter das Programm aufruft** (geprüft am 08.12.2026): mit dem vollen Pfad des Python-Interpreters und dem
+vollen Pfad von `agent_server.py` im Ordner des Starters, `PYTHON PFAD/agent_server.py NAME …`. Eine
+Umgebungsvariable, die darauf zeigt, setzt der Starter nicht, und im `PATH` liegt das Programm nicht. Deshalb steht der
+Pfad nicht im Code: `einspielen.sh` nimmt ihn aus `AGENT_SERVER`, den Interpreter aus `AGENT_PYTHON` (Vorgabe
+`python3`; `agent_server.py` braucht den Interpreter des Starters). Der Starter lässt einen Befehl des Agenten nur zu,
+wenn er den Ordner des Starters allein als Programm `agent_server.py` nennt. Eine Zeile wie oben (`AGENT_SERVER=…
+server/einspielen.sh`) lehnt er für den Agenten ab. Der Agent geht deshalb in Schritten, jeder Aufruf von
+`agent_server.py` als eigener Befehl:
+
+```bash
+server/einspielen.sh --agent ampel --app NAME --domain DOMAIN --nur-paket
+```
+
+Das legt nur das Paket an und nennt die nächsten Befehle mit Prüfsumme (`agent_server.py ampel put …`,
+`agent_server.py ampel -- bash -s -- … < server/remote/paket-einspielen.sh`). Danach prüft
+
+```bash
+server/einspielen.sh --agent ampel --app NAME --domain DOMAIN --nur-pruefen
+```
+
+die Seite, und `rm -f .einspielen/einspielen-NAME.tar.gz` räumt das Paket im Projekt weg (am Server löscht es das
+Skript selbst). Einen Durchgang in einem Zug gibt es für den Agenten erst, wenn der Starter den Pfad als Variable
+mitgibt oder die Zeile oben zulässt.
+
+`paket-einspielen.sh` braucht root am Server (wie der Weg über SSH). Ob `put` auch große Dateien überträgt, ist nicht
+geprüft; das Paket der Notbetreuung ist klein.
 
 ## Apps ohne nächtliche Sicherung
 
