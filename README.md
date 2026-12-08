@@ -9,9 +9,10 @@ nur „Notbetreuung“.
 <img src="docs/bilder/rechner-leitung-tag.png" height="400" alt="Seite „Tag“ der Leitung am Rechner mit dem Link für die Eltern und der Ampel">
 </p>
 
-**[Demo ansehen][demo]** oder direkt die [Seite der Leitung][demo-leitung]: feste Seiten mit erfundenen Beispieldaten,
-nichts wird gespeichert. Die Startseite fragt zuerst „Wer bist du?“: Es gibt drei Rundgänge, für Eltern, Leitung und
-Technik, jeder in ein bis zwei Minuten. Nach dem Klonen geht die Demo auch offline: `docs/demo/index.html` im Browser öffnen.
+Zwei Demos, feste Seiten mit erfundenen Beispieldaten, nichts wird gespeichert: die **[Demo für Eltern][demo]** (ein
+Link, den du den Eltern geben kannst) und die **[Demo für Leitung und Technik][demo-leitung]**. Jede zeigt nur ihren
+Teil und hat ihre Rundgänge, jeder in ein bis zwei Minuten. Nach dem Klonen geht die Demo auch offline:
+`docs/demo/index.html` im Browser öffnen.
 
 ## Was sie kann
 

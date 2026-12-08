@@ -16,15 +16,20 @@ für die Eltern (ohne Skript lässt sich der Link von Hand markieren). Alle ande
 ## So sieht es aus
 
 Alle Bilder zeigen erfundene Beispieldaten (Montag, 7. Dezember 2026, 07:30; Rot von Montag bis Mittwoch, Gelb am
-Donnerstag). Wer klicken will, öffnet die [Demo](demo/index.html) nach dem Herunterladen mit einem Doppelklick auf
-`docs/demo/index.html` im Browser: feste Seiten ohne PHP und ohne Netz, nichts wird gespeichert. Oben auf der
-Startseite fragt „Wer bist du?“ und bietet drei Rundgänge, je in ein bis zwei Minuten: [Eltern](demo/rundgang-eltern-1.html)
-(was Grün, Gelb und Rot heißen, der Link bei Rot, Platz abgeben, weitergeben oder tauschen, einen freien Platz nehmen,
-die Mitteilung aufs Handy), [Leitung](demo/rundgang-leitung-1.html) (Kinder, Abwesend, Gelb, Auslösen, was die Eltern
-dann tun, Plätze ändern, Rot aufheben, den Tag sperren, die Einstellungen) und [Technik](demo/rundgang-technik-1.html)
-(Adresse, Ntfy und Mail, Logo und Farben, Datensicherung, Passwort der Leitung). Der zweite Weg ist „Frei ansehen“. Oben
-führt eine Leiste zu allen Seiten: die drei Rundgänge, die Eltern (Rot, Gelb, Grün), die Leitung (Tag, Kinder, Abwesend, Einstellungen, Aushang), das
-[Team](demo/team.html) und die Technik.
+Donnerstag). Wer klicken will, öffnet die Demo nach dem Herunterladen mit einem Doppelklick auf
+`docs/demo/index.html` im Browser: feste Seiten ohne PHP und ohne Netz, nichts wird gespeichert. Es sind zwei Demos,
+jede mit eigenem Start und eigener Leiste oben, am Ende der Leiste ein kleiner Link zur anderen:
+
+- Die [Demo für Eltern](demo/index.html) zeigt nur die Seite der Eltern (Rot, Gelb, Grün) und den
+  [Rundgang Eltern](demo/rundgang-eltern-1.html) (was Grün, Gelb und Rot heißen, der Link bei Rot, Platz abgeben,
+  weitergeben oder tauschen, einen freien Platz nehmen, die Mitteilung aufs Handy). Den Link kannst du den Eltern geben.
+- Die [Demo für Leitung und Technik](demo/leitung-tag.html) fragt oben „Wer bist du?“ und bietet den
+  [Rundgang Leitung](demo/rundgang-leitung-1.html) (Kinder, Abwesend, Gelb, Auslösen, was die Eltern dann tun, Plätze
+  ändern, Rot aufheben, den Tag sperren, die Einstellungen) und den [Rundgang Technik](demo/rundgang-technik-1.html)
+  (Adresse, Ntfy und Mail, Logo und Farben, Datensicherung, Passwort der Leitung). Die Leiste führt zur Leitung (Tag,
+  Kinder, Abwesend, Einstellungen, Aushang), zum [Team](demo/team.html) und zur Technik.
+
+Jeder Rundgang dauert ein bis zwei Minuten; der zweite Weg ist „Frei ansehen“.
 
 **Eltern-Seite auf dem Handy:** Ampel Rot mit der Leiste der Tage; ein späterer Tag desselben Zeitraums, an dem das
 Anmelden für die freien Plätze mit dem Datum dasteht; Gelb und Grün.
@@ -57,17 +62,19 @@ php docs/demo-erzeugen.php
 
 Das Skript spielt `bin/beispieldaten.php` in eine Wegwerf-Datenbank in einem neuen Temp-Ordner ein, spielt mit fester
 Uhr einen festen Ablauf durch und schreibt die Seiten, wie die App sie ausgibt, nach `docs/demo/`: Links zeigen auf die
-festen Dateien, Formulare schicken nichts ab, Skripte fallen weg, oben steht „Demo, nichts wird gespeichert.“ mit Links zu Eltern (Rot, Gelb, Grün), Leitung, Technik
-und dem Team-Link. Die drei Rundgänge (`rundgang-eltern-1.html`, `rundgang-leitung-1.html`, `rundgang-technik-1.html`
+festen Dateien, Formulare schicken nichts ab, Skripte fallen weg, oben steht „Demo, nichts wird gespeichert.“ mit der
+Leiste der Demo, zu der die Seite gehört (`DEMO_TEILE`, `DEMO_LEISTE`): bei den Eltern Rundgang Eltern und Rot, Gelb,
+Grün; bei Leitung und Technik die zwei Rundgänge, die Leitung, das Team und die Technik; am Ende ein kleiner Link zur
+anderen Demo. Datenschutz und Impressum gehören zu beiden und nennen oben nur die zwei Demos. Die drei Rundgänge (`rundgang-eltern-1.html`, `rundgang-leitung-1.html`, `rundgang-technik-1.html`
 und folgende) spielt es je in einer eigenen, frischen Wegwerf-Datenbank mit denselben Beispiel-Kindern und derselben
 festen Uhr durch, Schritt für Schritt mit den Methoden der App (Auslösen, Platz abgeben, freien Platz nehmen, …); nach
 jedem Schritt hält es die Seite fest. Oben steht ein Kasten mit Rundgang und Schritt, „Zur Stelle ↓“, „Zurück“ und
-„Weiter“, am Ende „Zum nächsten Rundgang“ und „Jetzt frei herumklicken“; nur der Knopf des Schritts ist ein Link auf
+„Weiter“, am Ende „Zum nächsten Rundgang“ (nur in derselben Demo: nach Leitung kommt Technik) und „Jetzt frei herumklicken“ (auf der Startseite der Demo); nur der Knopf des Schritts ist ein Link auf
 den nächsten. Die alten Seiten `rundgang-1.html` bis `rundgang-6.html` leiten ohne Skript auf den Rundgang Leitung weiter.
 Ändert sich eine dieser Seiten der App
 so, dass der Knopf fehlt, bricht das Skript ab und nennt die Stelle. Danach macht
 ein Browser ohne Fenster, der schon auf dem Rechner ist (zuerst `chrome-headless-shell`, sonst Chrome oder Chromium,
-ein anderer über `NB_CHROME`), Bildschirmfotos der festen Dateien nach `docs/bilder/`, ohne die Leiste der Demo, ohne „Wer bist du?“ und ohne die Kästen der Rundgänge (`docs/demo-bild.php`), so wie die App wirklich aussieht; fehlt der Browser, bleiben die alten Bilder
+ein anderer über `NB_CHROME`), Bildschirmfotos der festen Dateien nach `docs/bilder/`, ohne die Leiste der Demo, ohne die Kästen der Startseiten und ohne die Kästen der Rundgänge (`docs/demo-bild.php`), so wie die App wirklich aussieht; fehlt der Browser, bleiben die alten Bilder
 und das Skript sagt es. `php docs/demo-erzeugen.php --ohne-bilder` erzeugt nur die Demo. Ein zweiter Lauf ändert nichts, auch nicht an einem anderen
 Tag oder auf einem anderen Rechner (feste Uhr auch fürs Aufräumen, feste Links, feste PHP-Version auf der Seite Technik, kein Zufall); den Temp-Ordner nennt das Skript am Ende, er bleibt liegen.
 `php docs/demo-erzeugen.php --ziel=ORDNER` schreibt die Demo in einen anderen Ordner (ohne Bilder). So prüft
@@ -433,7 +440,7 @@ Die Tests brauchen kein fremdes Werkzeug. Jeder Test läuft auf einer eigenen, l
 | `test_sichere_am_tag.php` | Der Tag merkt sich seine Zahl (auch im Zeitraum), Ändern am offenen Tag: weniger = zuletzt vergebene sichere werden Notplätze, mehr = früheste Notplätze werden sicher, Platzzahl bleibt, Warnung mit den Kindern und Lage, ein Eintrag im Verlauf, Zurücknehmen als Ganzes nur durch die Leitung (neuerer Schritt, neuere Zahl, gesperrter Tag), 0 bis Platzzahl, älterer Tag ohne Zahl = 10, Datenbank-Stand 4 → 5, Texte ohne feste 10, Seiten mit Warnung, Formular-Schutz und Anmeldung |
 | `test_schliessen.php` | Sperren, Schließen zur Schließzeit, Zählen genau einmal, Nachholen, Tag wieder öffnen (am Tag danach ändert ihn nur die Leitung) |
 | `test_rueckgaengig.php` | Rückgängig für Eltern und Leitung, nicht erschienene Kinder |
-| `test_demo.php` | Demo und Bilder: jede Seite ohne Skript und ohne Netz, alle Links auf Dateien der Demo (außer dem Link zum Quellcode), Formulare schicken nichts ab, Hinweis oben, Team-Link von der Startseite erreichbar; die Leiste oben auf jeder Seite mit allen dreizehn Seiten, die aktuelle hervorgehoben; die drei Rundgänge (Eltern, Leitung, Technik): Zurück und Weiter richtig verlinkt, am Ende der nächste Rundgang, nur der Knopf des Schritts führt weiter, „Zur Stelle“ zeigt auf den richtigen Abschnitt, keine Links nach außen, du-Form im Kasten, der Schritt „Auslösen“ zeigt Rot, die Startseite fragt „Wer bist du?“ mit drei Knöpfen vor „Frei ansehen“; die alten Seiten `rundgang-1.html` bis `rundgang-6.html` leiten ohne Skript weiter; feste PHP-Version und feste Uhr im Skript; neu erzeugt (`--ziel`) gleicht die Demo Datei für Datei `docs/demo/` (sonst rot mit Dateiname); die Leiste verlinkt jede Seite der App für Eltern, Leitung und Team (Liste der Seiten gegen die Reiter und Adressen in `src/Web.php`, Namen wie die Reiter); nur die Kinder aus `bin/beispieldaten.php`, IP-Adressen und Adressen nur aus den Bereichen für Beispiele; README und Handbuch zeigen jedes Bild relativ, zusammen höchstens 2 MB, die Bilder ohne Leiste und Kästen der Demo (die Seite fürs Bild aus `docs/demo-bild.php`, oben keine schwarze Leiste), die Adressen der Demo und der Seite der Leitung stehen je einmal unten in der README; die Prüfung auf Aufrufe nach außen deckt das Werkzeug in `docs/` nicht ab, es startet den Browser für die Bilder |
+| `test_demo.php` | Demo und Bilder: jede Seite ohne Skript und ohne Netz, alle Links auf Dateien der Demo (außer dem Link zum Quellcode), Formulare schicken nichts ab, Hinweis oben; zwei getrennte Demos (Eltern; Leitung und Technik): jede Seite zeigt oben nur die Leiste ihrer Demo, am Ende klein den Link zur anderen, Datenschutz und Impressum nur die zwei Demos, die aktuelle Seite hervorgehoben, jede Seite der Leiste von ihrer Startseite erreichbar; die drei Rundgänge (Eltern, Leitung, Technik): Zurück und Weiter richtig verlinkt, am Ende der nächste Rundgang derselben Demo, nur der Knopf des Schritts führt weiter, „Zur Stelle“ zeigt auf den richtigen Abschnitt, keine Links nach außen, du-Form im Kasten, der Schritt „Auslösen“ zeigt Rot, jede Startseite zeigt die Rundgänge ihrer Demo, „Frei ansehen“ und den Weg zur anderen Demo; die alten Seiten `rundgang-1.html` bis `rundgang-6.html` leiten ohne Skript weiter; feste PHP-Version und feste Uhr im Skript; neu erzeugt (`--ziel`) gleicht die Demo Datei für Datei `docs/demo/` (sonst rot mit Dateiname); die Leiste verlinkt jede Seite der App für Eltern, Leitung und Team (Liste der Seiten gegen die Reiter und Adressen in `src/Web.php`, Namen wie die Reiter); nur die Kinder aus `bin/beispieldaten.php`, IP-Adressen und Adressen nur aus den Bereichen für Beispiele; README und Handbuch zeigen jedes Bild relativ, zusammen höchstens 2 MB, die Bilder ohne Leiste und Kästen der Demo (die Seite fürs Bild aus `docs/demo-bild.php`, oben keine schwarze Leiste), die Adressen der zwei Demos stehen je einmal unten in der README, das Handbuch nennt beide; die Prüfung auf Aufrufe nach außen deckt das Werkzeug in `docs/` nicht ab, es startet den Browser für die Bilder |
 | `test_kinder.php` | Startwert neuer Kinder, Wechsel des Bereichs (nicht mit Platz an einem nicht gezählten Tag), Import, Kommentare, Abwesenheiten, Seite „Abwesend“ der Leitung (Punkte setzen, Bereiche, Werktage) |
 | `test_kommentar_strecke.php` | Kommentare einer roten Strecke: Mo–Mi rot (jeder Tag zeigt alle, nach Zeit, jeder an seinem Tag gespeichert), Fr und Mo rot über das Wochenende = eine Strecke, Mo rot, Di ohne Rot, Mi rot = zwei, ein Tag ohne Rot (auch Gelb) nur mit seinen eigenen, ein neuer roter Tag verlängert, Aufheben trennt, Löschen über einen Tag der Strecke (nicht außerhalb, nicht ohne Datum), Grenze je Tag bleibt je Tag, Seiten der Eltern und der Leitung (Überschrift, Tag am Kommentar, kurze Zeile) |
 | `test_tage_loeschen.php` | Alte Tage löschen zum Stichtag 1.8.: Stichtag und Schonfrist auf den Tag (Läufe im Dezember, März, am 31.7., 1.8., 9.8., 15.8.; Zähler bei jedem Lauf gleich), nur fertige Tage, nach dem Schließen und Zählen, Kommentare und Gelb 14 Tage, Abwesenheiten zum Stichtag (auch über den 1.8.), IP-Frist 14 Tage (ein Tag von vor 20 Tagen ganz da, nur ohne IP und Kommentar), ein Tag von vor 100 Tagen wieder öffnen (abwesendes Kind bleibt abwesend), „Letzte Tage“ zuerst 14 Tage, „Ältere Tage“ über `aeltere=1`, ein ganzes Jahr an Tagen ab 30 Tagen vor heute, an jedem Datum gleich (Seiten laden, Zeit gemessen), neues Kind mit dem Durchschnitt, Vergabe gleich in zwei gleichen Datenbanken (alle drei Arten, auch ohne einen einzigen Tag), alte Werte der früheren Hälfte laufen weiter, Wieder-Öffnen nach dem Löschen, Kind ganz löschen (Name nirgends mehr, Zähler der anderen gleich, nur ausgetragen, nur Leitung mit Formular-Schutz), nicht lesbar in der Datei, Seiten ohne Tage |

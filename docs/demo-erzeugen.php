@@ -20,8 +20,10 @@
 //    Montag bis Mittwoch, Gelb am Donnerstag, ein paar Schritte der Eltern.
 // 3. Die Seiten kommen aus denselben Funktionen, die die App im Betrieb
 //    ausgibt (Ansicht), mit dieser festen Uhr. Die Links zeigen danach auf die
-//    festen Dateien. Die Startseite fragt oben „Wer bist du?“ (Eltern, Leitung,
-//    Technik), darunter „Frei ansehen“.
+//    festen Dateien. Es sind zwei Demos mit je eigener Leiste (DEMO_TEILE):
+//    die für Eltern (Start index.html) und die für Leitung und Technik (Start
+//    leitung-tag.html). Jede Startseite bietet oben die Rundgänge ihrer Demo und
+//    „Frei ansehen“, darunter den Weg zur anderen Demo.
 // 4. Drei Rundgänge nach Rolle (rundgang-eltern-1.html, rundgang-leitung-1.html,
 //    rundgang-technik-1.html und folgende): je eine eigene, frische
 //    Wegwerf-Datenbank, der Ablauf mit den Methoden der App (auslösen, Platz
@@ -32,7 +34,7 @@
 //    chrome-headless-shell, sonst Chrome oder Chromium; einen anderen nennt
 //    NB_CHROME), Bildschirmfotos der festen
 //    Dateien (file://) nach docs/bilder/: zuerst Handy, dann Rechner. Fotografiert
-//    wird je eine Kopie der Seite ohne Leiste, ohne „Wer bist du?“ und ohne Kästen
+//    wird je eine Kopie der Seite ohne Leiste, ohne Kasten der Startseite und ohne Kästen
 //    der Rundgänge (docs/demo-bild.php), damit die Bilder die App zeigen, wie sie
 //    wirklich aussieht; die Kopie (.bild-*.html) liegt kurz neben der Seite und
 //    geht gleich wieder weg. Fehlt der Browser, sagt das Skript es und lässt die
@@ -78,21 +80,35 @@ const DEMO_KASTEN_STIL = 'background:#fff4c2;color:#222;border-bottom:2px solid 
 const DEMO_LINK_STIL = 'display:inline-block;padding:.45em .9em;border:2px solid #222;border-radius:.4em;font-weight:700;text-decoration:none;';
 
 /**
- * Die Leiste oben auf jeder Seite der Demo: Gruppen [Name oder '', [Text => Datei]].
- * Gruppen ohne Namen sind eine einzelne Seite.
+ * Die zwei Demos: Kürzel => [Titel, Startseite]. Die Eltern bekommen ihre eigene
+ * (ein Link, den man den Eltern geben kann), Leitung und Technik die andere.
+ */
+const DEMO_TEILE = [
+    'eltern' => ['Demo für Eltern', 'index.html'],
+    'leitung' => ['Demo für Leitung und Technik', 'leitung-tag.html'],
+];
+
+/**
+ * Die Leiste oben auf jeder Seite der Demo, je Demo: Gruppen [Name oder '', [Text => Datei]].
+ * Gruppen ohne Namen sind eine einzelne Seite. Am Ende steht ein kleiner Link zur anderen Demo.
  */
 const DEMO_LEISTE = [
-    ['Rundgang', ['Eltern' => 'rundgang-eltern-1.html', 'Leitung' => 'rundgang-leitung-1.html', 'Technik' => 'rundgang-technik-1.html']],
-    ['Eltern', ['Rot' => 'index.html', 'Gelb' => 'tag-2026-12-10.html', 'Grün' => 'tag-2026-12-11.html']],
-    ['Leitung', [
-        'Tag' => 'leitung-tag.html',
-        'Kinder' => 'leitung-kinder.html',
-        'Abwesend' => 'leitung-kalender.html',
-        'Einstellungen' => 'leitung-einstellungen.html',
-        'Aushang' => 'leitung-aushang.html',
-    ]],
-    ['', ['Team' => 'team.html']],
-    ['', ['Technik' => 'technik.html']],
+    'eltern' => [
+        ['Rundgang', ['Eltern' => 'rundgang-eltern-1.html']],
+        ['Eltern', ['Rot' => 'index.html', 'Gelb' => 'tag-2026-12-10.html', 'Grün' => 'tag-2026-12-11.html']],
+    ],
+    'leitung' => [
+        ['Rundgang', ['Leitung' => 'rundgang-leitung-1.html', 'Technik' => 'rundgang-technik-1.html']],
+        ['Leitung', [
+            'Tag' => 'leitung-tag.html',
+            'Kinder' => 'leitung-kinder.html',
+            'Abwesend' => 'leitung-kalender.html',
+            'Einstellungen' => 'leitung-einstellungen.html',
+            'Aushang' => 'leitung-aushang.html',
+        ]],
+        ['', ['Team' => 'team.html']],
+        ['', ['Technik' => 'technik.html']],
+    ],
 ];
 
 /**
@@ -258,8 +274,11 @@ function demoSeiten(string $temp): array
     foreach ($seiten as $name => $html) {
         $fertig[$name] = demoUmbauen($html, $tage, $heute, $name);
     }
-    // Die Startseite: oben „Wer bist du?“ mit den drei Rundgängen, als zweiter Weg „Frei ansehen“ (diese Seite und die Leiste).
-    $fertig['index.html'] = demoEinfuegen(demoEinfuegen($fertig['index.html'], '</nav>', demoStartKasten()), '<main', ' id="frei"', '<main');
+    // Die zwei Startseiten (Eltern, Leitung und Technik): oben die Rundgänge ihrer Demo, als zweiter Weg „Frei ansehen“
+    // (diese Seite und die Leiste), darunter der Weg zur anderen Demo.
+    foreach (DEMO_TEILE as $teil => [, $start]) {
+        $fertig[$start] = demoEinfuegen(demoEinfuegen($fertig[$start], '</nav>', demoStartKasten($teil)), '<main', ' id="frei"', '<main');
+    }
 
     // 4. Die Rundgänge, je in einer eigenen, frischen Datenbank (siehe demoRundgaenge).
     return $fertig + demoRundgaenge($temp, $tage, $heute);
@@ -680,35 +699,61 @@ function demoRundgangDatei(string $kuerzel, int $n): string
     return 'rundgang-' . $kuerzel . '-' . $n . '.html';
 }
 
-/** Der Rundgang nach $kuerzel in DEMO_RUNDGAENGE; null nach dem letzten. */
+/** Der Rundgang nach $kuerzel in DEMO_RUNDGAENGE, nur in derselben Demo; null nach dem letzten. */
 function demoNaechsterRundgang(string $kuerzel): ?string
 {
     $alle = array_keys(DEMO_RUNDGAENGE);
     $i = array_search($kuerzel, $alle, true);
-    return $i !== false && isset($alle[$i + 1]) ? $alle[$i + 1] : null;
+    $naechster = $i !== false && isset($alle[$i + 1]) ? $alle[$i + 1] : null;
+    return $naechster !== null && demoTeil(demoRundgangDatei($naechster, 1)) === demoTeil(demoRundgangDatei($kuerzel, 1)) ? $naechster : null;
+}
+
+/**
+ * Zu welcher Demo die Seite $name gehört (Kürzel aus DEMO_TEILE): die Demo, deren
+ * Leiste sie nennt; eine Tagesseite wie die Seite des Tages, ein Schritt eines
+ * Rundgangs wie sein erster Schritt. null für Seiten beider Demos (Datenschutz, Impressum).
+ */
+function demoTeil(string $name): ?string
+{
+    if (preg_match('/^rundgang-([a-z]+)-\\d+\\.html$/', $name, $r) === 1) {
+        $name = demoRundgangDatei($r[1], 1);
+    } elseif (strpos($name, 'leitung-tag-') === 0) {
+        $name = 'leitung-tag.html';
+    } elseif (strpos($name, 'tag-') === 0) {
+        $name = 'index.html';
+    }
+    foreach (DEMO_LEISTE as $teil => $gruppen) {
+        foreach ($gruppen as [, $links]) {
+            if (in_array($name, $links, true)) {
+                return $teil;
+            }
+        }
+    }
+    return null;
 }
 
 /**
  * Der Kasten oben auf jeder Seite eines Rundgangs: „Rundgang Eltern · Schritt n
  * von m“, der Satz des Schritts mit „Zur Stelle“ (am Handy liegt sie weiter
- * unten), „Zurück“ und „Weiter“. Vor Schritt 1 kommt die Startseite; nach dem
- * letzten Schritt „Zum nächsten Rundgang“ (Eltern, Leitung, Technik) und
- * „Jetzt frei herumklicken“.
+ * unten), „Zurück“ und „Weiter“. Vor Schritt 1 kommt die Startseite seiner Demo; nach dem
+ * letzten Schritt „Zum nächsten Rundgang“ (nur in derselben Demo: Leitung, dann Technik) und
+ * „Jetzt frei herumklicken“ (auf der Startseite seiner Demo).
  */
 function demoRundgangKasten(string $kuerzel, int $n, int $anzahl, string $text): string
 {
     $weiss = DEMO_LINK_STIL . 'background:#fff;color:#222';
     $schwarz = DEMO_LINK_STIL . 'background:#222;color:#fff';
-    $zurueck = $n === 1 ? ['index.html', '← Zum Start'] : [demoRundgangDatei($kuerzel, $n - 1), '← Zurück'];
+    $start = DEMO_TEILE[(string) demoTeil(demoRundgangDatei($kuerzel, 1))][1];
+    $zurueck = $n === 1 ? [$start, '← Zum Start'] : [demoRundgangDatei($kuerzel, $n - 1), '← Zurück'];
     $links = '<a href="' . $zurueck[0] . '" rel="prev" style="' . $weiss . '">' . e($zurueck[1]) . '</a>';
     $naechster = demoNaechsterRundgang($kuerzel);
     if ($n < $anzahl) {
         $links .= '<a href="' . demoRundgangDatei($kuerzel, $n + 1) . '" rel="next" style="' . $schwarz . '">Weiter →</a>';
     } elseif ($naechster !== null) {
         $links .= '<a href="' . demoRundgangDatei($naechster, 1) . '" rel="next" style="' . $schwarz . '">' . e('Zum nächsten Rundgang: ' . DEMO_RUNDGAENGE[$naechster] . ' →') . '</a>'
-            . '<a href="index.html#frei" style="' . $weiss . '">Jetzt frei herumklicken</a>';
+            . '<a href="' . $start . '#frei" style="' . $weiss . '">Jetzt frei herumklicken</a>';
     } else {
-        $links .= '<a href="index.html#frei" rel="next" style="' . $schwarz . '">Jetzt frei herumklicken →</a>';
+        $links .= '<a href="' . $start . '#frei" rel="next" style="' . $schwarz . '">Jetzt frei herumklicken →</a>';
     }
     return '<section class="demo-rundgang" aria-label="Rundgang ' . e(DEMO_RUNDGAENGE[$kuerzel]) . '" style="' . DEMO_KASTEN_STIL . '">'
         . '<div style="max-width:40em;margin:0 auto">'
@@ -717,18 +762,27 @@ function demoRundgangKasten(string $kuerzel, int $n, int $anzahl, string $text):
         . '<p style="margin:0;display:flex;flex-wrap:wrap;gap:.6em">' . $links . '</p></div></section>';
 }
 
-/** Der Kasten oben auf der Startseite: „Wer bist du?“ mit einem Knopf je Rundgang, darunter „Frei ansehen“. */
-function demoStartKasten(): string
+/**
+ * Der Kasten oben auf der Startseite einer Demo ($teil): ein Knopf je Rundgang
+ * dieser Demo, daneben „Frei ansehen“, darunter klein der Weg zur anderen Demo.
+ */
+function demoStartKasten(string $teil): string
 {
     $knoepfe = '';
     foreach (DEMO_RUNDGAENGE as $kuerzel => $titel) {
-        $knoepfe .= '<a href="' . demoRundgangDatei($kuerzel, 1) . '" style="' . DEMO_LINK_STIL . 'background:#222;color:#fff">' . e($titel) . '</a>';
+        if (demoTeil(demoRundgangDatei($kuerzel, 1)) === $teil) {
+            $knoepfe .= '<a href="' . demoRundgangDatei($kuerzel, 1) . '" style="' . DEMO_LINK_STIL . 'background:#222;color:#fff">' . e('Rundgang ' . $titel) . '</a>';
+        }
     }
+    $knoepfe .= '<a href="#frei" style="' . DEMO_LINK_STIL . 'background:#fff;color:#222">Frei ansehen</a>';
+    [$andere] = array_values(array_diff(array_keys(DEMO_TEILE), [$teil]));
+    $frage = $teil === 'eltern' ? '' : ' Wer bist du?';
+    $weg = $teil === 'eltern' ? 'Du bist Leitung oder kümmerst dich um die Technik?' : 'Du bist bei den Eltern?';
     return '<section class="demo-start" aria-label="So geht die Demo" style="' . DEMO_KASTEN_STIL . '">'
         . '<div style="max-width:40em;margin:0 auto">'
-        . '<p style="margin:0 0 .7em"><strong>Wer bist du?</strong> Der Rundgang zeigt dir in ein bis zwei Minuten, was du in der App tust.</p>'
+        . '<p style="margin:0 0 .7em"><strong>' . e(DEMO_TEILE[$teil][0]) . '.' . $frage . '</strong> Der Rundgang zeigt dir in ein bis zwei Minuten, was du in der App tust.</p>'
         . '<p style="margin:0 0 .7em;display:flex;flex-wrap:wrap;gap:.6em">' . $knoepfe . '</p>'
-        . '<p style="margin:0"><a href="#frei" style="' . DEMO_LINK_STIL . 'background:#fff;color:#222">Frei ansehen</a></p>'
+        . '<p style="margin:0;font-size:.9em">' . e($weg) . ' <a href="' . DEMO_TEILE[$andere][1] . '" style="color:#222">' . e('Zur ' . DEMO_TEILE[$andere][0] . ' →') . '</a></p>'
         . '</div></section>';
 }
 
@@ -894,8 +948,10 @@ function demoUmbauen(string $html, array $tage, string $heute, string $name): st
 }
 
 /**
- * Die schwarze Leiste oben: der Hinweis, dann die Gruppen aus DEMO_LEISTE, jede
- * mit einem senkrechten Strich links. Am Handy bricht sie zwischen den Gruppen
+ * Die schwarze Leiste oben: der Hinweis, dann die Gruppen der Demo, zu der die
+ * Seite gehört (DEMO_LEISTE, demoTeil), jede mit einem senkrechten Strich links;
+ * am Ende klein der Link zur anderen Demo. Eine Seite beider Demos (Datenschutz,
+ * Impressum) nennt nur die zwei Demos. Am Handy bricht sie zwischen den Gruppen
  * und Links um, nie in einem Wort (vor „·“ und nach „Eltern:“ ein festes Leerzeichen). Die Seite $name ist fett und
  * aria-current="page"; eine Tagesseite der Leitung (leitung-tag-<datum>) zählt
  * als „Tag“, eine Seite eines Rundgangs als dessen Rolle unter „Rundgang“ (beide aria-current="true"),
@@ -906,7 +962,9 @@ function demoLeiste(string $name): string
     $html = '<nav class="demo-hinweis" aria-label="Seiten der Demo" style="background:#222;color:#fff;padding:.5em 1em;'
         . 'font:14px/1.5 system-ui,sans-serif;display:flex;flex-wrap:wrap;align-items:baseline;gap:.3em 1.2em">'
         . '<strong>' . e(DEMO_HINWEIS) . '</strong>';
-    foreach (DEMO_LEISTE as [$gruppe, $links]) {
+    $teil = demoTeil($name);
+    $gruppen = $teil !== null ? DEMO_LEISTE[$teil] : [['', array_column(DEMO_TEILE, 1, 0)]];
+    foreach ($gruppen as [$gruppe, $links]) {
         $teile = [];
         foreach ($links as $text => $datei) {
             $aktuell = $datei === $name ? 'page' : (($datei === 'leitung-tag.html' && strpos($name, 'leitung-tag-') === 0)
@@ -917,6 +975,11 @@ function demoLeiste(string $name): string
         }
         $html .= '<span style="border-left:2px solid #888;padding-left:.7em">'
             . ($gruppe !== '' ? e($gruppe) . ":\u{a0}" : '') . implode("\u{a0}· ", $teile) . '</span>';
+    }
+    if ($teil !== null) {
+        [$andere] = array_values(array_diff(array_keys(DEMO_TEILE), [$teil]));
+        $html .= '<span style="margin-left:auto;font-size:.85em"><a href="' . DEMO_TEILE[$andere][1] . '" style="color:#fff">'
+            . e('Zur ' . DEMO_TEILE[$andere][0] . ' →') . '</a></span>';
     }
     return $html . '</nav>';
 }

@@ -6,7 +6,7 @@
 
 declare(strict_types=1);
 
-/** Die Teile, die es nur in der Demo gibt: die Leiste oben, „Wer bist du?“ und die Kästen der Rundgänge. */
+/** Die Teile, die es nur in der Demo gibt: die Leiste oben, die Kästen der zwei Startseiten und die Kästen der Rundgänge. */
 const DEMO_NUR_DEMO = [
     '#<nav class="demo-hinweis"[^>]*>.*?</nav>#s',
     '#<section class="demo-start"[^>]*>.*?</section>#s',

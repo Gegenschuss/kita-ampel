@@ -18,13 +18,29 @@ declare(strict_types=1);
 /** Der Link zum Quellcode unten auf jeder Seite: in der Demo echt, genau so. */
 const DEMO_QUELLCODE_LINK = '<a href="https://github.com/Gegenschuss/kita-ampel" rel="noopener noreferrer">Quellcode auf GitHub</a>';
 
-/** Die dreizehn Ziele der Leiste oben, in dieser Reihenfolge. */
-const DEMO_LEISTE_ZIELE = [
-    'rundgang-eltern-1.html', 'rundgang-leitung-1.html', 'rundgang-technik-1.html',
-    'index.html', 'tag-2026-12-10.html', 'tag-2026-12-11.html',
-    'leitung-tag.html', 'leitung-kinder.html', 'leitung-kalender.html', 'leitung-einstellungen.html', 'leitung-aushang.html',
-    'team.html', 'technik.html',
+/**
+ * Die zwei Demos: Kürzel => [Startseite, Ziele der Leiste oben in dieser Reihenfolge (das letzte: der kleine
+ * Link zur anderen Demo), Text der Leiste]. Eine Seite gehört zu der Demo, deren Leiste sie nennt (Tagesseiten
+ * und Schritte der Rundgänge wie ihre Seite); Datenschutz und Impressum gehören zu beiden.
+ */
+const DEMO_TEILE = [
+    'eltern' => ['index.html', ['rundgang-eltern-1.html', 'index.html', 'tag-2026-12-10.html', 'tag-2026-12-11.html', 'leitung-tag.html'],
+        'Demo, nichts wird gespeichert. | Rundgang: Eltern | Eltern: Rot · Gelb · Grün | Zur Demo für Leitung und Technik →'],
+    'leitung' => ['leitung-tag.html', [
+        'rundgang-leitung-1.html', 'rundgang-technik-1.html',
+        'leitung-tag.html', 'leitung-kinder.html', 'leitung-kalender.html', 'leitung-einstellungen.html', 'leitung-aushang.html',
+        'team.html', 'technik.html', 'index.html',
+    ], 'Demo, nichts wird gespeichert. | Rundgang: Leitung · Technik | Leitung: Tag · Kinder · Abwesend · Einstellungen · Aushang | Team | Technik | Zur Demo für Eltern →'],
 ];
+
+/** Zu welcher Demo eine Seite gehört (Kürzel aus DEMO_TEILE); null = zu beiden. */
+function demoTeilVon(string $name): ?string
+{
+    if (in_array($name, ['datenschutz.html', 'impressum.html'], true)) {
+        return null;
+    }
+    return preg_match('/^(index|tag-.*|rundgang-eltern-\\d+)\\.html$/', $name) === 1 ? 'eltern' : 'leitung';
+}
 
 /**
  * Jede Seite der App für Eltern, Leitung und Team (dazu die Technik), Adresse =>
@@ -147,9 +163,10 @@ test('Demo: jede Seite ohne Skript und ohne Netz, alle Links auf Dateien der Dem
         preg_match_all('/<link\b[^>]*>/i', $html, $m);
         gleich(['<link rel="stylesheet" href="app.css">'], array_values(array_unique($m[0])), $name . ': nur das eigene CSS');
     }
-    $index = $seiten['index.html'];
-    foreach (['rundgang-eltern-1.html', 'rundgang-leitung-1.html', 'rundgang-technik-1.html', 'tag-2026-12-10.html', 'tag-2026-12-11.html', 'leitung-tag.html', 'team.html', 'technik.html', 'datenschutz.html', 'impressum.html'] as $ziel) {
-        wahr(strpos($index, 'href="' . $ziel . '"') !== false, 'Von der Startseite aus erreichbar: ' . $ziel);
+    foreach (DEMO_TEILE as [$start, $ziele]) {
+        foreach (array_merge($ziele, ['datenschutz.html', 'impressum.html']) as $ziel) {
+            wahr(strpos($seiten[$start], 'href="' . $ziel . '"') !== false, 'Von der Startseite ' . $start . ' aus erreichbar: ' . $ziel);
+        }
     }
 });
 
@@ -164,24 +181,37 @@ test('Demo: bleibt gleich, egal an welchem Tag und auf welchem Rechner sie entst
     wahr(strpos($technik, 'PHP:</span> <span class="umbruch">' . ($m[1] ?? '?') . '</span>') !== false, 'technik.html zeigt die feste PHP-Version');
 });
 
-test('Demo: oben auf jeder Seite die Leiste mit allen dreizehn Seiten (Rundgang: Eltern · Leitung · Technik | Eltern | Leitung | Team | Technik), jedes Ziel eine Datei, die aktuelle Seite hervorgehoben', function (): void {
+test('Demo: zwei getrennte Demos, jede Seite zeigt oben nur die Leiste ihrer Demo (Eltern: Rundgang Eltern | Eltern; Leitung und Technik: Rundgang Leitung · Technik | Leitung | Team | Technik), am Ende klein der Link zur anderen Demo, die aktuelle Seite hervorgehoben', function (): void {
     $seiten = demoSeitenLesen();
-    foreach (DEMO_LEISTE_ZIELE as $ziel) {
-        wahr(isset($seiten[$ziel]), 'Ziel der Leiste ist eine Datei der Demo: ' . $ziel);
+    foreach (DEMO_TEILE as [$start, $ziele]) {
+        foreach ($ziele as $ziel) {
+            wahr(isset($seiten[$ziel]), 'Ziel der Leiste ist eine Datei der Demo: ' . $ziel);
+        }
     }
+    $alleZiele = array_merge(...array_column(DEMO_TEILE, 1));
     foreach ($seiten as $name => $html) {
         $leiste = demoLeisteLesen($html);
         wahr($leiste !== '', $name . ': die Leiste steht gleich am Anfang von <body>');
         gleich(1, substr_count($html, 'class="demo-hinweis"'), $name . ': genau eine Leiste');
+        $teil = demoTeilVon($name);
         preg_match_all('/\bhref="([^"]*)"/', $leiste, $m);
-        gleich(DEMO_LEISTE_ZIELE, $m[1], $name . ': die dreizehn Ziele in dieser Reihenfolge');
-        // Die Gruppen, je mit dem Strich links; davor der Hinweis.
         $text = trim((string) preg_replace('/\s+/u', ' ', html_entity_decode(strip_tags(str_replace('<span', ' | <span', $leiste)), ENT_QUOTES | ENT_HTML5, 'UTF-8')));
-        gleich('Demo, nichts wird gespeichert. | Rundgang: Eltern · Leitung · Technik | Eltern: Rot · Gelb · Grün | Leitung: Tag · Kinder · Abwesend · Einstellungen · Aushang | Team | Technik', str_replace("\u{a0}", ' ', $text), $name . ': Text der Leiste');
-        gleich(5, substr_count($leiste, '<span style="border-left:'), $name . ': fünf Gruppen, je mit Strich');
+        $text = str_replace("\u{a0}", ' ', $text);
+        if ($teil === null) {
+            // Datenschutz und Impressum gehören zu beiden Demos: die Leiste nennt nur die zwei Startseiten.
+            gleich(['index.html', 'leitung-tag.html'], $m[1], $name . ': nur die zwei Demos');
+            gleich('Demo, nichts wird gespeichert. | Demo für Eltern · Demo für Leitung und Technik', $text, $name . ': Text der Leiste');
+            continue;
+        }
+        [, $ziele, $erwarteterText] = DEMO_TEILE[$teil];
+        gleich($ziele, $m[1], $name . ': nur die Ziele der ' . $teil . '-Demo, in dieser Reihenfolge');
+        gleich($erwarteterText, $text, $name . ': Text der Leiste');
+        // Der Link zur anderen Demo steht am Ende, klein und nach rechts gerückt.
+        $andere = DEMO_TEILE[$teil === 'eltern' ? 'leitung' : 'eltern'][0];
+        wahr(preg_match('#<span style="margin-left:auto;font-size:\.85em"><a href="' . preg_quote($andere, '#') . '" style="color:\#fff">Zur Demo für [^<]+</a></span></nav>$#', $leiste) === 1, $name . ': am Ende klein der Link zur anderen Demo');
         // Hervorgehoben: die Seite selbst (page); eine Tagesseite der Leitung als „Tag“, eine Seite eines Rundgangs als seine Rolle unter „Rundgang“ (true); sonst keine.
         preg_match_all('/<a href="([^"]*)" aria-current="(page|true)" style="[^"]*font-weight:700/', $leiste, $m);
-        $erwartet = in_array($name, DEMO_LEISTE_ZIELE, true) ? [[$name], ['page']]
+        $erwartet = in_array($name, $alleZiele, true) ? [[$name], ['page']]
             : (strpos($name, 'leitung-tag-') === 0 ? [['leitung-tag.html'], ['true']]
                 : (preg_match('/^rundgang-([a-z]+)-\\d+\\.html$/', $name, $r) === 1 ? [['rundgang-' . $r[1] . '-1.html'], ['true']] : [[], []]));
         gleich($erwartet, [$m[1], $m[2]], $name . ': hervorgehoben');
@@ -234,7 +264,8 @@ test('Demo: neu erzeugt gleicht sie Datei für Datei docs/demo/ (Parität mit de
 
 test('Demo: die Leiste verlinkt jede Seite der App für Eltern, Leitung und Team (Liste der Seiten, Namen wie die Reiter der App)', function (): void {
     $seiten = demoSeitenLesen();
-    $leiste = demoLeisteLesen($seiten['index.html'] ?? '');
+    // Die Leisten beider Demos zusammen (je die ihrer Startseite).
+    $leiste = demoLeisteLesen($seiten['index.html'] ?? '') . demoLeisteLesen($seiten['leitung-tag.html'] ?? '');
     preg_match_all('/<a href="([^"]*)"[^>]*>([^<]*)<\/a>/', $leiste, $m);
     $inLeiste = array_combine($m[1], array_map(static fn (string $t): string => html_entity_decode($t, ENT_QUOTES | ENT_HTML5, 'UTF-8'), $m[2]));
     foreach (DEMO_APP_SEITEN as $adresse => $datei) {
@@ -324,25 +355,41 @@ test('Demo: drei Rundgänge nach Rolle (Eltern, Leitung, Technik) mit Zurück un
     sort($erwartet);
     gleich($erwartet, $rundgang, 'Genau diese Seiten der Rundgänge');
 
-    // Die Startseite: „Wer bist du?“, ein Knopf je Rundgang, darunter „Frei ansehen“ (springt auf derselben Seite zum Inhalt).
-    $index = $seiten['index.html'];
-    $frage = strpos($index, '<strong>Wer bist du?</strong>');
-    $frei = strpos($index, '>Frei ansehen<');
-    wahr($frage !== false && $frei !== false && $frage < $frei, 'Startseite: „Wer bist du?“ vor „Frei ansehen“');
-    $vorher = $frage;
-    foreach (DEMO_RUNDGAENGE as $kuerzel => [$titel]) {
-        // Hinter „Wer bist du?“ (die Leiste oben verlinkt die Rundgänge auch).
-        $knopf = strpos($index, '<a href="rundgang-' . $kuerzel . '-1.html" style="', (int) $vorher);
-        wahr($knopf !== false && $knopf < $frei, 'Startseite: Knopf „' . $titel . '“ in dieser Reihenfolge, vor „Frei ansehen“');
-        wahr(preg_match('#^<a href="[^"]*" style="[^"]*">' . preg_quote($titel, '#') . '</a>#', substr($index, (int) $knopf, 400)) === 1, 'Startseite: Knopf heißt „' . $titel . '“');
-        $vorher = (int) $knopf;
+    // Die zwei Startseiten: oben der Kasten mit einem Knopf je Rundgang ihrer Demo, dahinter „Frei ansehen“ (springt auf
+    // derselben Seite zum Inhalt), darunter der Weg zur anderen Demo.
+    foreach (DEMO_TEILE as $teil => [$start]) {
+        $html = $seiten[$start];
+        $kasten = demoStartKastenLesen($html);
+        wahr($kasten !== '' && strpos($html, '</nav>' . $kasten) !== false, $start . ': der Kasten steht gleich unter der Leiste');
+        gleich(1, substr_count($html, 'class="demo-start"'), $start . ': genau ein Kasten');
+        $titel = $teil === 'eltern' ? 'Demo für Eltern.' : 'Demo für Leitung und Technik. Wer bist du?';
+        wahr(strpos($kasten, '<strong>' . $titel . '</strong>') !== false, $start . ': „' . $titel . '“');
+        preg_match_all('/<a href="([^"]*)" style="[^"]*">([^<]*)<\/a>/', $kasten, $m);
+        $rundgaenge = array_values(array_filter(array_keys(DEMO_RUNDGAENGE), static fn (string $k): bool => demoTeilVon('rundgang-' . $k . '-1.html') === $teil));
+        $andere = DEMO_TEILE[$teil === 'eltern' ? 'leitung' : 'eltern'][0];
+        gleich(
+            array_merge(array_map(static fn (string $k): string => 'rundgang-' . $k . '-1.html', $rundgaenge), ['#frei', $andere]),
+            $m[1],
+            $start . ': die Rundgänge der Demo, „Frei ansehen“, dann der Weg zur anderen Demo'
+        );
+        gleich(
+            array_merge(array_map(static fn (string $k): string => 'Rundgang ' . DEMO_RUNDGAENGE[$k][0], $rundgaenge), ['Frei ansehen']),
+            array_slice($m[2], 0, -1),
+            $start . ': die Knöpfe heißen so'
+        );
+        wahr(strpos(html_entity_decode((string) end($m[2]), ENT_QUOTES | ENT_HTML5, 'UTF-8'), 'Zur Demo für ') === 0, $start . ': „Zur Demo für …“');
+        wahr(strpos($html, '<main id="frei"') !== false, $start . ': „Frei ansehen“ springt zum Inhalt');
     }
-    wahr(strpos($index, '<a href="#frei"') !== false && strpos($index, '<main id="frei"') !== false, 'Startseite: „Frei ansehen“ springt zum Inhalt');
-    wahr($frage < (int) strpos($index, '<main'), 'Startseite: der Kasten steht oben, vor dem Inhalt');
+    // Zur Eltern-Demo gehören nur Seiten der Eltern: kein Rundgang der Leitung oder Technik auf ihrer Startseite.
+    gleich(false, strpos(demoStartKastenLesen($seiten['index.html']), 'rundgang-leitung'), 'Eltern-Start: kein Rundgang Leitung');
+    gleich(false, strpos(demoStartKastenLesen($seiten['index.html']), 'rundgang-technik'), 'Eltern-Start: kein Rundgang Technik');
 
     $kuerzel = array_keys(DEMO_RUNDGAENGE);
     foreach (DEMO_RUNDGAENGE as $k => [$titel, $anzahl, $knoepfe, $stellen]) {
+        // Der nächste Rundgang nur in derselben Demo (Leitung, dann Technik); Start und „frei“ sind die Startseite der Demo.
         $naechster = $kuerzel[array_search($k, $kuerzel, true) + 1] ?? null;
+        $naechster = $naechster !== null && demoTeilVon('rundgang-' . $naechster . '-1.html') === demoTeilVon('rundgang-' . $k . '-1.html') ? $naechster : null;
+        $startseite = DEMO_TEILE[(string) demoTeilVon('rundgang-' . $k . '-1.html')][0];
         for ($n = 1; $n <= $anzahl; $n++) {
             $name = 'rundgang-' . $k . '-' . $n . '.html';
             $html = $seiten[$name] ?? '';
@@ -352,12 +399,12 @@ test('Demo: drei Rundgänge nach Rolle (Eltern, Leitung, Technik) mit Zurück un
             wahr(strpos($html, '</nav>' . $kasten) !== false, $name . ': der Kasten steht gleich unter der Leiste');
             wahr(strpos($kasten, 'Rundgang ' . $titel . ' · Schritt ' . $n . ' von ' . $anzahl) !== false, $name . ': „Rundgang ' . $titel . ' · Schritt ' . $n . ' von ' . $anzahl . '“');
             // Zurück und Weiter; nach dem letzten Schritt der nächste Rundgang und „Jetzt frei herumklicken“.
-            $zurueck = $n === 1 ? 'index.html' : 'rundgang-' . $k . '-' . ($n - 1) . '.html';
-            $weiter = $n < $anzahl ? 'rundgang-' . $k . '-' . ($n + 1) . '.html' : ($naechster !== null ? 'rundgang-' . $naechster . '-1.html' : 'index.html#frei');
+            $zurueck = $n === 1 ? $startseite : 'rundgang-' . $k . '-' . ($n - 1) . '.html';
+            $weiter = $n < $anzahl ? 'rundgang-' . $k . '-' . ($n + 1) . '.html' : ($naechster !== null ? 'rundgang-' . $naechster . '-1.html' : $startseite . '#frei');
             preg_match_all('/<a href="([^"]*)" rel="(prev|next)"/', $kasten, $m);
             gleich([[$zurueck, $weiter], ['prev', 'next']], [$m[1], $m[2]], $name . ': Zurück und Weiter');
             if ($n === $anzahl) {
-                wahr(strpos($kasten, '>Jetzt frei herumklicken') !== false && strpos($kasten, '<a href="index.html#frei"') !== false, $name . ': am Ende „Jetzt frei herumklicken“');
+                wahr(strpos($kasten, '>Jetzt frei herumklicken') !== false && strpos($kasten, '<a href="' . $startseite . '#frei"') !== false, $name . ': am Ende „Jetzt frei herumklicken“');
                 wahr($naechster === null || strpos($kasten, 'Zum nächsten Rundgang: ' . DEMO_RUNDGAENGE[$naechster][0]) !== false, $name . ': am Ende „Zum nächsten Rundgang“');
             }
             // „Zur Stelle“ springt zum Abschnitt des Schritts.
@@ -462,7 +509,7 @@ test('README und Handbuch: zeigen jedes Bild aus docs/bilder mit relativem Pfad,
     wahr(strpos($readme, 'docs/demo/index.html') !== false, 'README nennt die Demo zum Öffnen ohne Netz');
     wahr(strpos($handbuch, '](demo/index.html)') !== false, 'Handbuch verlinkt die Demo relativ');
     // Die Adressen der Demo im Netz stehen nur als die zwei Verweise unten in der README, jeder genau einmal:
-    // [demo] (die Demo) und [demo-leitung] (gleich die Seite „Tag“ der Leitung).
+    // [demo] (die Demo für Eltern) und [demo-leitung] (die Demo für Leitung und Technik, Start auf der Seite „Tag“).
     gleich(1, preg_match_all('/^\[demo\]: \S+$/m', $readme), 'README: genau ein Verweis [demo]');
     gleich(1, preg_match_all('/^\[demo-leitung\]: \S+$/m', $readme), 'README: genau ein Verweis [demo-leitung]');
     preg_match('/^\[demo\]: (\S+)$/m', $readme, $demo);
@@ -471,12 +518,13 @@ test('README und Handbuch: zeigen jedes Bild aus docs/bilder mit relativem Pfad,
     preg_match_all('~https?://[^\s)<>"]*/demo/[^\s)<>"]*~', $readme, $m);
     gleich([$demo[1] ?? '', $leitung[1] ?? ''], $m[0], 'README: die Adressen der Demo nur in diesen zwei Verweisen, je genau einmal');
     gleich(0, preg_match('/^\[[^\]]+\]: \S*\/demo\//m', str_replace([$demo[0] ?? '', $leitung[0] ?? ''], '', $readme)), 'README: kein weiterer Verweis auf die Demo');
-    wahr(strpos($readme, '[Demo ansehen][demo]') !== false, 'README: Link „Demo ansehen“');
-    wahr(strpos($readme, '[Seite der Leitung][demo-leitung]') !== false, 'README: Link zur Seite der Leitung');
+    wahr(strpos($readme, '[Demo für Eltern][demo]') !== false, 'README: Link „Demo für Eltern“');
+    wahr(strpos($readme, '[Demo für Leitung und Technik][demo-leitung]') !== false, 'README: Link „Demo für Leitung und Technik“');
+    wahr(strpos($handbuch, '[Demo für Eltern](demo/index.html)') !== false && strpos($handbuch, '[Demo für Leitung und Technik](demo/leitung-tag.html)') !== false, 'Handbuch: die zwei Demos');
     wahr(strpos($readme, '(docs/HANDBUCH.md') !== false && strpos($handbuch, '(../README.md)') !== false, 'README und Handbuch verweisen aufeinander');
 });
 
-test('Bilder in README und Handbuch: zeigen die App wie echt, ohne Leiste der Demo, ohne „Wer bist du?“ und ohne Kästen der Rundgänge', function (): void {
+test('Bilder in README und Handbuch: zeigen die App wie echt, ohne Leiste der Demo, ohne Kästen der Startseiten und ohne Kästen der Rundgänge', function (): void {
     // Die Seite fürs Bild: docs/demo-bild.php macht aus einer Seite der Demo eine ohne die Teile, die es nur in der Demo gibt.
     $datei = nb_wurzel() . '/docs/demo-bild.php';
     wahr(is_file($datei), 'docs/demo-bild.php baut die Seite fürs Bild');
@@ -487,7 +535,7 @@ test('Bilder in README und Handbuch: zeigen die App wie echt, ohne Leiste der De
     gleich(false, strpos($skript, "'file://' . \$demo . '/' . \$seite"), 'demoBilder fotografiert keine Seite aus docs/demo direkt');
     foreach (demoSeitenLesen() as $name => $html) {
         $bild = demoBildQuelle($html);
-        foreach (['demo-hinweis', 'demo-start', 'demo-rundgang', 'Demo, nichts wird gespeichert.', 'Wer bist du?'] as $teil) {
+        foreach (['demo-hinweis', 'demo-start', 'demo-rundgang', 'Demo, nichts wird gespeichert.', 'Wer bist du?', 'Demo für Eltern', 'Zur Demo für'] as $teil) {
             gleich(false, strpos($bild, $teil), $name . ': fürs Bild ohne ' . $teil);
         }
         // Sonst bleibt die Seite gleich: nur die Teile der Demo fallen weg.
@@ -511,7 +559,7 @@ test('Bilder in README und Handbuch: zeigen die App wie echt, ohne Leiste der De
     }
 });
 
-/** Der Kasten „Wer bist du?“ oben auf der Startseite der Demo, leer, wenn es keinen gibt. */
+/** Der Kasten oben auf einer Startseite der Demo, leer, wenn es keinen gibt. */
 function demoStartKastenLesen(string $html): string
 {
     return preg_match('#<section class="demo-start"[^>]*>.*?</section>#s', $html, $m) === 1 ? $m[0] : '';
