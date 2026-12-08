@@ -3,12 +3,14 @@
 #
 # Läuft AUF DEM SERVER als root. Gestartet wird es vom Mac aus mit server/einrichten.sh.
 # Es lässt sich gefahrlos mehrfach starten. Mit --probe zeigt es nur, was es tun würde.
+# Mit --ohne-zertifikat (Testserver über reines HTTP, nur Testdaten) ist --mail nicht Pflicht.
 #
 # Alles kommt aus den Paketen von Ubuntu; das Skript trägt keine fremde Paketquelle ein.
 set -euo pipefail
 
 PROBE=0
 MAIL=""
+OHNE_ZERTIFIKAT=0
 ZEITZONE="Europe/Berlin"
 NEUSTART_UM="03:30"
 SICHERUNG_TAGE=30
@@ -107,6 +109,7 @@ while [ $# -gt 0 ]; do
       ZEITZONE="${2:-}"
       shift
       ;;
+    --ohne-zertifikat) OHNE_ZERTIFIKAT=1 ;;
     *)
       printf 'Unbekannte Angabe: %s\n' "$1" >&2
       exit 2
@@ -117,9 +120,14 @@ done
 
 # Auch im Probelauf ein Abbruch: Ohne Kontakt-Adresse stellt Let's Encrypt kein Zertifikat aus
 # (mod_md: „No contact information is available“), und die Seiten wären über HTTPS nicht erreichbar.
-[ -n "$MAIL" ] || abbruch "--mail fehlt. Let's Encrypt braucht eine Kontakt-Adresse (MDContactEmail), sonst gibt es kein HTTPS-Zertifikat. Es wurde nichts geändert."
+# Nur ein Testserver ohne Zertifikat (--ohne-zertifikat) braucht keine.
+if [ "$OHNE_ZERTIFIKAT" = 1 ]; then
+  printf '\n!!! Ohne Zertifikat: Passwörter gehen unverschlüsselt durchs Netz. Nur für Testdaten.\n\n' >&2
+else
+  [ -n "$MAIL" ] || abbruch "--mail fehlt. Let's Encrypt braucht eine Kontakt-Adresse (MDContactEmail), sonst gibt es kein HTTPS-Zertifikat. Es wurde nichts geändert."
+fi
 re='^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+$'
-[[ "$MAIL" =~ $re ]] || abbruch "--mail ist keine gültige Adresse"
+[ -z "$MAIL" ] || [[ "$MAIL" =~ $re ]] || abbruch "--mail ist keine gültige Adresse"
 re='^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*$'
 [[ "$ZEITZONE" =~ $re ]] || abbruch "--zeitzone ist ungültig"
 
@@ -382,7 +390,8 @@ done
   # Der Speicher liegt unter /var/lib: Ubuntu startet Apache mit ProtectSystem=full, dort ist
   # /etc für Apache schreibgeschützt, und mod_md bricht beim Laden ab (Read-only file system).
   printf 'MDStoreDir /var/lib/apache2/md\n'
-  printf 'MDContactEmail %s\n' "$MAIL"
+  # Leer nur auf einem Testserver ohne Zertifikat (--ohne-zertifikat); sonst bricht das Skript oben ab.
+  [ -z "$MAIL" ] || printf 'MDContactEmail %s\n' "$MAIL"
   printf '\nRequestReadTimeout handshake=10 header=10 body=30\n'
   printf 'Timeout 120\n'
   printf '\n# Wenig über den Server verraten.\n'
@@ -569,6 +578,9 @@ if [ "$PROBE" = 1 ]; then
   sag "  Das war der Probelauf. Geändert wurde nichts."
 else
   sag "  Der Server ist eingerichtet. Als Nächstes wird die App angelegt."
+fi
+if [ "$OHNE_ZERTIFIKAT" = 1 ]; then
+  printf '\n!!! Ohne Zertifikat: Passwörter gehen unverschlüsselt durchs Netz. Nur für Testdaten.\n\n' >&2
 fi
 }
 

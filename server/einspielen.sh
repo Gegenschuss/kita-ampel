@@ -6,6 +6,8 @@
 #   server/einspielen.sh                sichert die Datenbank, überträgt den Zweig, prüft die Seite
 #   server/einspielen.sh --zweig NAME   nimmt einen anderen Zweig als den aus der Ziel-Datei (Vorgabe main)
 #   server/einspielen.sh --ziel DATEI   nimmt die Angaben aus einer anderen Datei als privat/ziel.env
+#   ... --ohne-zertifikat               Testserver über reines HTTP: prüft http:// statt https://
+#                                       (auch mit --agent). Nur für Testdaten.
 #
 # Über agent_server.py des Agenten-Starters statt ssh und rsync (Pfad in AGENT_SERVER, siehe README):
 #   server/einspielen.sh --agent NAME --app APP --domain DOMAIN [--webroot ORDNER] [--probe] [--zweig NAME]
@@ -53,6 +55,7 @@ while [ $# -gt 0 ]; do
       ;;
     --nur-paket) NUR_PAKET=1 ;;
     --nur-pruefen) NUR_PRUEFEN=1 ;;
+    --ohne-zertifikat) OHNE_ZERTIFIKAT=1 ;;
     --zweig)
       ZWEIG_ANGABE="${2:-}"
       shift
@@ -102,6 +105,14 @@ git -C "$REPO" rev-parse --verify --quiet "$ZWEIG^{commit}" >/dev/null ||
 STAND="$(git -C "$REPO" rev-parse --short "$ZWEIG^{commit}")"
 
 [ "$PROBE" = 1 ] && sag "PROBELAUF: Am Server wird nichts geändert."
+# Die Adresse der Prüfung am Ende: https://, auf einem Testserver ohne Zertifikat http://.
+ADRESSE="https://$DOMAIN"
+zert_angabe=""
+if [ "$OHNE_ZERTIFIKAT" = 1 ]; then
+  ADRESSE="http://$DOMAIN"
+  zert_angabe=" --ohne-zertifikat"
+  warne_ohne_zertifikat
+fi
 
 # Was die App nicht braucht (Skripte, Tests, Doku mit Demo, Beispiel-Kita), kommt nicht auf den
 # Server; liegt es von früher noch dort, wird es entfernt. Gilt für beide Wege zum Server.
@@ -260,7 +271,7 @@ if [ "$NUR_PAKET" = 1 ]; then
   schritt "Die Schritte mit agent_server.py (im Projektordner $REPO)"
   sag "  agent_server.py $AGENT_NAME put ${PAKET_DATEI_BLEIBT#"$REPO"/} $SERVER_PAKET"
   sag "  agent_server.py $AGENT_NAME -- bash -s -- --app $APP --paket $SERVER_PAKET --pruefsumme $SUMME${kita_angabe:+ $kita_angabe}$probe_angabe < server/remote/$(basename "$SKRIPT")"
-  sag "  server/einspielen.sh --agent $AGENT_NAME --app $APP --domain $DOMAIN --webroot $WEBROOT --nur-pruefen"
+  sag "  server/einspielen.sh --agent $AGENT_NAME --app $APP --domain $DOMAIN --webroot $WEBROOT --nur-pruefen$zert_angabe"
   sag "  rm -f ${PAKET_DATEI_BLEIBT#"$REPO"/}"
   exit 0
 fi
@@ -311,15 +322,19 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-schritt "Prüfen: antwortet https://$DOMAIN/ ?"
+schritt "Prüfen: antwortet $ADRESSE/ ?"
 
 # 403 zählt nicht als Erfolg: So antwortet Apache auch, wenn er den Code nicht lesen darf.
-code="$(curl -sS -o /dev/null -m 20 -w '%{http_code}' "https://$DOMAIN/" || true)"
+code="$(curl -sS -o /dev/null -m 20 -w '%{http_code}' "$ADRESSE/" || true)"
 case "$code" in
   2?? | 3?? | 401)
     sag "  Antwort $code: Die Seite ist erreichbar."
     ;;
   000 | "")
+    if [ "$OHNE_ZERTIFIKAT" = 1 ]; then
+      # Ohne Zertifikat: Die Adresse zeigt nicht auf den Server, oder dort gibt es die Seite der App nicht.
+      abbruch "Die Seite antwortet nicht (keine Antwort über HTTP). Zeigt die Adresse auf den Server, und ist die App dort angelegt (server/einrichten.sh --ohne-zertifikat)? Stand $STAND ist übertragen; die Datenbank-Sicherung liegt unter /var/backups/apps/$APP/."
+    fi
     # Meist fehlt noch das HTTPS-Zertifikat (beim ersten Mal) oder die Adresse zeigt nicht auf den Server.
     abbruch "Die Seite antwortet nicht (keine Antwort über HTTPS). Fehlt noch das HTTPS-Zertifikat, gilt es nach dem Neuladen von Apache (auf dem Server: systemctl reload apache2, sonst nachts von selbst). Stand $STAND ist übertragen; die Datenbank-Sicherung liegt unter /var/backups/apps/$APP/."
     ;;
@@ -331,11 +346,16 @@ esac
 # Eine Datei, die Apache selbst ausliefert, muss mit 200 kommen: Dann sind die Rechte
 # am Code richtig. Bringt die App keine robots.txt mit, entfällt diese Prüfung.
 if [ -f "$PAKET/$WEBROOT/robots.txt" ]; then
-  code="$(curl -sS -o /dev/null -m 20 -w '%{http_code}' "https://$DOMAIN/robots.txt" || true)"
+  code="$(curl -sS -o /dev/null -m 20 -w '%{http_code}' "$ADRESSE/robots.txt" || true)"
+  if [ "$code" != 200 ] && [ "$OHNE_ZERTIFIKAT" = 1 ] && [ "${code#30}" != "$code" ]; then
+    abbruch "$ADRESSE/robots.txt leitet um (Antwort: $code). Vermutlich hat die App am Server noch die Seite mit HTTPS; server/einrichten.sh --nur-app --ohne-zertifikat schreibt sie nur für HTTP. Stand $STAND ist übertragen; die Datenbank-Sicherung liegt unter /var/backups/apps/$APP/."
+  fi
   [ "$code" = 200 ] ||
-    abbruch "https://$DOMAIN/robots.txt antwortet nicht mit 200 (Antwort: ${code:-keine}). Vermutlich darf der Webserver den Code nicht lesen (Rechte unter $ZIEL_ORDNER prüfen). Stand $STAND ist übertragen; die Datenbank-Sicherung liegt unter /var/backups/apps/$APP/."
+    abbruch "$ADRESSE/robots.txt antwortet nicht mit 200 (Antwort: ${code:-keine}). Vermutlich darf der Webserver den Code nicht lesen (Rechte unter $ZIEL_ORDNER prüfen). Stand $STAND ist übertragen; die Datenbank-Sicherung liegt unter /var/backups/apps/$APP/."
   sag "  Antwort 200 für /robots.txt: Der Webserver kann den Code lesen."
 fi
 
 schritt "Erledigt"
-sag "Stand $STAND läuft auf https://$DOMAIN/"
+sag "Stand $STAND läuft auf $ADRESSE/"
+[ "$OHNE_ZERTIFIKAT" = 1 ] && warne_ohne_zertifikat
+exit 0

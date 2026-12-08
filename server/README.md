@@ -19,7 +19,8 @@ Beide lassen sich gefahrlos mehrfach starten, und beide haben `--probe`: Dann wi
 - `MAIL` in der Ziel-Datei ist Pflicht: die Kontakt-Adresse für Let's Encrypt. Ohne sie stellt Let's Encrypt kein
   HTTPS-Zertifikat aus (`mod_md` meldet „No contact information is available“), und die Seite ist nicht erreichbar, weil
   HTTP auf HTTPS umleitet. Fehlt `MAIL`, bricht `server/einrichten.sh` vor jeder Anmeldung am Server ab, auch im
-  Probelauf und mit `--nur-app`.
+  Probelauf und mit `--nur-app`. Die einzige Ausnahme ist ein Testserver ohne Zertifikat (siehe „Testserver ohne
+  Zertifikat“).
 - Pfade in dieser Datei ohne `/` vorn gelten ab ihrem Ordner. Die Skripte nehmen anderen Benutzern das Leserecht an der Schlüssel-Datei, sonst lehnt SSH sie ab.
 - Mit `BEKANNTE_SERVER` zählt nur die dort genannte Liste der bekannten Server, und die eigenen SSH-Einstellungen bleiben außen vor. Der Server muss einmal von Hand eingetragen sein (erste Anmeldung, Fingerabdruck mit der Konsole des Anbieters vergleichen); steht er nicht darin oder weist er sich anders aus, brechen die Skripte ab.
 
@@ -201,6 +202,38 @@ mitgibt oder die Zeile oben zulässt.
 
 `paket-einspielen.sh` braucht root am Server (wie der Weg über SSH). Ob `put` auch große Dateien überträgt, ist nicht
 geprüft; das Paket der Notbetreuung ist klein.
+
+## Testserver ohne Zertifikat
+
+Bis zum richtigen Server läuft die App auf `ampel` zum Ausprobieren über reines HTTP, ohne HTTPS-Zertifikat und **nur mit
+Testdaten**. Dafür haben alle vier Skripte die ausdrückliche Option `--ohne-zertifikat`; ohne sie bleibt alles wie oben
+(`MAIL` ist Pflicht, ein fehlendes Zertifikat ist ein Fehler). So läuft der richtige Server nicht aus Versehen ohne HTTPS.
+
+```bash
+server/einrichten.sh --ohne-zertifikat --probe
+server/einrichten.sh --ohne-zertifikat
+server/einspielen.sh --ohne-zertifikat
+```
+
+Über `agent_server.py` ebenso: `server/einspielen.sh --agent ampel --app NAME --domain DOMAIN --ohne-zertifikat` (auch
+mit `--nur-paket` und `--nur-pruefen`), und `server/remote/server-einrichten.sh` und `server/remote/app-anlegen.sh`
+nehmen die Option über `agent_server.py ampel -- bash -s -- … --ohne-zertifikat < server/remote/SKRIPT` an.
+
+- `MAIL` (`--mail`) ist nicht Pflicht. Fehlt sie, steht in `apps.conf` keine Zeile `MDContactEmail`.
+- `app-anlegen.sh` schreibt die Seite der App nur für Port 80: kein `MDomain`, keine Umleitung auf HTTPS, kein
+  `*:443`, kein HSTS. Es wartet auf kein Zertifikat und prüft keins. Der Rest der Seite (nur `public/`, fremde Adresse
+  im Host-Kopf 403, PHP über den eigenen Bereich, 2 MB) ist derselbe wie mit HTTPS.
+- `einspielen.sh` prüft `http://DOMAIN/` und `http://DOMAIN/robots.txt` statt `https://`. Leitet `robots.txt` um, hat
+  die App am Server noch die Seite mit HTTPS; `server/einrichten.sh --nur-app --ohne-zertifikat` schreibt sie neu.
+- Die App selbst kommt mit HTTP zurecht: Das Sitzungs-Cookie ist nur über HTTPS `Secure`, HSTS sendet sie nur über HTTPS.
+- Firewall (80 und 443), `mod_md` und `mod_ssl` bleiben, wie sie sind; ohne `MDomain` holt `mod_md` kein Zertifikat.
+- Jeder Lauf mit der Option meldet: **„Ohne Zertifikat: Passwörter gehen unverschlüsselt durchs Netz. Nur für
+  Testdaten.“**
+
+Zurück zu HTTPS: `MAIL` in die Ziel-Datei, dann `server/einrichten.sh` ohne die Option; `app-anlegen.sh` schreibt
+wieder die Seite mit HTTPS und wartet auf das Zertifikat. Danach `server/einspielen.sh` ohne die Option. Der umgekehrte
+Weg (von HTTPS zurück auf HTTP unter derselben Adresse) klappt in Browsern, die die Seite schon über HTTPS gesehen
+haben, ein Jahr lang nicht: Sie merken sich HSTS.
 
 ## Apps ohne nächtliche Sicherung
 

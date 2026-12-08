@@ -936,7 +936,7 @@ bash "$ZERT_TEIL" "$ARBEIT/pubcert.pem" >"$aus" 2>&1
 pruefe "app-anlegen: mit Zertifikat läuft es durch" [ $? -eq 0 ]
 pruefe "  und sagt es" enthaelt "$aus" 'HTTPS-Zertifikat für app\.example\.org: da\.'
 pruefe "app-anlegen: prüft das Zertifikat am Ende des echten Laufs" \
-  enthaelt "$SERVER_ORDNER/remote/app-anlegen.sh" '^  zertifikat_pruefen "\$zertifikat"$'
+  enthaelt "$SERVER_ORDNER/remote/app-anlegen.sh" '^    zertifikat_pruefen "\$zertifikat"$'
 
 # Eine Adresse gehört nur zu einer App: steht sie schon in der Apache-Datei einer anderen, Abbruch.
 mkdir -p "$ARBEIT/apache/sites-available"
@@ -1014,7 +1014,15 @@ pruefe "Zeitplan: Dienst und Timer lassen sich lösen" [ -s "$DIENST" -a -s "$TI
 # Grenzen je Anfrage (PHP-Bereich und Apache) und die PHP-Fehlerdatei.
 SEITE="$ARBEIT/app-beispiel-app.conf"
 LOGROTATE="$ARBEIT/logrotate"
-fuellen 'schreibe "$SEITE" 644' >"$SEITE"
+# Die Seite schreibt seite_text() im Skript; hier gelöst und mit den Werten der Beispiel-App gefüllt.
+# seite_fuellen 0: mit HTTPS (Vorgabe), seite_fuellen 1: nur HTTP (--ohne-zertifikat).
+SEITE_TEXT="$(awk '/^seite_text\(\) \{$/,/^}$/' "$ANLEGEN")"
+seite_fuellen() {
+  OHNE_ZERTIFIKAT="$1" NAME=beispiel-app BENUTZER=app-beispiel-app BASIS=/srv/apps/beispiel-app \
+    DOMAIN=app.example.org WEBROOT=public ANFRAGE_MB="$ANFRAGE_MB" bash -c "$SEITE_TEXT
+seite_text"
+}
+seite_fuellen 0 >"$SEITE"
 fuellen '/etc/logrotate.d/$BENUTZER" 644' >"$LOGROTATE"
 pruefe "Grenzen: Werte stehen oben im Skript (2 MB, php-fehler.log, 14 Tage)" [ "$ANFRAGE_MB" = 2 -a "$PHP_FEHLER_DATEI" = php-fehler.log -a "$FEHLER_TAGE" = 14 ]
 pruefe "PHP-Bereich: eine Anfrage höchstens 60 s" enthaelt "$POOL" '^request_terminate_timeout = 60s$'
@@ -1071,8 +1079,9 @@ MAIL="$TEST_MAIL" bash -c "$APPS_CONF_TEXT" >"$APPS_CONF"
 pruefe "Apache für alle Apps: die Einstellung lässt sich lösen" [ -s "$APPS_CONF" ]
 pruefe "Apache für alle Apps: Bedingungen von Let's Encrypt angenommen" enthaelt "$APPS_CONF" '^MDCertificateAgreement accepted$'
 pruefe "Apache für alle Apps: die Kontakt-Adresse für Let's Encrypt (MAIL)" enthaelt "$APPS_CONF" '^MDContactEmail technik@example\.org$'
-pruefe "Apache für alle Apps: MDContactEmail steht immer da (keine Bedingung davor)" \
-  enthaelt_nicht "$EINRICHTEN" 'if \[ -n "\$MAIL" \]'
+# Ohne MAIL keine Zeile MDContactEmail (nur auf einem Testserver ohne Zertifikat; sonst bricht das Skript vorher ab).
+MAIL="" bash -c "$APPS_CONF_TEXT" >"$ARBEIT/apps-ohne-mail.conf"
+pruefe "Apache für alle Apps: ohne MAIL keine leere Zeile MDContactEmail" enthaelt_nicht "$ARBEIT/apps-ohne-mail.conf" '^MDContactEmail'
 pruefe "Apache für alle Apps: Fristen für Handschlag, Kopfzeilen und Inhalt" enthaelt "$APPS_CONF" '^RequestReadTimeout handshake=10 header=10 body=30$'
 pruefe "Apache für alle Apps: auf eine Antwort höchstens 2 min" enthaelt "$APPS_CONF" '^Timeout 120$'
 pruefe "Apache für alle Apps: kein Zugriffsprotokoll" enthaelt_nicht "$APPS_CONF" 'CustomLog|TransferLog'
@@ -1095,8 +1104,11 @@ MODULE=""
 for ordner in /usr/lib/apache2/modules /usr/libexec/apache2 /usr/lib64/httpd/modules /opt/homebrew/lib/httpd/modules; do
   [ -f "$ordner/mod_proxy_fcgi.so" ] && MODULE="$ordner" && break
 done
+# apache_configtest DATEI NAME: die Seite DATEI mit apps.conf durch configtest.
+apache_configtest() {
+local seite_datei="$1" name="$2"
 if [ -n "$HTTPD" ] && [ -n "$MODULE" ] && command -v openssl >/dev/null 2>&1; then
-  CT="$ARBEIT/configtest"
+  CT="$ARBEIT/configtest-$name"
   mkdir -p "$CT/srv/apps/beispiel-app/app/public"
   openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=app.example.org' \
     -keyout "$CT/key.pem" -out "$CT/cert.pem" >/dev/null 2>&1
@@ -1116,12 +1128,12 @@ if [ -n "$HTTPD" ] && [ -n "$MODULE" ] && command -v openssl >/dev/null 2>&1; th
     else
       grep -v '^MD' "$APPS_CONF"
     fi
-    if [ -f "$MODULE/mod_md.so" ]; then cat "$SEITE"; else grep -v '^MD' "$SEITE"; fi
+    if [ -f "$MODULE/mod_md.so" ]; then cat "$seite_datei"; else grep -v '^MD' "$seite_datei"; fi
   } | sed -e "s|/srv/apps/|$CT/srv/apps/|g" -e 's/^<VirtualHost \*:80>/<VirtualHost 127.0.0.1:18080>/' \
     -e 's/^<VirtualHost \*:443>/<VirtualHost 127.0.0.1:18443>/' >"$CT/httpd.conf"
   "$HTTPD" -t -f "$CT/httpd.conf" >"$CT/aus" 2>&1
   ergebnis=$?
-  pruefe "Apache auf diesem Rechner: configtest der Datei der App ($HTTPD)" [ "$ergebnis" -eq 0 ]
+  pruefe "Apache auf diesem Rechner: configtest der Datei der App, $name ($HTTPD)" [ "$ergebnis" -eq 0 ]
   [ "$ergebnis" -eq 0 ] || sed 's/^/         /' "$CT/aus"
   if [ -s "$CT/fehlende-module" ]; then
     echo "  Hinweis: auf diesem Rechner fehlen die Module: $(cat "$CT/fehlende-module")"
@@ -1132,6 +1144,128 @@ if [ -n "$HTTPD" ] && [ -n "$MODULE" ] && command -v openssl >/dev/null 2>&1; th
 else
   echo "  Hinweis: kein Apache auf diesem Rechner, configtest bleibt für den Server"
 fi
+}
+apache_configtest "$SEITE" https
+
+# ---------------------------------------------------------------------------
+echo "Testserver ohne Zertifikat (--ohne-zertifikat)"
+
+WARNSATZ='Ohne Zertifikat: Passwörter gehen unverschlüsselt durchs Netz\. Nur für Testdaten\.'
+
+# Die Seite nur für HTTP: Port 80, kein MDomain, keine Umleitung, kein *:443.
+SEITE_HTTP="$ARBEIT/app-beispiel-app-http.conf"
+seite_fuellen 1 >"$SEITE_HTTP"
+pruefe "ohne Zertifikat: die Seite lässt sich lösen" [ -s "$SEITE_HTTP" ]
+pruefe "ohne Zertifikat: Seite auf Port 80" enthaelt "$SEITE_HTTP" '^<VirtualHost \*:80>$'
+pruefe "ohne Zertifikat: nur eine Seite, mit dem Namen der Adresse" \
+  [ "$(grep -c '^<VirtualHost' "$SEITE_HTTP")" = 1 -a "$(grep -c '^	ServerName app\.example\.org$' "$SEITE_HTTP")" = 1 ]
+pruefe "ohne Zertifikat: kein MDomain" enthaelt_nicht "$SEITE_HTTP" '^[[:space:]]*MDomain'
+pruefe "ohne Zertifikat: keine Umleitung" enthaelt_nicht "$SEITE_HTTP" 'Redirect|https://'
+pruefe "ohne Zertifikat: kein *:443, kein TLS, kein HSTS" enthaelt_nicht "$SEITE_HTTP" ':443|SSLEngine|Strict-Transport-Security'
+pruefe "ohne Zertifikat: die Seite sagt, dass sie nur für Testdaten ist" enthaelt "$SEITE_HTTP" '^# .*OHNE Zertifikat.*nur für Testdaten'
+# Ab „Nur diese Adresse“ sind beide Seiten gleich: Host-Kopf, public/, PHP, Grenzen.
+pruefe "ohne Zertifikat: dieselben Regeln wie mit HTTPS (Host-Kopf, public/, PHP, 2 MB)" \
+  bash -c 'diff <(sed -n "/# Nur diese Adresse/,\$p" "$1") <(sed -n "/# Nur diese Adresse/,\$p" "$2") >/dev/null && grep -q "^	DocumentRoot /srv/apps/beispiel-app/app/public$" "$2" && grep -q "^	LimitRequestBody 2097152$" "$2"' _ "$SEITE" "$SEITE_HTTP"
+apache_configtest "$SEITE_HTTP" http
+
+# app-anlegen.sh: Probelauf mit der Option; ein zweiter Lauf ohne sie schreibt wieder die Seite mit HTTPS.
+APACHE_HTTP="$ARBEIT/apache-http"
+mkdir -p "$APACHE_HTTP/sites-available"
+cp "$SEITE_HTTP" "$APACHE_HTTP/sites-available/app-beispiel-app.conf"
+leeren
+APACHE_ORDNER="$APACHE_HTTP" bash "$ANLEGEN" --probe --ohne-zertifikat --name beispiel-app --domain app.example.org >"$aus" 2>&1
+pruefe "app-anlegen --ohne-zertifikat: Probelauf läuft durch" [ $? -eq 0 ]
+pruefe "  und zeigt den Warnsatz" enthaelt "$aus" "$WARNSATZ"
+pruefe "  nennt die Adresse mit http://" enthaelt "$aus" 'App "beispiel-app" unter http://app\.example\.org$'
+pruefe "  die Seite nur für HTTP steht schon so da (mehrfach startbar)" \
+  enthaelt "$aus" "unverändert: $APACHE_HTTP/sites-available/app-beispiel-app\.conf$"
+leeren
+APACHE_ORDNER="$APACHE_HTTP" bash "$ANLEGEN" --probe --name beispiel-app --domain app.example.org >"$aus" 2>&1
+pruefe "app-anlegen ohne die Option: schreibt wieder die Seite (mit HTTPS)" \
+  enthaelt "$aus" "würde schreiben: $APACHE_HTTP/sites-available/app-beispiel-app\.conf$"
+pruefe "  ohne Warnsatz, mit https://" bash -c '! grep -q "Ohne Zertifikat" "$1" && grep -q "unter https://app\.example\.org$" "$1"' _ "$aus"
+# Der echte Lauf braucht root, deshalb am Text: ohne Zertifikat kein Warten und keine Prüfung.
+pruefe "app-anlegen --ohne-zertifikat: wartet nicht auf ein Zertifikat" \
+  enthaelt "$ANLEGEN" '^  if \[ "\$OHNE_ZERTIFIKAT" != 1 \] && \[ ! -s "\$zertifikat" \]; then$'
+pruefe "app-anlegen --ohne-zertifikat: prüft kein Zertifikat (zertifikat_pruefen nur ohne die Option)" \
+  bash -c 'awk "/^  if \\[ \"\\\$OHNE_ZERTIFIKAT\" = 1 \\]; then\$/ {an=1} an && /^  else\$/ {sonst=1} an && /zertifikat_pruefen/ {print sonst+0; exit}" "$1" | grep -qx 1' _ "$ANLEGEN"
+
+# server-einrichten.sh: --mail ist mit der Option nicht Pflicht.
+leeren
+OS_RELEASE_DATEI="$OS" ROOT_SCHLUESSEL_DATEI="$ARBEIT/leer" bash "$EINRICHTEN" --probe --ohne-zertifikat >"$aus" 2>&1
+pruefe "server-einrichten --ohne-zertifikat: Probelauf läuft ohne --mail durch" [ $? -eq 0 ]
+pruefe "  und zeigt den Warnsatz" enthaelt "$aus" "$WARNSATZ"
+pruefe "  und ändert nichts" enthaelt_nicht "$PROTOKOLL" '^(apt-get|systemctl|ufw|useradd|timedatectl set|a2en|a2dis|apache2ctl)'
+leeren
+OS_RELEASE_DATEI="$OS" ROOT_SCHLUESSEL_DATEI="$ARBEIT/leer" bash "$EINRICHTEN" --probe --ohne-zertifikat --mail = >"$aus" 2>&1
+pruefe "server-einrichten --ohne-zertifikat: eine ungültige Adresse bleibt ein Fehler" [ $? -ne 0 ]
+leeren
+OS_RELEASE_DATEI="$OS" ROOT_SCHLUESSEL_DATEI="$ARBEIT/leer" bash "$EINRICHTEN" --probe --mail "$TEST_MAIL" >"$aus" 2>&1
+pruefe "server-einrichten ohne die Option: kein Warnsatz" enthaelt_nicht "$aus" 'Ohne Zertifikat'
+
+# einrichten.sh: ohne MAIL mit der Option kein Abbruch; die Option geht an beide Server-Skripte.
+for angabe in --probe "" --nur-app; do
+  leeren
+  # shellcheck disable=SC2086  # eine leere Angabe soll wegfallen
+  bash "$SERVER_ORDNER/einrichten.sh" --ziel "$ZIEL_OHNE_MAIL" --ohne-zertifikat $angabe >"$aus" 2>&1 </dev/null
+  pruefe "einrichten --ohne-zertifikat ohne MAIL läuft durch (${angabe:-echter Lauf})" [ $? -eq 0 ]
+  pruefe "  und zeigt den Warnsatz" enthaelt "$aus" "$WARNSATZ"
+  pruefe "  app-anlegen.sh bekommt --ohne-zertifikat" enthaelt "$PROTOKOLL" '^ssh .*bash -s -- .*--name beispiel-app .*--ohne-zertifikat$'
+  pruefe "  ohne --mail" enthaelt_nicht "$PROTOKOLL" '--mail'
+  if [ "$angabe" != --nur-app ]; then
+    pruefe "  server-einrichten.sh bekommt die Option" enthaelt "$PROTOKOLL" "^ssh .*bash -s -- ${angabe:+$angabe }--ohne-zertifikat\$"
+  fi
+done
+leeren
+einrichten --ohne-zertifikat >"$aus" 2>&1
+pruefe "einrichten --ohne-zertifikat mit MAIL: server-einrichten.sh bekommt Adresse und Option" \
+  enthaelt "$PROTOKOLL" "^ssh .*bash -s -- --mail $TEST_MAIL --ohne-zertifikat\$"
+leeren
+einrichten >"$aus" 2>&1
+pruefe "einrichten ohne die Option: kein --ohne-zertifikat an den Server, kein Warnsatz" \
+  bash -c '! grep -q -- "--ohne-zertifikat" "$1" && ! grep -q "Ohne Zertifikat" "$2"' _ "$PROTOKOLL" "$aus"
+
+# einspielen.sh: mit der Option prüft es http:// statt https://, auf beiden Wegen.
+leeren
+einspielen --ohne-zertifikat >"$aus" 2>&1
+pruefe "einspielen --ohne-zertifikat: läuft durch" [ $? -eq 0 ]
+pruefe "  prüft http://DOMAIN/" enthaelt "$PROTOKOLL" '^curl .*http://app\.example\.org/$'
+pruefe "  prüft http://DOMAIN/robots.txt" enthaelt "$PROTOKOLL" '^curl .*http://app\.example\.org/robots\.txt$'
+pruefe "  kein https://" enthaelt_nicht "$PROTOKOLL" 'https://'
+pruefe "  meldet die Adresse mit http://" enthaelt "$aus" 'läuft auf http://app\.example\.org/$'
+pruefe "  und zeigt den Warnsatz" enthaelt "$aus" "$WARNSATZ"
+leeren
+einspielen --ohne-zertifikat --probe >"$aus" 2>&1
+pruefe "einspielen --ohne-zertifikat --probe: zeigt den Warnsatz" enthaelt "$aus" "$WARNSATZ"
+leeren
+ATTRAPPE_CODE=200 ATTRAPPE_CODE_ROBOTS=301 einspielen --ohne-zertifikat >"$aus" 2>&1
+pruefe "einspielen --ohne-zertifikat: leitet robots.txt um, bricht es ab" [ $? -ne 0 ]
+pruefe "  und sagt, dass die Seite am Server noch HTTPS hat" enthaelt "$aus" 'noch die Seite mit HTTPS.*--ohne-zertifikat'
+leeren
+ATTRAPPE_CODE=000 einspielen --ohne-zertifikat >"$aus" 2>&1
+pruefe "einspielen --ohne-zertifikat: ohne Antwort ein Abbruch über HTTP, ohne Hinweis aufs Zertifikat" \
+  bash -c 'grep -q "keine Antwort über HTTP)" "$1" && ! grep -q "HTTPS-Zertifikat" "$1"' _ "$aus"
+leeren
+einspielen >"$aus" 2>&1
+pruefe "einspielen ohne die Option: kein http:// und kein Warnsatz" \
+  bash -c '! grep -q "http://" "$1" && ! grep -q "Ohne Zertifikat" "$2"' _ "$PROTOKOLL" "$aus"
+
+leeren
+einspielen_agent --ohne-zertifikat >"$aus" 2>&1
+pruefe "einspielen --agent --ohne-zertifikat: läuft durch" [ $? -eq 0 ]
+pruefe "  prüft http:// statt https://" \
+  bash -c 'grep -q "^curl .*http://app\.example\.org/$" "$1" && ! grep -q "https://" "$1"' _ "$PROTOKOLL"
+pruefe "  und zeigt den Warnsatz" enthaelt "$aus" "$WARNSATZ"
+leeren
+einspielen_agent --ohne-zertifikat --nur-paket >"$aus" 2>&1
+pruefe "einspielen --agent --nur-paket --ohne-zertifikat: der Befehl zum Prüfen behält die Option" \
+  enthaelt "$aus" '--nur-pruefen --ohne-zertifikat$'
+rm -rf "$REPO/.einspielen"
+leeren
+einspielen_agent --ohne-zertifikat --nur-pruefen >"$aus" 2>&1
+pruefe "einspielen --agent --nur-pruefen --ohne-zertifikat: prüft nur http://" \
+  bash -c 'grep -q "^curl .*http://app\.example\.org/" "$1" && ! grep -q "https://" "$1" && ! grep -q "^agent_server" "$1"' _ "$PROTOKOLL"
+pruefe "server/README.md: Abschnitt „Testserver ohne Zertifikat“" enthaelt "$SERVER_ORDNER/README.md" '^## Testserver ohne Zertifikat$'
 
 
 pruefe "Dienst: läuft als Benutzer der App" enthaelt "$DIENST" '^User=app-beispiel-app$'

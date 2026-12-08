@@ -12,6 +12,12 @@ abbruch() {
 # Die Hilfe: der Kommentar oben im Skript (ab Zeile 2 bis zur ersten Zeile ohne #).
 hilfe() { awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "$1"; }
 
+# --ohne-zertifikat: ein Testserver über reines HTTP, ohne HTTPS-Zertifikat (nur mit Testdaten).
+# Ohne die Option ist MAIL Pflicht, und ein fehlendes Zertifikat ist ein Fehler.
+OHNE_ZERTIFIKAT=0
+OHNE_ZERTIFIKAT_WARNUNG="Ohne Zertifikat: Passwörter gehen unverschlüsselt durchs Netz. Nur für Testdaten."
+warne_ohne_zertifikat() { printf '\n!!! %s\n\n' "$OHNE_ZERTIFIKAT_WARNUNG" >&2; }
+
 # Angaben zum Ziel. Sie stehen in einer eigenen Datei außerhalb des Repositorys
 # (Vorgabe: privat/ziel.env), Muster siehe server/ziel.beispiel.env.
 SERVER=""

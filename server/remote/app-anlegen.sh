@@ -5,6 +5,8 @@
 # Läuft AUF DEM SERVER als root. Gestartet wird es vom Mac aus mit server/einrichten.sh.
 # Es lässt sich gefahrlos mehrfach starten und fasst andere Apps nicht an.
 # Mit --probe zeigt es nur, was es tun würde.
+# Mit --ohne-zertifikat bekommt die App eine Seite nur über HTTP (Port 80), ohne HTTPS-Zertifikat:
+# ein Testserver nur mit Testdaten. Ein Lauf ohne die Option schreibt wieder die Seite mit HTTPS.
 #
 # Aufbau je App:
 #   /srv/apps/NAME/app/      der Code (wird beim Einspielen ersetzt), im Netz sichtbar ist nur app/WEBROOT
@@ -18,6 +20,8 @@
 set -euo pipefail
 
 PROBE=0
+OHNE_ZERTIFIKAT=0
+WARNUNG="Ohne Zertifikat: Passwörter gehen unverschlüsselt durchs Netz. Nur für Testdaten."
 NAME=""
 DOMAIN=""
 WEBROOT="public"
@@ -90,6 +94,70 @@ zertifikat_pruefen() {
   Alles andere ist angelegt. Kommt das Zertifikat später, gilt es nach systemctl reload apache2 (sonst nachts von selbst)."
 }
 
+# seite_text: die Apache-Seite der App (sites-available/app-NAME.conf). Vorgabe: HTTPS mit einem
+# Zertifikat von mod_md, HTTP leitet um. Mit OHNE_ZERTIFIKAT=1 nur HTTP auf Port 80: kein MDomain,
+# keine Umleitung, kein *:443. Der Teil ab „Nur diese Adresse“ ist für beide gleich.
+seite_text() {
+if [ "$OHNE_ZERTIFIKAT" = 1 ]; then
+cat <<EOF
+# Verwaltet von app-anlegen.sh
+# Die App $NAME unter http://$DOMAIN, OHNE Zertifikat (--ohne-zertifikat): nur für Testdaten.
+# Passwörter gehen unverschlüsselt durchs Netz. Ein Lauf ohne --ohne-zertifikat schreibt die Seite mit HTTPS.
+
+<VirtualHost *:80>
+	ServerName $DOMAIN
+EOF
+else
+cat <<EOF
+# Verwaltet von app-anlegen.sh
+# Die App $NAME unter https://$DOMAIN. Das Zertifikat holt und erneuert mod_md.
+MDomain $DOMAIN
+
+<VirtualHost *:80>
+	ServerName $DOMAIN
+	# Alles auf HTTPS. Die Prüfung von Let's Encrypt beantwortet mod_md vorher selbst.
+	Redirect permanent / https://$DOMAIN/
+</VirtualHost>
+
+<VirtualHost *:443>
+	ServerName $DOMAIN
+	SSLEngine on
+	# HSTS genau einmal, auch für Dateien, die Apache selbst ausliefert. Die App sendet die Kopfzeile
+	# auch; Kopfzeilen von PHP (proxy_fcgi) stehen in der Tabelle von "always" und werden hier
+	# ersetzt. Die Zeile mit unset räumt die andere Tabelle, falls doch eine dort steht.
+	Header onsuccess unset Strict-Transport-Security
+	Header always set Strict-Transport-Security "max-age=31536000"
+EOF
+fi
+cat <<EOF
+
+	# Nur diese Adresse: Eine fremde im Host-Kopf käme sonst in Links, Mails und QR-Codes der App.
+	RewriteEngine on
+	RewriteCond %{HTTP_HOST} !=$DOMAIN [NC]
+	RewriteRule ^ - [F]
+
+	# Im Netz ist nur dieser Ordner; Adressen ohne Datei gehen an index.php.
+	DocumentRoot $BASIS/app/$WEBROOT
+	<Directory $BASIS/app/$WEBROOT>
+		Options None
+		AllowOverride None
+		Require all granted
+		DirectoryIndex index.php index.html
+		FallbackResource /index.php
+	</Directory>
+
+	# PHP über den eigenen PHP-Bereich der App, nur für Dateien, die es gibt.
+	<FilesMatch "\.php\$">
+		<If "-f %{REQUEST_FILENAME}">
+			SetHandler "proxy:unix:/run/php/$BENUTZER.sock|fcgi://$BENUTZER/"
+		</If>
+	</FilesMatch>
+
+	LimitRequestBody $((ANFRAGE_MB * 1024 * 1024))
+</VirtualHost>
+EOF
+}
+
 # Der ganze Ablauf steht in haupt() und läuft erst in der letzten Zeile. Das Skript kommt
 # über die Verbindung (bash -s): Bricht sie mittendrin ab, liest bash die Funktion nicht zu
 # Ende und führt nichts davon aus. Und kein Befehl darin kann den Rest des Skripts von der
@@ -115,6 +183,7 @@ while [ $# -gt 0 ]; do
       ZEITZONE="${2:-}"
       shift
       ;;
+    --ohne-zertifikat) OHNE_ZERTIFIKAT=1 ;;
     *)
       printf 'Unbekannte Angabe: %s\n' "$1" >&2
       exit 2
@@ -136,6 +205,11 @@ BENUTZER="app-$NAME"
 BASIS="/srv/apps/$NAME"
 
 [ "$PROBE" = 1 ] && sag "PROBELAUF: Es wird nichts geändert."
+ADRESSE="https://$DOMAIN"
+if [ "$OHNE_ZERTIFIKAT" = 1 ]; then
+  ADRESSE="http://$DOMAIN"
+  printf '\n!!! %s\n\n' "$WARNUNG" >&2
+fi
 
 # ---------------------------------------------------------------------------
 schritt "Prüfen"
@@ -156,7 +230,7 @@ if [ -z "$php_version" ] || [ ! -f "$APACHE_ORDNER/conf-available/apps.conf" ]; 
     abbruch "Der Server ist noch nicht eingerichtet (PHP oder Apache fehlt). Zuerst server-einrichten.sh."
   fi
 fi
-sag "  PHP $php_version, App \"$NAME\" unter https://$DOMAIN"
+sag "  PHP $php_version, App \"$NAME\" unter $ADRESSE"
 
 # Eine Adresse darf nur zu einer App gehören.
 SEITE="$APACHE_ORDNER/sites-available/$BENUTZER.conf"
@@ -272,51 +346,7 @@ schritt "Adresse im Webserver"
 # das gemeinsame other-vhosts-access-log schaltet server-einrichten.sh ab). Größere Anfragen lehnt
 # Apache mit 413 ab, bevor sie PHP erreichen. Die Fristen für langsame Verbindungen stehen für alle
 # Apps in /etc/apache2/conf-available/apps.conf (server-einrichten.sh).
-schreibe "$SEITE" 644 <<EOF
-# Verwaltet von app-anlegen.sh
-# Die App $NAME unter https://$DOMAIN. Das Zertifikat holt und erneuert mod_md.
-MDomain $DOMAIN
-
-<VirtualHost *:80>
-	ServerName $DOMAIN
-	# Alles auf HTTPS. Die Prüfung von Let's Encrypt beantwortet mod_md vorher selbst.
-	Redirect permanent / https://$DOMAIN/
-</VirtualHost>
-
-<VirtualHost *:443>
-	ServerName $DOMAIN
-	SSLEngine on
-	# HSTS genau einmal, auch für Dateien, die Apache selbst ausliefert. Die App sendet die Kopfzeile
-	# auch; Kopfzeilen von PHP (proxy_fcgi) stehen in der Tabelle von "always" und werden hier
-	# ersetzt. Die Zeile mit unset räumt die andere Tabelle, falls doch eine dort steht.
-	Header onsuccess unset Strict-Transport-Security
-	Header always set Strict-Transport-Security "max-age=31536000"
-
-	# Nur diese Adresse: Eine fremde im Host-Kopf käme sonst in Links, Mails und QR-Codes der App.
-	RewriteEngine on
-	RewriteCond %{HTTP_HOST} !=$DOMAIN [NC]
-	RewriteRule ^ - [F]
-
-	# Im Netz ist nur dieser Ordner; Adressen ohne Datei gehen an index.php.
-	DocumentRoot $BASIS/app/$WEBROOT
-	<Directory $BASIS/app/$WEBROOT>
-		Options None
-		AllowOverride None
-		Require all granted
-		DirectoryIndex index.php index.html
-		FallbackResource /index.php
-	</Directory>
-
-	# PHP über den eigenen PHP-Bereich der App, nur für Dateien, die es gibt.
-	<FilesMatch "\.php\$">
-		<If "-f %{REQUEST_FILENAME}">
-			SetHandler "proxy:unix:/run/php/$BENUTZER.sock|fcgi://$BENUTZER/"
-		</If>
-	</FilesMatch>
-
-	LimitRequestBody $((ANFRAGE_MB * 1024 * 1024))
-</VirtualHost>
-EOF
+seite_text | schreibe "$SEITE" 644
 
 zertifikat="$MD_ORDNER/domains/$DOMAIN/pubcert.pem"
 if [ "$PROBE" = 1 ]; then
@@ -334,7 +364,8 @@ else
   systemctl reload-or-restart apache2
   # Beim ersten Mal holt mod_md das Zertifikat nach dem Neuladen; es gilt erst nach einem
   # weiteren Neuladen. Sonst übernimmt das der nächtliche Timer apps-apache-neuladen.
-  if [ ! -s "$zertifikat" ]; then
+  # Ohne Zertifikat (--ohne-zertifikat) gibt es nichts zu warten.
+  if [ "$OHNE_ZERTIFIKAT" != 1 ] && [ ! -s "$zertifikat" ]; then
     sag "  Warte bis zu $ZERTIFIKAT_WARTEN s auf das erste HTTPS-Zertifikat für $DOMAIN ..."
     gewartet=0
     while [ "$gewartet" -lt "$ZERTIFIKAT_WARTEN" ]; do
@@ -397,7 +428,14 @@ if [ "$PROBE" = 1 ]; then
   sag "  Das war der Probelauf. Geändert wurde nichts."
 else
   sag "  Die App \"$NAME\" hat ihren Platz: $BASIS"
-  zertifikat_pruefen "$zertifikat"
+  if [ "$OHNE_ZERTIFIKAT" = 1 ]; then
+    sag "  Ohne Zertifikat: erreichbar nur unter $ADRESSE/"
+  else
+    zertifikat_pruefen "$zertifikat"
+  fi
+fi
+if [ "$OHNE_ZERTIFIKAT" = 1 ]; then
+  printf '\n!!! %s\n\n' "$WARNUNG" >&2
 fi
 }
 
