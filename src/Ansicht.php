@@ -724,7 +724,7 @@ final class Ansicht
         // Sind die Namen versteckt, steht ohne Eingabe kein Kindername auf der Seite.
         $versteckt = $nb->namenVersteckt();
 
-        $inhalt = '<header class="kopf"><h1>Notbetreuung</h1><p class="datum">' . e(nb_datum_lang($datum))
+        $inhalt = self::rundgangHinweis() . '<header class="kopf"><h1>Notbetreuung</h1><p class="datum">' . e(nb_datum_lang($datum))
             . ($datum === $heute ? ' · heute' : '') . '</p></header>';
         $inhalt .= self::meldung($meldung);
 
@@ -793,7 +793,7 @@ final class Ansicht
 
         // Nur bei Rot gibt es etwas zu tun.
         if ($farbe !== 'rot') {
-            return self::rahmen('Notbetreuung', $inhalt . $this->soGehts('eltern', $versteckt, $arten) . $this->faq($versteckt, $arten, $plaetzeAmTag, $sicherAmTag) . $ntfy, 'ampel-' . $farbe);
+            return self::rahmen('Notbetreuung', $inhalt . $this->soGehts('eltern', $versteckt, $arten) . $this->faq($versteckt, $arten, $plaetzeAmTag, $sicherAmTag) . $ntfy, 'ampel-' . $farbe, '/hinweis.js');
         }
 
         // Übersichten je Bereich
@@ -909,23 +909,38 @@ final class Ansicht
         $inhalt .= $this->faq($versteckt, $arten, $plaetzeAmTag, $sicherAmTag);
         $inhalt .= $ntfy;
         $inhalt .= '<footer class="fuss"><p>Die Leitung sieht alle Änderungen. Deine Auswahl „Mein Kind“ wird nur auf diesem Gerät gespeichert.</p></footer>';
-        return self::rahmen('Notbetreuung', $inhalt, 'ampel-rot');
+        return self::rahmen('Notbetreuung', $inhalt, 'ampel-rot', '/hinweis.js');
     }
 
     /**
      * Die einzigen Links nach außen: die Seite von ntfy und die App in
-     * den beiden Läden, dazu der Quellcode unten auf jeder Seite (QUELLCODE).
+     * den beiden Läden, der Rundgang Eltern der Demo (Hinweis oben auf der
+     * Eltern-Seite), dazu der Quellcode unten auf jeder Seite (QUELLCODE).
      * Nur Links (<a href>), nichts wird geladen. Die feste Liste
      * steht auch in tests/run.php (NB_LINKS_NACH_AUSSEN).
      */
     public const NTFY_SEITE = 'https://ntfy.sh';
     public const NTFY_GOOGLE_PLAY = 'https://play.google.com/store/apps/details?id=io.heckel.ntfy';
     public const NTFY_APP_STORE = 'https://apps.apple.com/app/ntfy/id1625396347';
+    /** Der Rundgang Eltern der öffentlichen Demo: der Hinweis oben auf der Eltern-Seite verlinkt ihn (in neuem Tab). */
+    public const RUNDGANG_ELTERN = 'https://gegenschuss.github.io/kita-ampel/demo/rundgang-eltern-1.html';
 
-    /** Ein Link nach außen: nur eine der Adressen oben, ohne Referrer. */
-    public static function linkNachAussen(string $adresse, string $text): string
+    /** Ein Link nach außen: nur eine der Adressen oben, ohne Referrer; $neuerTab: öffnet in einem neuen Tab. */
+    public static function linkNachAussen(string $adresse, string $text, bool $neuerTab = false): string
     {
-        return '<a href="' . e($adresse) . '" rel="noopener noreferrer">' . e($text) . '</a>';
+        return '<a href="' . e($adresse) . '" rel="noopener noreferrer"' . ($neuerTab ? ' target="_blank"' : '') . '>' . e($text) . '</a>';
+    }
+
+    /**
+     * Der Hinweis oben auf der Eltern-Seite: „Neu hier?“ mit Link auf den Rundgang
+     * Eltern der Demo. Er ist versteckt; public/hinweis.js zeigt ihn je Gerät einmal
+     * (gemerkt im Browser, nichts auf dem Server), ✕ schließt ihn. Ohne Skript kein Hinweis.
+     */
+    private static function rundgangHinweis(): string
+    {
+        return '<aside class="rundgang-hinweis" id="rundgang-hinweis" hidden>'
+            . '<p>Neu hier? ' . self::linkNachAussen(self::RUNDGANG_ELTERN, 'Schau dir den kurzen Rundgang an.', true) . '</p>'
+            . '<a class="zu" href="#rundgang-hinweis" role="button" aria-label="Hinweis schließen">✕</a></aside>';
     }
 
     /**
@@ -1889,6 +1904,8 @@ final class Ansicht
             ],
             'Alle diese Cookies braucht die App, damit sie funktioniert. Es gibt keine Werbung, keine Statistik und keine Cookies anderer Firmen. '
             . 'Die Seite lädt nichts von fremden Servern: Schrift, Bilder und Programme kommen nur von hier.',
+            'Ohne Cookie merkt sich dein Browser nur noch, dass er dir oben auf der Eltern-Seite den Hinweis auf den Rundgang schon gezeigt hat. '
+            . 'Das bleibt auf deinem Gerät; die App bekommt davon nichts.',
         ]);
 
         // Tage und Abwesenheiten gehen zum Stichtag (KITA_JAHR_BEGINN), frühestens nach AUFHEBEN_TAGE Tagen;

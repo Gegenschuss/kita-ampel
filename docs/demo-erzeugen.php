@@ -78,6 +78,14 @@ const DEMO_RUNDGANG_ALT = 6;
 /** Kasten des Rundgangs und der Startseite: gut lesbar, auch am Handy. */
 const DEMO_KASTEN_STIL = 'background:#fff4c2;color:#222;border-bottom:2px solid #222;padding:.8em 1em;font:16px/1.45 system-ui,sans-serif';
 const DEMO_LINK_STIL = 'display:inline-block;padding:.45em .9em;border:2px solid #222;border-radius:.4em;font-weight:700;text-decoration:none;';
+/**
+ * Hervorhebung im Rundgang (ohne Skript): eine graue Fläche über der ganzen Seite (sie fängt keine Klicks), darüber
+ * der Kasten des Schritts, eingeblendet wie eine Karte, und das Ziel des Schritts (der Knopf, auf den man tippen
+ * soll) mit gelbem Rand. Der Kasten steht oben vor der Seite und verdeckt so nie das Ziel.
+ */
+const DEMO_DUNKEL = '<div class="demo-dunkel" aria-hidden="true" style="position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:1000;pointer-events:none"></div>';
+const DEMO_RUNDGANG_STIL = 'position:relative;z-index:1002;margin:.6em;border:2px solid #222;border-radius:.6em;box-shadow:0 .3em 1.2em rgba(0,0,0,.45);';
+const DEMO_ZIEL_STIL = 'position:relative;z-index:1001;box-shadow:0 0 0 4px #fff4c2,0 0 0 7px #222';
 
 /**
  * Die zwei Demos: Kürzel => [Titel, Startseite]. Die Eltern bekommen ihre eigene
@@ -409,7 +417,8 @@ function demoDaten(Notbetreuung $nb, string $heute): array
  *
  * Ein Schritt: html (Seite aus Ansicht), text (Satz im Kasten), stelle (wohin
  * „Zur Stelle“ springt, siehe demoStelle), auf (Klappen, die offen stehen),
- * knopf und ab (der Knopf, der weiterführt, gesucht nach ab).
+ * knopf und ab (der Knopf, der weiterführt, gesucht nach ab; er ist das Ziel,
+ * das hell bleibt), ziel (ein anderes Ziel als der Knopf: sein Tag bis „>“).
  *
  * @return array<int,array<string,mixed>>
  */
@@ -549,6 +558,8 @@ function demoRundgangLeitung(string $ordner, string $heute): array
         'stelle' => '<section class="karte bereich"',
         'knopf' => '<button type="submit" class="knopf warn">Auslösen</button>',
         'ab' => 'id="ausloesen-U3"',
+        // „Auslösen“ steht im Fenster, das sich erst öffnet (es liegt dann über allem): hell bleibt zuerst „U3 auslösen“.
+        'ziel' => '<button type="button" class="knopf" popovertarget="ausloesen-U3">',
         'text' => 'Um 7 Uhr ist klar: es reicht nicht. Du löst für U3 die Notbetreuung aus, ' . DEMO_RUNDGANG_PLAETZE
             . ' Plätze. Tipp bei U3 auf <strong>U3 auslösen</strong>, dann auf <strong>Auslösen</strong>.',
     ];
@@ -656,9 +667,11 @@ function demoTechnikSeite(Ansicht $ansicht, Notbetreuung $nb): string
 }
 
 /**
- * Die Schritte eines Rundgangs als feste Seiten: oben der Kasten, die Klappen
- * des Schritts offen, „Zur Stelle“ (id="hier"), und nur der Knopf des Schritts
- * wird ein Link auf den nächsten Schritt. Alle anderen Formulare bleiben ohne
+ * Die Schritte eines Rundgangs als feste Seiten: oben der Kasten, die Seite
+ * dahinter abgedunkelt (DEMO_DUNKEL), die Klappen des Schritts offen, „Zur
+ * Stelle“ (id="hier"), und nur der Knopf des Schritts wird ein Link auf den
+ * nächsten Schritt; er ist das Ziel und bleibt hell. Ein Schritt ohne Knopf hat
+ * kein Ziel: nur Kasten und Abdunkelung. Alle anderen Formulare bleiben ohne
  * Wirkung wie in der übrigen Demo.
  *
  * @param array<int,array<string,mixed>> $schritte
@@ -673,25 +686,36 @@ function demoRundgangFertig(string $kuerzel, array $schritte, array $tage, strin
         $n = $i + 1;
         $name = demoRundgangDatei($kuerzel, $n);
         $html = demoUmbauen((string) $s['html'], $tage, $heute, $name);
-        $html = demoEinfuegen($html, '</nav>', demoRundgangKasten($kuerzel, $n, $anzahl, (string) $s['text']));
+        $html = demoEinfuegen($html, '</nav>', demoRundgangKasten($kuerzel, $n, $anzahl, (string) $s['text']) . DEMO_DUNKEL);
         foreach ($s['auf'] ?? [] as $klappe) {
             $html = demoAufklappen($html, (string) $klappe);
         }
         $html = demoStelle($html, (string) $s['stelle']);
         $knopf = (string) ($s['knopf'] ?? '');
+        $ziel = (string) ($s['ziel'] ?? '');
         if ($knopf !== '') {
             if ($n === $anzahl) {
                 fwrite(STDERR, 'Demo: der letzte Schritt des Rundgangs ' . $kuerzel . " hat keinen nächsten Schritt für seinen Knopf.\n");
                 exit(1);
             }
-            // Nur dieser eine Knopf führt weiter, als Link im Aussehen des Knopfs.
+            // Nur dieser eine Knopf führt weiter, als Link im Aussehen des Knopfs; er ist das Ziel des Schritts und bleibt hell.
             preg_match('/class="([^"]*)"/', $knopf, $k);
-            $link = '<a class="' . $k[1] . '" href="' . demoRundgangDatei($kuerzel, $n + 1) . '">' . strip_tags($knopf) . '</a>';
+            $link = '<a class="' . $k[1] . '" href="' . demoRundgangDatei($kuerzel, $n + 1) . '"' . ($ziel === '' ? demoZielAttribute() : '') . '>' . strip_tags($knopf) . '</a>';
             $html = demoEinfuegen($html, $knopf, $link, (string) ($s['ab'] ?? ''), true);
+        }
+        if ($ziel !== '') {
+            // Ein anderes Ziel als der Knopf (ein Tag, das mit „>“ endet): es bleibt hell.
+            $html = demoEinfuegen($html, $ziel, substr($ziel, 0, -1) . demoZielAttribute() . '>', '', true);
         }
         $fertig[$name] = $html;
     }
     return $fertig;
+}
+
+/** Die Hervorhebung des Ziels eines Schritts (bleibt hell über der Abdunkelung). */
+function demoZielAttribute(): string
+{
+    return ' data-demo-ziel style="' . DEMO_ZIEL_STIL . '"';
 }
 
 function demoRundgangDatei(string $kuerzel, int $n): string
@@ -755,7 +779,7 @@ function demoRundgangKasten(string $kuerzel, int $n, int $anzahl, string $text):
     } else {
         $links .= '<a href="' . $start . '#frei" rel="next" style="' . $schwarz . '">Jetzt frei herumklicken →</a>';
     }
-    return '<section class="demo-rundgang" aria-label="Rundgang ' . e(DEMO_RUNDGAENGE[$kuerzel]) . '" style="' . DEMO_KASTEN_STIL . '">'
+    return '<section class="demo-rundgang" aria-label="Rundgang ' . e(DEMO_RUNDGAENGE[$kuerzel]) . '" style="' . DEMO_RUNDGANG_STIL . DEMO_KASTEN_STIL . '">'
         . '<div style="max-width:40em;margin:0 auto">'
         . '<p style="margin:0 0 .3em;font-weight:700">Rundgang ' . e(DEMO_RUNDGAENGE[$kuerzel]) . ' · Schritt ' . $n . ' von ' . $anzahl . '</p>'
         . '<p style="margin:0 0 .7em">' . $text . ' <a href="#hier" style="color:#222;white-space:nowrap">Zur Stelle ↓</a></p>'
@@ -891,6 +915,10 @@ function demoZiel(string $adresse, array $tage, string $heute): string
     if ($adresse === '' || $adresse[0] === '#' || $adresse === Ansicht::QUELLCODE) {
         return $adresse;
     }
+    // Der Hinweis oben auf der Eltern-Seite zeigt in der App auf die Demo im Netz, hier auf den Rundgang daneben.
+    if ($adresse === Ansicht::RUNDGANG_ELTERN) {
+        return demoRundgangDatei('eltern', 1);
+    }
     $teile = parse_url($adresse);
     if ($teile === false || isset($teile['scheme']) || isset($teile['host'])) {
         return '#';
@@ -930,7 +958,8 @@ function demoZiel(string $adresse, array $tage, string $heute): string
 
 /**
  * Das HTML einer Seite für die Demo: Links auf die festen Dateien, keine
- * Skripte, Formulare speichern nichts, oben der Hinweis mit den Seiten.
+ * Skripte, Formulare speichern nichts, oben der Hinweis mit den Seiten; der
+ * Hinweis auf den Rundgang Eltern sichtbar (auf den Seiten der Rundgänge keiner).
  *
  * @param array<int,string> $tage
  */
@@ -944,6 +973,11 @@ function demoUmbauen(string $html, array $tage, string $heute, string $name): st
         $html
     );
     $html = (string) preg_replace('#<form\b#', '<form onsubmit="return false"', $html);
+    // Der Hinweis auf den Rundgang (Eltern-Seite): ohne Skript zeigt die Demo ihn gleich (✕ schließt ihn über :target),
+    // auf den Seiten der Rundgänge selbst nicht.
+    $html = strpos($name, 'rundgang-') === 0
+        ? (string) preg_replace(DEMO_RUNDGANG_HINWEIS, '', $html)
+        : str_replace('<aside class="rundgang-hinweis" id="rundgang-hinweis" hidden>', '<aside class="rundgang-hinweis" id="rundgang-hinweis">', $html);
     return (string) preg_replace('#<body([^>]*)>#', '<body$1>' . demoLeiste($name), $html, 1);
 }
 

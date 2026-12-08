@@ -415,7 +415,7 @@ test('Demo: drei Rundgänge nach Rolle (Eltern, Leitung, Technik) mit Zurück un
                 wahr(strpos(substr($html, $start, (int) $ende - $start), '<h2>' . $stellen[$n] . '</h2>') !== false, $name . ': die Stelle ist der Abschnitt „' . $stellen[$n] . '“');
             }
             // Der Knopf des Schritts ist ein Link auf den nächsten Schritt; alle Formulare bleiben ohne Wirkung.
-            preg_match_all('/<a class="knopf[^"]*" href="(rundgang-[a-z]+-\d+\.html)">([^<]*)<\/a>/', $html, $knopf);
+            preg_match_all('/<a class="knopf[^"]*" href="(rundgang-[a-z]+-\d+\.html)"[^>]*>([^<]*)<\/a>/', $html, $knopf);
             gleich(isset($knoepfe[$n]) ? [['rundgang-' . $k . '-' . ($n + 1) . '.html'], [$knoepfe[$n]]] : [[], []], [$knopf[1], $knopf[2]], $name . ': nur der Knopf des Schritts führt weiter');
             gleich(substr_count($html, '<form'), substr_count($html, '<form onsubmit="return false"'), $name . ': kein Formular schickt etwas ab');
             // Keine Links nach außen: nur Dateien der Demo, Anker und der Link zum Quellcode.
@@ -524,7 +524,7 @@ test('README und Handbuch: zeigen jedes Bild aus docs/bilder mit relativem Pfad,
     wahr(strpos($readme, '(docs/HANDBUCH.md') !== false && strpos($handbuch, '(../README.md)') !== false, 'README und Handbuch verweisen aufeinander');
 });
 
-test('Bilder in README und Handbuch: zeigen die App wie echt, ohne Leiste der Demo, ohne Kästen der Startseiten und ohne Kästen der Rundgänge', function (): void {
+test('Bilder in README und Handbuch: zeigen die App wie echt, ohne Leiste der Demo, ohne Kästen der Startseiten und der Rundgänge, ohne Abdunkelung und ohne Hinweis auf den Rundgang', function (): void {
     // Die Seite fürs Bild: docs/demo-bild.php macht aus einer Seite der Demo eine ohne die Teile, die es nur in der Demo gibt.
     $datei = nb_wurzel() . '/docs/demo-bild.php';
     wahr(is_file($datei), 'docs/demo-bild.php baut die Seite fürs Bild');
@@ -535,12 +535,16 @@ test('Bilder in README und Handbuch: zeigen die App wie echt, ohne Leiste der De
     gleich(false, strpos($skript, "'file://' . \$demo . '/' . \$seite"), 'demoBilder fotografiert keine Seite aus docs/demo direkt');
     foreach (demoSeitenLesen() as $name => $html) {
         $bild = demoBildQuelle($html);
-        foreach (['demo-hinweis', 'demo-start', 'demo-rundgang', 'Demo, nichts wird gespeichert.', 'Wer bist du?', 'Demo für Eltern', 'Zur Demo für'] as $teil) {
+        foreach (['demo-hinweis', 'demo-start', 'demo-rundgang', 'demo-dunkel', 'data-demo-ziel', 'rundgang-hinweis', 'Neu hier?', 'Demo, nichts wird gespeichert.', 'Wer bist du?', 'Demo für Eltern', 'Zur Demo für'] as $teil) {
             gleich(false, strpos($bild, $teil), $name . ': fürs Bild ohne ' . $teil);
         }
         // Sonst bleibt die Seite gleich: nur die Teile der Demo fallen weg.
         $leiste = preg_match('#<nav class="demo-hinweis"[^>]*>.*?</nav>#s', $html, $m) === 1 ? $m[0] : '';
-        gleich(strlen($html) - strlen($leiste) - strlen(demoRundgangKastenLesen($html)) - strlen(demoStartKastenLesen($html)), strlen($bild), $name . ': sonst gleich');
+        // Der Hinweis auf den Rundgang, die Abdunkelung und die Hervorhebung des Ziels fallen auch weg.
+        $weg = preg_match('#<aside class="rundgang-hinweis"[^>]*>.*?</aside>#s', $html, $h) === 1 ? strlen($h[0]) : 0;
+        $weg += substr_count($html, '<div class="demo-dunkel"') * strlen('<div class="demo-dunkel" aria-hidden="true" style="position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:1000;pointer-events:none"></div>');
+        $weg += preg_match_all('# data-demo-ziel style="[^"]*"#', $html, $z) > 0 ? strlen(implode('', $z[0])) : 0;
+        gleich(strlen($html) - strlen($leiste) - strlen(demoRundgangKastenLesen($html)) - strlen(demoStartKastenLesen($html)) - $weg, strlen($bild), $name . ': sonst gleich');
     }
     // Die Bilder selbst: oben keine schwarze Leiste (#222), auch kein altes Bild.
     if (!function_exists('imagecreatefromstring')) {
@@ -564,3 +568,84 @@ function demoStartKastenLesen(string $html): string
 {
     return preg_match('#<section class="demo-start"[^>]*>.*?</section>#s', $html, $m) === 1 ? $m[0] : '';
 }
+
+/**
+ * Das Ziel eines Schritts, wenn es nicht der Knopf ist, der weiterführt: Datei => Anfang seines Tags.
+ * Leitung 4: „Auslösen“ steht im Fenster, das sich erst öffnet; hell bleibt zuerst „U3 auslösen“.
+ */
+const DEMO_ZIEL_ANDERS = ['rundgang-leitung-4.html' => '<button type="button" class="knopf" popovertarget="ausloesen-U3"'];
+
+test('Eltern-Seite: oben der Hinweis auf den Rundgang Eltern (einmal je Gerät, ✕ schließt ihn, ohne Skript keiner); Demo: die freien Eltern-Seiten zeigen ihn, jeder Rundgang-Schritt blendet den Kasten über der abgedunkelten Seite ein, nur sein Ziel bleibt hell', function (): void {
+    // App: der Hinweis steht oben auf der Eltern-Seite, versteckt, bis das Skript ihn zeigt.
+    $nb = neueApp();
+    $nb->setzeGelb('2026-12-07', true, '', '2026-12-07');
+    $ansicht = new Ansicht($nb, zeit('2026-12-07 07:30'), str_repeat('a', 64));
+    $hinweis = '<aside class="rundgang-hinweis" id="rundgang-hinweis" hidden><p>Neu hier? '
+        . '<a href="' . Ansicht::RUNDGANG_ELTERN . '" rel="noopener noreferrer" target="_blank">Schau dir den kurzen Rundgang an.</a></p>'
+        . '<a class="zu" href="#rundgang-hinweis" role="button" aria-label="Hinweis schließen">✕</a></aside>';
+    gleich('https://gegenschuss.github.io/kita-ampel/demo/rundgang-eltern-1.html', Ansicht::RUNDGANG_ELTERN, 'Link auf den Rundgang Eltern der öffentlichen Demo');
+    foreach (['2026-12-07' => 'gelb', '2026-12-08' => 'grün'] as $datum => $farbe) {
+        $html = $ansicht->eltern('/', $datum, '2026-12-07', ['2026-12-07'], [], null);
+        gleich(1, substr_count($html, $hinweis), 'Eltern-Seite (' . $farbe . '): der Hinweis genau einmal, versteckt (ohne Skript keiner)');
+        wahr(strpos($html, '<main>' . $hinweis . '<header class="kopf">') !== false, 'Eltern-Seite (' . $farbe . '): oben, vor der Überschrift');
+        gleich(1, substr_count($html, '<script src="/hinweis.js" defer></script>'), 'Eltern-Seite (' . $farbe . '): das eigene Skript');
+    }
+    gleich(false, strpos($ansicht->adminKinder(null), 'rundgang-hinweis'), 'Seite der Leitung: kein Hinweis');
+    // Das Skript: zeigt ihn nur, wenn sich der Browser noch nichts gemerkt hat, merkt es sich sofort (also einmal je Gerät),
+    // ✕ schließt ihn; kein Cookie, nichts nach außen.
+    $js = (string) file_get_contents(nb_wurzel() . '/public/hinweis.js');
+    $pruefen = strpos($js, 'localStorage.getItem(schluessel) !== null');
+    $merken = strpos($js, "localStorage.setItem(schluessel, '1')");
+    $zeigen = strpos($js, 'hinweis.hidden = false;');
+    $schliessen = strpos($js, 'hinweis.hidden = true;');
+    wahr($pruefen !== false && $merken !== false && $zeigen !== false && $schliessen !== false, 'hinweis.js: prüfen, merken, zeigen, schließen');
+    wahr($pruefen < $merken && $merken < $zeigen && $zeigen < $schliessen, 'hinweis.js: erst prüfen und merken, dann zeigen; ✕ schließt');
+    wahr(strpos($js, "getElementById('rundgang-hinweis')") !== false && strpos($js, "querySelector('.zu')") !== false, 'hinweis.js: findet Hinweis und ✕');
+    gleich(0, preg_match('~https?://|fetch\(|XMLHttpRequest|document\.cookie|eval\(~i', $js), 'hinweis.js: kein Cookie, lädt und schickt nichts');
+    $css = (string) file_get_contents(nb_wurzel() . '/public/app.css');
+    wahr(strpos($css, '.rundgang-hinweis[hidden], .rundgang-hinweis:target { display: none; }') !== false, 'app.css: versteckt bleibt versteckt; in der Demo schließt ✕ über :target');
+
+    // Demo: die freien Eltern-Seiten zeigen den Hinweis (ohne Skript gleich sichtbar), mit Link auf den Rundgang daneben;
+    // die Seiten der Leitung und die Rundgänge selbst nicht.
+    $seiten = demoSeitenLesen();
+    foreach ($seiten as $name => $html) {
+        $eltern = $name === 'index.html' || strpos($name, 'tag-') === 0;
+        gleich($eltern ? 1 : 0, substr_count($html, 'class="rundgang-hinweis"'), $name . ': Hinweis ' . ($eltern ? 'genau einmal' : 'keiner'));
+        if ($eltern) {
+            wahr(strpos($html, '<aside class="rundgang-hinweis" id="rundgang-hinweis"><p>Neu hier? <a href="rundgang-eltern-1.html" rel="noopener noreferrer" target="_blank">') !== false, $name . ': Hinweis sichtbar, Link auf den Rundgang Eltern der Demo');
+        }
+    }
+
+    // Rundgänge: über der Seite die graue Fläche (fängt keine Klicks), darüber der Kasten und das Ziel.
+    $dunkel = '<div class="demo-dunkel" aria-hidden="true" style="position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:1000;pointer-events:none"></div>';
+    foreach (DEMO_RUNDGAENGE as $k => [, $anzahl, $knoepfe]) {
+        for ($n = 1; $n <= $anzahl; $n++) {
+            $name = 'rundgang-' . $k . '-' . $n . '.html';
+            $html = $seiten[$name] ?? '';
+            $kasten = demoRundgangKastenLesen($html);
+            gleich(1, substr_count($html, 'class="demo-dunkel"'), $name . ': genau eine Abdunkelung');
+            wahr(strpos($html, $kasten . $dunkel) !== false, $name . ': die Abdunkelung gleich nach dem Kasten, über der ganzen Seite');
+            wahr(preg_match('/^<section class="demo-rundgang"[^>]* style="position:relative;z-index:1002;/', $kasten) === 1, $name . ': der Kasten liegt über der Abdunkelung');
+            wahr(strpos($kasten, 'box-shadow:') !== false && strpos($kasten, 'border-radius:') !== false, $name . ': der Kasten ist eingeblendet wie eine Karte');
+            // Genau ein Ziel, wenn es etwas zu tippen gibt (der Knopf oder das eigene Ziel), sonst keins.
+            preg_match_all('/<(a|button)\b[^>]* data-demo-ziel style="position:relative;z-index:1001;[^"]*">([^<]*)</', $html, $m);
+            gleich(substr_count($html, 'data-demo-ziel'), count($m[0]), $name . ': jedes Ziel ist hell über der Abdunkelung');
+            if (isset(DEMO_ZIEL_ANDERS[$name])) {
+                gleich(1, substr_count($html, DEMO_ZIEL_ANDERS[$name] . ' data-demo-ziel style="'), $name . ': das Ziel ist ' . DEMO_ZIEL_ANDERS[$name]);
+                gleich(1, count($m[0]), $name . ': genau ein Ziel');
+            } elseif (isset($knoepfe[$n])) {
+                gleich([[$knoepfe[$n]]], [$m[2]], $name . ': genau ein Ziel, der Knopf „' . $knoepfe[$n] . '“');
+                wahr(preg_match('/<a class="knopf[^"]*" href="rundgang-' . $k . '-' . ($n + 1) . '\.html" data-demo-ziel /', $html) === 1, $name . ': das Ziel führt zum nächsten Schritt');
+            } else {
+                gleich(0, count($m[0]), $name . ': ohne Knopf kein Ziel, nur Kasten und Abdunkelung');
+            }
+        }
+    }
+    // Freie Seiten: keine Abdunkelung, kein Ziel.
+    foreach ($seiten as $name => $html) {
+        if (strpos($name, 'rundgang-') !== 0) {
+            gleich(false, strpos($html, 'demo-dunkel'), $name . ': keine Abdunkelung');
+            gleich(false, strpos($html, 'data-demo-ziel'), $name . ': kein Ziel');
+        }
+    }
+});

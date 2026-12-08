@@ -138,7 +138,8 @@ function wirft(callable $arbeit, string $was = ''): string
 
 /**
  * Die einzigen Links nach außen, fest: die Seite von ntfy, die App in den
- * beiden Läden und der Quellcode der App (unten auf jeder Seite). Sonst
+ * beiden Läden, der Quellcode der App (unten auf jeder Seite) und der Rundgang
+ * Eltern der Demo (Hinweis oben auf der Eltern-Seite). Sonst
  * verweist keine Seite auf einen fremden Server.
  */
 const NB_LINKS_NACH_AUSSEN = [
@@ -146,6 +147,7 @@ const NB_LINKS_NACH_AUSSEN = [
     'https://play.google.com/store/apps/details?id=io.heckel.ntfy',
     'https://apps.apple.com/app/ntfy/id1625396347',
     'https://github.com/Gegenschuss/kita-ampel',
+    'https://gegenschuss.github.io/kita-ampel/demo/rundgang-eltern-1.html',
 ];
 
 /** Ein erlaubter Link nach außen, genau so im HTML: nur <a href>, ohne Referrer. */
@@ -172,6 +174,7 @@ function fremdeVerweise(string $html): array
 {
     foreach (NB_LINKS_NACH_AUSSEN as $adresse) {
         $html = str_replace('<a href="' . htmlspecialchars($adresse, ENT_QUOTES, 'UTF-8') . '" rel="noopener noreferrer">', '<a>', $html);
+        $html = str_replace('<a href="' . htmlspecialchars($adresse, ENT_QUOTES, 'UTF-8') . '" rel="noopener noreferrer" target="_blank">', '<a>', $html);
     }
     preg_match_all('~\b(?:src|href|action|formaction|srcset)\s*=\s*["\']?\s*(?:[a-z][a-z0-9+.-]*:)?//[^"\'\s>]*|url\(\s*["\']?\s*(?:[a-z][a-z0-9+.-]*:)?//[^)"\']*~i', $html, $m);
     return $m[0];

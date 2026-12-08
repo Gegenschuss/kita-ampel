@@ -34,7 +34,7 @@ Teil und hat ihre Rundgänge, jeder in ein bis zwei Minuten. Nach dem Klonen geh
 - **Mail an die Verteiler:** Springt die Ampel auf Rot, geht der Link des Tages von selbst per Mail an Eltern und Team, mit festem Betreff („Notbetreuung 08.12.2026“, bei mehreren Tagen „Notbetreuung 08.12. bis 10.12.2026“) zum Filtern.
 - **Impressum und Datenschutz** als eigene Seiten; der Datenschutz erklärt in einfachen Worten, was die App speichert.
 - **Keine Abhängigkeiten:** PHP und eine SQLite-Datei, kein Build-Schritt, nichts von fremden Servern. JavaScript nur
-  in zwei kleinen eigenen Dateien; alles andere geht ohne.
+  in drei kleinen eigenen Dateien; alles andere geht ohne.
 
 ## Schnell ausprobieren
 
