@@ -3983,6 +3983,8 @@ final class Notbetreuung
         'mail_leitung', 'mail_eltern', 'mail_team', 'mail_eltern_fehler', 'mail_team_fehler',
         // die Leitung hat „Nochmal senden“ gedrückt (danach je Verteiler einer der vier Einträge davor)
         'mail_nochmal',
+        // die Leitung hat den Text der Mail nur für einen roten Tag geändert (ohne den Text)
+        'mail_text_tag',
         // Team-Link neu durch die Leitung (ohne Schlüssel)
         'team_link',
     ];

@@ -254,7 +254,8 @@ trait NotbetreuungBenachrichtigung
     // mail_server ('' = nicht eingerichtet), mail_port, mail_art, mail_benutzer,
     // mail_passwort (nie angezeigt, nicht in der Sicherung), mail_name,
     // mail_absender, mail_eltern, mail_team, mail_text ('' = Vorgabe),
-    // mail_abbinder (fehlt = Vorgabe), mail_gesendet (Datum => Stand je
+    // mail_abbinder (fehlt = Vorgabe), mail_text_tag (Datum => eigener Text
+    // nur für diesen roten Tag, geändert auf der Seite „Tag“), mail_gesendet (Datum => Stand je
     // Verteiler), mail_adresse (Anfang der Adresse der App für den Link),
     // mail_fehler (Zeit und Art des letzten Fehlers, ohne Passwort und Text).
     // Aus älteren Ständen: mail_betreff (wird nicht mehr benutzt, bleibt
@@ -367,6 +368,68 @@ trait NotbetreuungBenachrichtigung
         return $text === '' ? Mail::TEXT_VORGABE : $text;
     }
 
+    /** Der Text für den roten Tag $datum: den eigenen dieses Tages (die Leitung hat ihn auf der Seite „Tag“ geändert), sonst mailText(). */
+    public function mailTextAm(string $datum): string
+    {
+        return $this->mailTexteTage()[$datum] ?? $this->mailText();
+    }
+
+    /** Hat die Leitung für $datum einen eigenen Text? */
+    public function mailTextAmEigen(string $datum): bool
+    {
+        return isset($this->mailTexteTage()[$datum]);
+    }
+
+    /** @return array<string,string> Datum => eigener Text dieses Tages (Zeile mail_text_tag) */
+    private function mailTexteTage(): array
+    {
+        $daten = json_decode($this->einstellung('mail_text_tag', '{}'), true);
+        $texte = [];
+        foreach (is_array($daten) ? $daten : [] as $datum => $text) {
+            if (is_string($datum) && nb_datum_gueltig($datum) && is_string($text) && $text !== '') {
+                $texte[$datum] = $text;
+            }
+        }
+        return $texte;
+    }
+
+    /**
+     * Die Leitung ändert auf der Seite „Tag“ den Text der Mail nur für den
+     * roten Tag $datum (heute oder morgen). Der Text unter Einstellungen bleibt;
+     * ist der neue gleich dem, fällt der eigene weg. Vergangene Tage fallen
+     * dabei mit heraus.
+     */
+    public function setzeMailTextAm(string $datum, string $text, DateTimeImmutable $jetzt): void
+    {
+        [$heute, $morgen] = self::heuteMorgen($jetzt);
+        if ($datum !== $heute && $datum !== $morgen) {
+            throw new Hinweis('Dieser Link gilt nicht mehr. Lade die Seite bitte neu.');
+        }
+        if ($this->mailVerteilerBereit() === []) {
+            throw new Hinweis('Es ist kein Verteiler eingetragen. Das machst du unter Einstellungen, Karte „Mail“.');
+        }
+        if ($this->ampel($datum) !== 'rot') {
+            throw new Hinweis('An diesem Tag ist keine Notbetreuung ausgelöst. Die Mail geht nur bei Rot raus.');
+        }
+        $text = Mail::vorlageTextPruefen($text);
+        $this->schreiben(function () use ($datum, $text, $heute, $jetzt): void {
+            $texte = array_filter($this->mailTexteTage(), static function (string $tag) use ($heute): bool {
+                return $tag >= $heute;
+            }, ARRAY_FILTER_USE_KEY);
+            $vorher = $texte[$datum] ?? null;
+            if ($text === $this->mailText()) {
+                unset($texte[$datum]);
+            } else {
+                $texte[$datum] = $text;
+            }
+            ksort($texte);
+            $this->setze('mail_text_tag', (string) json_encode((object) $texte, JSON_UNESCAPED_UNICODE));
+            if (($texte[$datum] ?? null) !== $vorher) {
+                $this->technikVermerken('mail_text_tag', $jetzt);
+            }
+        });
+    }
+
     /** Der Abbinder (unter dem Link); fehlt die Zeile, die Vorgabe. Leer = kein Abbinder. */
     public function mailAbbinder(): string
     {
@@ -427,10 +490,11 @@ trait NotbetreuungBenachrichtigung
      * dem Link $link: fester Betreff mit $von (und $bis), der Text der Leitung mit Datum,
      * Bereich (die in der Zeit roten Bereiche, sonst alle) und den
      * Abholzeiten von $von (abholZeilen), dann der Link, dann der Abbinder.
+     * Der Text ist der des Tages $textTag (ohne Angabe $von), siehe mailTextAm.
      *
      * @return array{betreff:string,text:string,html:string}
      */
-    public function mailEntwurf(string $von, string $link, ?string $bis = null): array
+    public function mailEntwurf(string $von, string $link, ?string $bis = null, ?string $textTag = null): array
     {
         $bis = $bis === null || $bis < $von ? $von : $bis;
         $rot = [];
@@ -444,7 +508,7 @@ trait NotbetreuungBenachrichtigung
             }
         }
         $bereich = count($namen) > 1 ? implode(', ', array_slice($namen, 0, -1)) . ' und ' . $namen[count($namen) - 1] : (string) ($namen[0] ?? '');
-        return Mail::ausfuellen($this->mailText(), $this->mailAbbinder(), [
+        return Mail::ausfuellen($this->mailTextAm($textTag ?? $von), $this->mailAbbinder(), [
             'datum' => $bis === $von ? nb_datum_lang($von) : nb_datum_lang($von) . ' bis ' . nb_datum_lang($bis),
             'bereich' => $bereich,
             'link' => $link,
@@ -733,7 +797,7 @@ trait NotbetreuungBenachrichtigung
         } else {
             try {
                 $link = $adresse . '/l/' . self::linkAnzeige($this->elternLink($linkDatum, $jetzt));
-                $mail = $this->mailEntwurf($von, $link, $eintrag['bis']);
+                $mail = $this->mailEntwurf($von, $link, $eintrag['bis'], $linkDatum);
             } catch (Throwable $e) {
                 $fehler = 'Mail ließ sich nicht bauen';
                 $this->mailFehlerMerken($fehler, $jetzt);

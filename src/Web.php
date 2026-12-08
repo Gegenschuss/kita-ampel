@@ -1716,7 +1716,14 @@ final class Web
                 $nb->setzeMailLeitung($this->p('name'), $this->p('absender'), $this->p('eltern'), $this->p('team'), $this->p('text'), $this->p('abbinder'), $this->jetzt);
                 return 'Gespeichert. Springt ein Tag auf Rot, geht die Mail von selbst an jeden Verteiler, den du eingetragen hast.';
             case 'mail_nochmal':
-                // Dieselbe feste Mail noch einmal, nur mit dem Link für heute oder morgen.
+                // Mit Text: zuerst den Text nur für diesen Tag merken. Dann dieselbe Mail
+                // noch einmal (mit dem Link für heute oder morgen), außer bei „Nur speichern“.
+                if (array_key_exists('text', $_POST)) {
+                    $nb->setzeMailTextAm($this->p('link_datum'), $this->p('text'), $this->jetzt);
+                    if ($this->p('nur_speichern') === '1') {
+                        return 'Gespeichert. Der Text gilt nur für diesen Tag. Ist die Mail schon raus, schickt „Nochmal senden“ ihn an die Verteiler.';
+                    }
+                }
                 $nb->mailNochmal($this->p('link_datum'), $this->jetzt);
                 return 'Die Mail ist noch einmal gesendet.';
             case 'namen_verstecken':

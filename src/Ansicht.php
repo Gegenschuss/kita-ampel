@@ -2110,8 +2110,9 @@ final class Ansicht
             'mail_tag' => ['Mail an die Verteiler', [
                 'Springt ein Tag auf Rot, geht die Mail mit dem Link von selbst an die Eltern und das Team; beim Link steht, wann sie raus ist oder was schiefging.',
                 'Liegt der rote Tag weiter weg als morgen, wartet sie und geht am Tag davor raus, weil es den Link erst dann gibt.',
-                'Der Knopf darunter schickt dieselbe Mail noch einmal, nach einem Fehler nur an den Verteiler, bei dem es nicht geklappt hat.',
-                'Text, Abbinder und Verteiler stellst du unter Einstellungen bei „Mail“ ein.',
+                'Den Text darunter änderst du hier nur für diesen Tag; Link und Abbinder stehen nur zum Ansehen da.',
+                'Der Knopf schickt die Mail mit diesem Text noch einmal, nach einem Fehler nur an den Verteiler, bei dem es nicht geklappt hat.',
+                'Für alle Tage stellst du Text, Abbinder und Verteiler unter Einstellungen bei „Mail“ ein.',
             ]],
 
             // Seite „Kinder“
@@ -2665,7 +2666,7 @@ final class Ansicht
     /**
      * Karte „Link für die Eltern“: der Link für heute und für morgen,
      * je mit „Kopieren“ und „Link erneuern“. Fehlt ein Link, entsteht er jetzt.
-     * Ohne Skript lässt sich der Link im Feld von Hand markieren.
+     * Der Link steht als Text; ohne Skript lässt er sich von Hand markieren.
      *
      * @param array<string,string> $felder
      */
@@ -2698,10 +2699,10 @@ final class Ansicht
             }
             $html .= '<div class="link-tag">'
                 . '<h3>' . ($wann === 'heute' ? 'Heute' : 'Morgen') . ', ' . e(nb_datum_lang($tag)) . '</h3>'
-                . '<div class="link-feld"><input type="text" class="link" id="' . $id . '" readonly value="' . e($link) . '" aria-label="Link für ' . $wann . '">'
+                . '<div class="link-feld"><span class="link-text" id="' . $id . '">' . e($link) . '</span>'
                 . '<button type="button" class="knopf zweit kopieren" data-kopieren="' . $id . '" hidden>Kopieren</button></div>'
                 . '<p class="leise">' . e($gilt) . '</p>'
-                . $this->mailKasten($tag, $felder)
+                . $this->mailKasten($tag, $felder, $link)
                 . '<details><summary>Link erneuern</summary>'
                 . '<p>Ist der Link in falsche Hände geraten, erzeugst du hier einen neuen. Der alte gilt dann sofort nicht mehr, '
                 . ($altBis > $tag ? 'auch nicht für die roten Tage bis ' . e(self::tagKurz($altBis)) . ', und ' : 'auch ')
@@ -2745,13 +2746,15 @@ final class Ansicht
 
     /**
      * Beim Link eines roten Tages (heute oder morgen) der Stand der Mail an die
-     * Verteiler und „Nochmal senden“ (nur mit eingetragenem Verteiler). Die
-     * Mail selbst ist fest; ändern lassen sich Text und Abbinder nur in den
-     * Einstellungen.
+     * Verteiler, darunter, nur mit eingetragenem Verteiler, die Mail: den Text
+     * ändert die Leitung hier nur für diesen Tag, Link und Abbinder stehen nur
+     * zum Ansehen darunter. „Nochmal senden“ schickt die Mail mit dem Text,
+     * „Nur speichern“ merkt ihn sich nur. Text und Abbinder für alle Tage
+     * stehen unter Einstellungen.
      *
      * @param array<string,string> $felder
      */
-    private function mailKasten(string $tag, array $felder): string
+    private function mailKasten(string $tag, array $felder, string $link): string
     {
         $nb = $this->nb;
         if ($nb->mailVerteilerBereit() === [] || $nb->ampel($tag) !== 'rot') {
@@ -2759,13 +2762,23 @@ final class Ansicht
         }
         $stand = $nb->mailStandAm($tag);
         $fehler = $stand !== null && in_array('fehler', $stand['an'], true);
+        $abbinder = trim($nb->mailAbbinder());
         return '<div class="mail">'
             . '<p class="' . ($fehler ? 'meldung fehler' : 'leise') . '">' . e($stand === null ? 'Für diesen Tag ist noch keine Mail an die Verteiler gesendet.' : self::mailStandSatz($stand, $this->jetzt)) . '</p>'
             . $this->form(
                 '/admin',
                 $felder + ['aktion' => 'mail_nochmal', 'link_datum' => $tag],
-                self::knopf($stand === null ? 'Mail jetzt senden' : 'Nochmal senden', 'zweit klein'),
-                'inline'
+                '<label>Text der Mail, nur für diesen Tag <textarea name="text" rows="6" maxlength="' . Mail::TEXT_MAX . '" required>' . e($nb->mailTextAm($tag)) . '</textarea></label>'
+                . '<p class="leise">' . ($nb->mailTextAmEigen($tag)
+                    ? 'Das ist der eigene Text für diesen Tag. Für die anderen Tage gilt der Text unter Einstellungen bei „Mail“.'
+                    : 'Änderst du ihn hier, gilt er nur für diesen Tag. Für alle Tage stellst du ihn unter Einstellungen bei „Mail“ ein.') . '</p>'
+                . '<div class="mail-rest"><p class="leise">Darunter in der Mail, nur zum Ansehen:</p>'
+                . '<p><strong>' . e($link) . '</strong></p>'
+                . ($abbinder !== '' ? '<p>' . nl2br(e($abbinder), false) . '</p>' : '')
+                . '</div>'
+                . '<p class="knoepfe">' . self::knopf($stand === null ? 'Mail jetzt senden' : 'Nochmal senden', 'zweit klein')
+                . ' <button type="submit" class="knopf zweit klein" name="nur_speichern" value="1">Nur speichern</button></p>',
+                'stapel'
             )
             . '</div>';
     }
@@ -3855,6 +3868,7 @@ final class Ansicht
             'mail_probe' => 'Mail: Probe gesendet durch die Technik',
             'mail_leitung' => 'Mail: Absender, Verteiler, Text oder Abbinder geändert durch die Leitung',
             'mail_nochmal' => 'Mail: „Nochmal senden“ gedrückt durch die Leitung',
+            'mail_text_tag' => 'Mail: Text für einen Tag geändert durch die Leitung',
             'mail_eltern' => 'Mail an die Eltern gesendet',
             'mail_team' => 'Mail an das Team gesendet',
             'mail_eltern_fehler' => 'Mail an die Eltern nicht gesendet, Fehler beim Senden',

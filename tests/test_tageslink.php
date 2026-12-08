@@ -846,8 +846,8 @@ test('Seiten: die Leitung öffnet die Eltern-Seite ohne Link; die Karte zeigt he
     $heute = nb_jetzt()->format('Y-m-d');
     $morgen = nb_tag_weiter($heute, 1);
     enthaelt('<h2>Link für die Eltern</h2>', $tag);
-    enthaelt('value="http://notbetreuung.test' . $app->link() . '"', $tag, 'Der ganze Link für heute');
-    enthaelt('value="http://notbetreuung.test' . $app->link('morgen') . '"', $tag, 'Der ganze Link für morgen');
+    enthaelt('<span class="link-text" id="link-heute">http://notbetreuung.test' . $app->link() . '</span>', $tag, 'Der ganze Link für heute, als Text');
+    enthaelt('<span class="link-text" id="link-morgen">http://notbetreuung.test' . $app->link('morgen') . '</span>', $tag, 'Der ganze Link für morgen, als Text');
     enthaelt('Heute, ' . nb_datum_lang($heute), $tag, 'Datum in Worten');
     enthaelt('Morgen, ' . nb_datum_lang($morgen), $tag);
     enthaelt('Gilt ab sofort bis morgen 24 Uhr.', $tag);
@@ -856,8 +856,8 @@ test('Seiten: die Leitung öffnet die Eltern-Seite ohne Link; die Karte zeigt he
     gleich(2, substr_count($tag, 'value="link_erneuern"'), 'Je ein „Link erneuern“');
     // Nur auf der Karte zählen; bei offenem Tag hat die Seite ein drittes Häkchen („Rot aufheben“).
     gleich(2, substr_count(linkKarteAus($tag), 'name="sicher" value="1" required'), 'Mit Rückfrage');
-    gleich(2, substr_count($tag, '<input type="text" class="link"'), 'Ohne Skript lässt sich der Link im Feld markieren');
-    gleich(2, substr_count($tag, ' readonly '), 'Das Feld ist nur zum Lesen');
+    gleich(0, substr_count(linkKarteAus($tag), '<input type="text" class="link"'), 'Kein Feld mehr: der Link steht als Text');
+    gleich(2, substr_count($tag, 'data-kopieren="link-'), 'Kopieren nimmt den Text');
     enthaelt('<script src="/kopieren.js" defer></script>', $tag, 'Das eigene Skript für „Kopieren“');
     wahr(strpos($tag, 'hidden>Kopieren') !== false, 'Ohne Skript ist „Kopieren“ versteckt');
     wahr(strpos($tag, '<section class="karte eltern-link">') < strpos($tag, '<input type="date" name="datum"'), 'Die Karte steht ganz oben, vor der Wahl des Tages');

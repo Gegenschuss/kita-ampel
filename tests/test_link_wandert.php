@@ -255,7 +255,7 @@ test('Karte „Link für die Eltern“: die Warnung bei „Link erneuern“ nenn
     $nb->tagLoeschen((int) $nb->tag('2026-12-09', 'U3')['id']);
     $dienstag = zeit('2026-12-08 07:00');
     $html = lwKarte((new Ansicht($nb, $dienstag, str_repeat('a', 64)))->adminTag('2026-12-08', '2026-12-08', null, 'https://notbetreuung.test'));
-    enthaelt('value="https://notbetreuung.test/l/' . Notbetreuung::linkAnzeige($code) . '"', $html, 'Heute: L');
+    enthaelt('>https://notbetreuung.test/l/' . Notbetreuung::linkAnzeige($code) . '</span>', $html, 'Heute: L');
     enthaelt('Gilt heute bis 24 Uhr.', $html);
     enthaelt('auch nicht für die roten Tage bis Fr, 11.12., und nicht auf Geräten', $html);
     // Ein einzelner Tag: wie bisher, ohne Tag.
@@ -327,7 +327,7 @@ test('Seiten: die Leitung hebt morgen auf, der Link für morgen bleibt, öffnet 
     wahr(lwOffen($app->anfrage('e', 'GET', '/')['text']), 'Das Gerät kommt weiter hinein');
     gleich(303, $app->anfrage('neu', 'GET', $link)['status'], 'Der Link öffnet auf einem neuen Gerät');
     $karte = lwKarte($app->anfrage('l', 'GET', '/admin?seite=tag')['text']);
-    enthaelt('/l/' . substr($link, 3) . '"', $karte, 'Die Karte zeigt denselben Link');
+    enthaelt('/l/' . substr($link, 3) . '</span>', $karte, 'Die Karte zeigt denselben Link');
 });
 
 /** Ist das die offene Eltern-Seite (eine Ampel)? */

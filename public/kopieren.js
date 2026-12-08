@@ -1,6 +1,7 @@
 // „Kopieren“ für den Link der Eltern und den Team-Link: legt den Link in die Zwischenablage.
-// Ohne dieses Skript bleibt der Knopf versteckt, und der Link lässt sich im Feld
-// von Hand markieren. Keine Bibliothek, nichts von außen.
+// Der Link steht in einem Feld (Team-Link) oder als Text (Link der Eltern). Ohne dieses
+// Skript bleibt der Knopf versteckt, und der Link lässt sich von Hand markieren.
+// Keine Bibliothek, nichts von außen.
 (function () {
   'use strict';
 
@@ -10,13 +11,34 @@
     if (!feld) {
       return;
     }
+    var istFeld = feld.tagName === 'INPUT' || feld.tagName === 'TEXTAREA';
     var text = knopf.textContent;
     knopf.setAttribute('aria-live', 'polite');
     knopf.hidden = false;
 
-    feld.addEventListener('focus', function () {
-      feld.select();
-    });
+    function inhalt() {
+      return istFeld ? feld.value : feld.textContent.trim();
+    }
+
+    function markieren() {
+      if (istFeld) {
+        feld.focus();
+        feld.select();
+        feld.setSelectionRange(0, feld.value.length);
+        return;
+      }
+      var auswahl = window.getSelection();
+      var bereich = document.createRange();
+      bereich.selectNodeContents(feld);
+      auswahl.removeAllRanges();
+      auswahl.addRange(bereich);
+    }
+
+    if (istFeld) {
+      feld.addEventListener('focus', function () {
+        feld.select();
+      });
+    }
 
     function gemeldet(meldung) {
       knopf.textContent = meldung;
@@ -26,9 +48,7 @@
     }
 
     function altWeg() {
-      feld.focus();
-      feld.select();
-      feld.setSelectionRange(0, feld.value.length);
+      markieren();
       var ok = false;
       try {
         ok = document.execCommand('copy');
@@ -40,7 +60,7 @@
 
     knopf.addEventListener('click', function () {
       if (navigator.clipboard && window.isSecureContext) {
-        navigator.clipboard.writeText(feld.value).then(function () {
+        navigator.clipboard.writeText(inhalt()).then(function () {
           gemeldet('Kopiert');
         }, altWeg);
       } else {

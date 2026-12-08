@@ -238,9 +238,13 @@ input[type="file"] { font: inherit; color: var(--text); max-width: 100%; }
 form.reihe input[type="number"] { width: 6rem; }
 form.reihe input[type="date"], form.reihe input[type="time"] { width: auto; }
 input.link { font-size: 0.9rem; }
-/* Link für die Eltern: Feld und „Kopieren“ in einer Zeile; der Link bleibt im Feld und bricht nicht um. */
+/* Link für die Eltern: Link und „Kopieren“ in einer Zeile; der Link steht als Text und bricht wenn nötig um. */
 .link-feld { display: flex; gap: 0.5rem; align-items: center; margin: 0.35rem 0; }
 .link-feld input.link { flex: 1 1 auto; min-width: 0; }
+.link-feld .link-text { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; font-weight: 600; -webkit-user-select: all; user-select: all; }
+/* Die Mail beim Link: Link und Abbinder nur zum Ansehen, abgesetzt wie ein Zitat. */
+.mail-rest { border-left: 3px solid var(--linie); padding-left: 0.65rem; }
+.mail-rest p { margin: 0.25rem 0; overflow-wrap: anywhere; }
 .link-feld .knopf { flex: none; }
 .knopf[hidden] { display: none; }
 .eltern-link h3 { font-size: 1rem; margin: 0.9rem 0 0.2rem; }

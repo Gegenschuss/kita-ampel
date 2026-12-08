@@ -484,13 +484,74 @@ test('Text und Abbinder: Datum, Bereich und Abholzeiten werden eingesetzt; der L
     enthaelt('<textarea name="abbinder" rows="3" maxlength="' . Mail::ABBINDER_MAX . '">' . e(Mail::ABBINDER_VORGABE) . '</textarea>', $einst);
     enthaelt('Unter dem Text setzt die App den Link des Tages, fett und auf eigener Zeile; den kannst du nicht ändern.', $einst);
     enthaeltNicht('name="link"', $einst);
-    // „Nochmal senden“ nimmt keine Felder: das Formular hat nur seine festen Felder.
+    // „Nochmal senden“ nimmt nur den Text des Tages: kein Feld für Betreff, Link oder Abbinder.
     $nb->setzeAdresse(MAIL_ADRESSE_APP);
     $tag = mailAnsicht($nb, '2026-12-02 07:30')->adminTag('2026-12-02', '2026-12-02', null, MAIL_ADRESSE_APP);
     $a = (int) strpos($tag, '<div class="mail">');
-    $form = substr($tag, $a, (int) strpos($tag, '</div>', $a) - $a);
+    $form = substr($tag, $a, (int) strpos($tag, '</form>', $a) - $a);
     preg_match_all('/name="([^"]+)"/', $form, $m);
-    gleich(['schutz', 'seite', 'datum', 'aktion', 'link_datum'], $m[1], 'Nur feste Felder, kein Text, kein Betreff, kein Link');
+    gleich(['schutz', 'seite', 'datum', 'aktion', 'link_datum', 'text', 'nur_speichern'], $m[1], 'Nur der Text, kein Betreff, kein Link, kein Abbinder');
+});
+
+test('Text nur für einen Tag: auf der Seite „Tag“ geändert, gilt er nur für diesen roten Tag; Link und Abbinder nur zum Ansehen; „Nochmal senden“ schickt ihn', function (): void {
+    mailHilfen();
+    $nb = mailApp(true, true, $mit);
+    $nb->ausloesen('2026-12-02', 'U3', 2, zeit('2026-12-02 07:00'));
+    $nb->ausloesen('2026-12-03', 'U3', 2, zeit('2026-12-02 07:00'));
+    $link = mailLink($nb, '2026-12-02', '2026-12-02 07:00');
+    gleich(4, count($mit->gesendet), 'Die Mails bei Rot (je Tag) mit dem Text unter Einstellungen');
+
+    // Die Karte: der Text zum Ändern, darunter der Link fett und der Abbinder, nur zum Ansehen.
+    $tag = mailAnsicht($nb, '2026-12-02 07:05')->adminTag('2026-12-02', '2026-12-02', null, MAIL_ADRESSE_APP);
+    $a = (int) strpos($tag, '<div class="mail">');
+    $kasten = substr($tag, $a, (int) strpos($tag, '</form>', $a) - $a);
+    enthaelt('<textarea name="text" rows="6" maxlength="' . Mail::TEXT_MAX . '" required>' . e(Mail::TEXT_VORGABE) . '</textarea>', $kasten);
+    enthaelt('Änderst du ihn hier, gilt er nur für diesen Tag.', $kasten);
+    enthaelt('<p><strong>' . e($link) . '</strong></p>', $kasten, 'Der Link fett, nur zum Ansehen');
+    enthaelt("<p>Viele Grüße<br>\nDie Leitung</p>", $kasten, 'Der Abbinder, nur zum Ansehen');
+    enthaelt('>Nochmal senden</button>', $kasten);
+    enthaelt('name="nur_speichern" value="1">Nur speichern</button>', $kasten);
+    gleich(1, substr_count($kasten, '<textarea'), 'Nur der Text lässt sich ändern');
+
+    // Ändern und senden: die Mail hat den neuen Text, Link und Abbinder wie immer.
+    $neu = "Liebe Eltern,\n\nheute ({datum}) gibt es nur die Notbetreuung.";
+    $nb->setzeMailTextAm('2026-12-02', $neu, zeit('2026-12-02 07:10'));
+    $nb->mailNochmal('2026-12-02', zeit('2026-12-02 07:10'));
+    $mail = $mit->gesendet[4]['text'];
+    wahr(strpos($mail, "Liebe Eltern,\n\nheute (Mittwoch, 2. Dezember 2026) gibt es nur die Notbetreuung.") === 0, 'Der Text des Tages, mit Datum');
+    enthaelt("\n\n" . $link . "\n\nViele Grüße\nDie Leitung", $mail, 'Link und Abbinder unverändert');
+    enthaeltNicht('Hier ist der Link dazu', $mail, 'Nicht der Text unter Einstellungen');
+    gleich(Mail::TEXT_VORGABE, $nb->mailText(), 'Der Text unter Einstellungen bleibt');
+    gleich('mail_text_tag', $nb->technikVerlauf(4)[3]['was'], 'Im Verlauf, ohne Text');
+    enthaeltNicht('Liebe Eltern', $nb->einstellung('technik_verlauf'));
+
+    // Die Karte zeigt den eigenen Text; der nächste Tag hat wieder den Text unter Einstellungen.
+    $tag = mailAnsicht($nb, '2026-12-02 07:15')->adminTag('2026-12-02', '2026-12-02', null, MAIL_ADRESSE_APP);
+    enthaelt('required>' . e($neu) . '</textarea>', $tag);
+    enthaelt('Das ist der eigene Text für diesen Tag.', $tag);
+    gleich(Mail::TEXT_VORGABE, $nb->mailTextAm('2026-12-03'));
+    $nb->mailNochmal('2026-12-03', zeit('2026-12-02 07:20'));
+    enthaelt('Hier ist der Link dazu', $mit->gesendet[6]['text'], 'Morgen: der Text unter Einstellungen');
+
+    // Wieder der Text unter Einstellungen: der eigene fällt weg. Ein Text mit {link} wird abgelehnt.
+    $nb->setzeMailTextAm('2026-12-02', Mail::TEXT_VORGABE, zeit('2026-12-02 07:25'));
+    wahr(!$nb->mailTextAmEigen('2026-12-02'), 'Kein eigener Text mehr');
+    enthaelt('Den Link setzt die App selbst', (string) wirft(static function () use ($nb): void {
+        $nb->setzeMailTextAm('2026-12-02', 'Hier: {link}', zeit('2026-12-02 07:26'));
+    }));
+    // Nur heute und morgen, nur bei Rot.
+    gleich('Dieser Link gilt nicht mehr. Lade die Seite bitte neu.', wirft(static function () use ($nb): void {
+        $nb->setzeMailTextAm('2026-12-01', 'Alt', zeit('2026-12-02 07:30'));
+    }));
+    $nb->setzeMailTextAm('2026-12-03', 'Für morgen', zeit('2026-12-02 07:30'));
+    gleich('Für morgen', $nb->mailTextAm('2026-12-03'));
+    // Am Tag danach fällt der Text von gestern beim nächsten Ändern heraus.
+    $nb->ausloesen('2026-12-04', 'U3', 2, zeit('2026-12-03 07:00'));
+    $nb->setzeMailTextAm('2026-12-04', 'Für Freitag', zeit('2026-12-03 07:10'));
+    gleich(['2026-12-03', '2026-12-04'], array_keys((array) json_decode($nb->einstellung('mail_text_tag'), true)), 'Vergangene Tage fallen heraus');
+    gleich('An diesem Tag ist keine Notbetreuung ausgelöst. Die Mail geht nur bei Rot raus.', wirft(static function () use ($nb): void {
+        $nb->setzeMailTextAm('2026-12-05', 'Samstag', zeit('2026-12-04 07:10'));
+    }));
 });
 
 test('Beide Teile der Mail: multipart/alternative mit reinem Text und schlichtem HTML; der Link fett, kein Bild, nichts zum Nachladen', function (): void {
@@ -883,6 +944,10 @@ test('Durch die Seiten: die Technik trägt den Server ein, das Passwort ist dana
         enthaelt($erwartet, aussehenMeldung($app, 'l', $antwort), $was);
     }
     gleich('', $app->nb()->einstellung('mail_fehler'), 'Nichts versucht zu senden');
+    gleich('', $app->nb()->einstellung('mail_text_tag'), 'Abgelehnt: auch kein Text für den Tag gespeichert');
+    // „Nur speichern“ prüft dasselbe zuerst.
+    $antwort = $app->anfrage('l', 'POST', '/admin', ['nur_speichern' => '1'] + $senden + ['schutz' => $app->schutz('l', '/admin')]);
+    enthaelt('fehler: An diesem Tag ist keine Notbetreuung ausgelöst.', aussehenMeldung($app, 'l', $antwort));
     foreach ($app->nb()->technikVerlauf() as $eintrag) {
         wahr(!in_array($eintrag['was'], ['mail_eltern', 'mail_team', 'mail_eltern_fehler', 'mail_team_fehler', 'mail_probe'], true), 'Kein Senden im Verlauf');
     }

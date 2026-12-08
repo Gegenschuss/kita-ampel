@@ -281,7 +281,7 @@ test('Link erneuern in einer Strecke: alter Link und alte Geräte sofort nicht m
 
 // ------------------------------------------------------- Seiten (feste Uhr, direkt gerendert)
 
-test('Karte „Link für die Eltern“: „gilt bis Fr, 11.12.“; liegt morgen in derselben Strecke, ein Feld mit demselben Link', function (): void {
+test('Karte „Link für die Eltern“: „gilt bis Fr, 11.12.“; liegt morgen in derselben Strecke, ein Link für beide Tage', function (): void {
     $nb = zrApp();
     $nb->zeitraumAusloesen('2026-12-07', '2026-12-11', 'U3', 3, zeit('2026-12-04 09:00'));
     $montag = zeit('2026-12-07 07:00');
@@ -289,14 +289,14 @@ test('Karte „Link für die Eltern“: „gilt bis Fr, 11.12.“; liegt morgen 
     $code = Notbetreuung::linkAnzeige($nb->elternLink('2026-12-07', $montag));
     enthaelt('Gilt bis Fr, 11.12., 24 Uhr', $html);
     enthaelt('morgen ist es derselbe Link', $html);
-    gleich(1, substr_count($html, '<input type="text" class="link"'), 'Ein Feld');
-    enthaelt('value="https://notbetreuung.test/l/' . $code . '"', $html);
+    gleich(1, substr_count($html, '<span class="link-text"'), 'Ein Link');
+    enthaelt('>https://notbetreuung.test/l/' . $code . '</span>', $html);
     gleich(1, substr_count($html, 'value="link_erneuern"'), 'Ein „Link erneuern“');
 
-    // Sonntag: heute nicht rot, morgen beginnt die Strecke. Zwei Felder, der für morgen gilt bis Freitag.
+    // Sonntag: heute nicht rot, morgen beginnt die Strecke. Zwei Links, der für morgen gilt bis Freitag.
     $sonntag = zeit('2026-12-06 19:00');
     $html = (new Ansicht($nb, $sonntag, str_repeat('a', 64)))->adminTag('2026-12-06', '2026-12-06', null, 'https://notbetreuung.test');
-    gleich(2, substr_count($html, '<input type="text" class="link"'), 'Zwei Felder');
+    gleich(2, substr_count($html, '<span class="link-text"'), 'Zwei Links');
     enthaelt('Gilt heute bis 24 Uhr.', $html);
     enthaelt('Gilt ab sofort bis Fr, 11.12., 24 Uhr', $html);
 
@@ -306,7 +306,7 @@ test('Karte „Link für die Eltern“: „gilt bis Fr, 11.12.“; liegt morgen 
     $html = (new Ansicht($einzeln, zeit('2026-12-09 07:00'), str_repeat('a', 64)))->adminTag('2026-12-09', '2026-12-09', null, 'https://notbetreuung.test');
     enthaelt('Gilt heute bis 24 Uhr.', $html);
     enthaelt('Gilt ab sofort bis morgen 24 Uhr.', $html);
-    gleich(2, substr_count($html, '<input type="text" class="link"'));
+    gleich(2, substr_count($html, '<span class="link-text"'));
 });
 
 test('Eltern-Seite: die Leiste der Tage steht über der Ampel, der gezeigte Tag ist markiert', function (): void {
@@ -490,7 +490,7 @@ test('Seiten: das Cookie des Geräts läuft bis zum Ende der roten Strecke und w
     // Die Karte der Leitung zeigt einen Link für heute und morgen.
     $app->anmelden('l');
     $karte = zrKarteAus($app->anfrage('l', 'GET', '/admin?seite=tag')['text']);
-    gleich(1, substr_count($karte, '<input type="text" class="link"'), 'Ein Feld für die Strecke');
+    gleich(1, substr_count($karte, '<span class="link-text"'), 'Ein Link für die Strecke');
     // Ohne Strecke (ein einzelner Tag) setzt / kein Cookie neu, wie bisher.
     $einzeln = new SeitenApp($cgi);
     $einzeln->mitZugang = false;
