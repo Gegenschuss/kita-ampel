@@ -40,6 +40,10 @@ if [ -z "$ZIEL_DATEI" ]; then
 fi
 lies_ziel "$ZIEL_DATEI"
 pruefe_ziel
+# Ohne Kontakt-Adresse stellt Let's Encrypt (mod_md) kein Zertifikat aus, und die Seite
+# ist über HTTPS nicht erreichbar. Deshalb Abbruch vor jeder Anmeldung am Server.
+[ -n "$MAIL" ] || abbruch "MAIL fehlt in $ZIEL_DATEI. Let's Encrypt braucht eine Kontakt-Adresse, sonst gibt es kein HTTPS-Zertifikat.
+  Eine Zeile MAIL=adresse@beispiel.de eintragen (siehe server/README.md). Am Server wurde nichts geändert."
 
 # Startet ein Skript aus server/remote/ auf dem Server. Es wird über die
 # Verbindung gereicht und dort nicht abgelegt. Die Skripte dort fassen ihren Ablauf
@@ -56,8 +60,7 @@ auf_dem_server() {
 
 probe_angabe=""
 [ "$PROBE" = 1 ] && probe_angabe="--probe"
-mail_angabe=""
-[ -n "$MAIL" ] && mail_angabe="--mail $MAIL"
+mail_angabe="--mail $MAIL"
 
 if [ "$PROBE" = 1 ]; then
   sag "PROBELAUF: Am Server wird nichts geändert."

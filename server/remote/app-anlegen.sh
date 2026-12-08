@@ -37,6 +37,8 @@ SYSTEMD_ORDNER="${SYSTEMD_ORDNER:-/etc/systemd/system}"
 APACHE_ORDNER="${APACHE_ORDNER:-/etc/apache2}"
 # Der Zertifikatsspeicher von mod_md (MDStoreDir in apps.conf von server-einrichten.sh).
 MD_ORDNER="${MD_ORDNER:-/var/lib/apache2/md}"
+# Das Fehlerprotokoll von Apache; dort sagt mod_md, warum es kein Zertifikat gibt.
+APACHE_FEHLER_DATEI="${APACHE_FEHLER_DATEI:-/var/log/apache2/error.log}"
 
 sag() { printf '%s\n' "$*"; }
 schritt() { printf '\n== %s\n' "$*"; }
@@ -68,6 +70,24 @@ schreibe() {
   chmod "$rechte" "$ziel.neu"
   mv "$ziel.neu" "$ziel"
   sag "  geschrieben: $ziel"
+}
+
+# zertifikat_pruefen DATEI: Ist das Zertifikat da, gut. Sonst ein Fehler (nicht rc 0) mit der
+# letzten Zeile zur Adresse aus dem Fehlerprotokoll von Apache, z. B. „No contact information“.
+zertifikat_pruefen() {
+  local zertifikat="$1" zeile=""
+  if [ -s "$zertifikat" ]; then
+    sag "  HTTPS-Zertifikat für $DOMAIN: da."
+    return 0
+  fi
+  if [ -r "$APACHE_FEHLER_DATEI" ]; then
+    zeile="$(grep -F -- "$DOMAIN" "$APACHE_FEHLER_DATEI" | tail -n 1 || true)"
+  fi
+  [ -n "$zeile" ] || zeile="(keine Zeile zu $DOMAIN in $APACHE_FEHLER_DATEI)"
+  abbruch "Kein HTTPS-Zertifikat für $DOMAIN nach $ZERTIFIKAT_WARTEN s. Ohne Zertifikat ist die Seite nicht erreichbar (HTTP leitet auf HTTPS um).
+  Fehlerprotokoll von Apache: $zeile
+  Prüfen: Zeigt die Adresse per DNS auf diesen Server? Steht MDContactEmail in /etc/apache2/conf-available/apps.conf (MAIL in der Ziel-Datei, dann server/einrichten.sh)?
+  Alles andere ist angelegt. Kommt das Zertifikat später, gilt es nach systemctl reload apache2 (sonst nachts von selbst)."
 }
 
 # Der ganze Ablauf steht in haupt() und läuft erst in der letzten Zeile. Das Skript kommt
@@ -377,12 +397,7 @@ if [ "$PROBE" = 1 ]; then
   sag "  Das war der Probelauf. Geändert wurde nichts."
 else
   sag "  Die App \"$NAME\" hat ihren Platz: $BASIS"
-  if [ -s "$zertifikat" ]; then
-    sag "  HTTPS-Zertifikat für $DOMAIN: da."
-  else
-    sag "  Noch kein HTTPS-Zertifikat für $DOMAIN. Sobald die Adresse auf diesen Server zeigt, holt Apache (mod_md)"
-    sag "  es von selbst; es gilt nach dem nächsten Neuladen (spätestens nachts), sofort mit: systemctl reload apache2"
-  fi
+  zertifikat_pruefen "$zertifikat"
 fi
 }
 

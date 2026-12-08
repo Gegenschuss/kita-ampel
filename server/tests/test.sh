@@ -142,6 +142,8 @@ mkdir -p "$REPO/public" "$REPO/server" "$REPO/privat"
   git checkout -q main
 )
 touch "$ARBEIT/schluessel"
+# Die Kontakt-Adresse für Let's Encrypt (MAIL ist Pflicht).
+TEST_MAIL=technik@example.org
 ZIEL="$ARBEIT/ziel.env"
 cat >"$ZIEL" <<EOF
 # Test
@@ -149,6 +151,7 @@ SERVER=root@203.0.113.10
 SCHLUESSEL=$ARBEIT/schluessel
 APP=beispiel-app
 DOMAIN=app.example.org
+MAIL=$TEST_MAIL
 EOF
 
 einspielen() { REPO_ORDNER="$REPO" bash "$SERVER_ORDNER/einspielen.sh" --ziel "$ZIEL" "$@" </dev/null; }
@@ -335,6 +338,22 @@ leeren
 einrichten --nur-app >"$aus" 2>&1
 pruefe "--nur-app startet nur das Anlegen der App" [ "$(grep -c '^ssh ' "$PROTOKOLL")" -eq 1 ]
 
+# Ohne MAIL gibt es kein HTTPS-Zertifikat (mod_md: „No contact information“): Abbruch vor jeder Anmeldung.
+ZIEL_OHNE_MAIL="$ARBEIT/ziel-ohne-mail.env"
+grep -v '^MAIL=' "$ZIEL" >"$ZIEL_OHNE_MAIL"
+printf 'MAIL=\n' >>"$ZIEL_OHNE_MAIL"
+for angabe in --probe "" --nur-app; do
+  leeren
+  # shellcheck disable=SC2086  # eine leere Angabe soll wegfallen
+  bash "$SERVER_ORDNER/einrichten.sh" --ziel "$ZIEL_OHNE_MAIL" $angabe >"$aus" 2>&1 </dev/null
+  pruefe "ohne MAIL bricht einrichten.sh ab (${angabe:-echter Lauf})" [ $? -ne 0 ]
+  pruefe "  und nennt MAIL und Let's Encrypt" enthaelt "$aus" "^ABBRUCH: MAIL fehlt .*Let's Encrypt"
+  pruefe "  und meldet sich nicht am Server an" enthaelt_nicht "$PROTOKOLL" '^ssh '
+done
+leeren
+einrichten >"$aus" 2>&1
+pruefe "mit MAIL: gibt die Adresse an server-einrichten.sh weiter" enthaelt "$PROTOKOLL" "^ssh .*bash -s -- --mail $TEST_MAIL\$"
+
 # ---------------------------------------------------------------------------
 echo "Anmeldung: Schlüssel und Liste der bekannten Server"
 
@@ -351,6 +370,7 @@ SCHLUESSEL=ssh/schluessel
 BEKANNTE_SERVER=ssh/bekannt
 APP=beispiel-app
 DOMAIN=app.example.org
+MAIL=$TEST_MAIL
 EOF
 
 leeren
@@ -386,7 +406,7 @@ touch "$ARBEIT/leer"
 
 leeren
 OS_RELEASE_DATEI="$OS" ROOT_SCHLUESSEL_DATEI="$ARBEIT/leer" \
-  bash "$SERVER_ORDNER/remote/server-einrichten.sh" --probe >"$aus" 2>&1
+  bash "$SERVER_ORDNER/remote/server-einrichten.sh" --probe --mail "$TEST_MAIL" >"$aus" 2>&1
 pruefe "server-einrichten: Probelauf läuft durch" [ $? -eq 0 ]
 pruefe "server-einrichten: Probelauf ändert nichts" enthaelt_nicht "$PROTOKOLL" '^(apt-get|systemctl|ufw|useradd|timedatectl set|a2en|a2dis|apache2ctl)'
 pruefe "server-einrichten: zeigt die Firewall-Schritte" enthaelt "$aus" 'würde ausführen: ufw allow 443/tcp'
@@ -401,10 +421,23 @@ pruefe "server-einrichten: php8.5-fpm aus main" enthaelt "$aus" '^  php8\.5-fpm:
 cp "$aus" "$ARBEIT/aus-einrichten"
 EINRICHTEN="$SERVER_ORDNER/remote/server-einrichten.sh"
 
+# Ohne Kontakt-Adresse stellt Let's Encrypt kein Zertifikat aus: Abbruch, auch im Probelauf, vor jedem Schritt.
+for angaben in "--probe" "--probe --mail" "--probe --mail ="; do
+  leeren
+  # shellcheck disable=SC2086  # die Angaben sollen in einzelne Wörter zerfallen
+  OS_RELEASE_DATEI="$OS" ROOT_SCHLUESSEL_DATEI="$ARBEIT/leer" bash "$EINRICHTEN" $angaben >"$aus" 2>&1
+  pruefe "server-einrichten: bricht ohne gültige Mail-Adresse ab ($angaben)" [ $? -ne 0 ]
+  pruefe "  und zeigt keinen Schritt" enthaelt_nicht "$aus" '^(== |  würde)'
+  pruefe "  und ändert nichts" [ ! -s "$PROTOKOLL" ]
+done
+OS_RELEASE_DATEI="$OS" ROOT_SCHLUESSEL_DATEI="$ARBEIT/leer" bash "$EINRICHTEN" --probe >"$aus" 2>&1
+pruefe "server-einrichten: ohne --mail sagt es, warum (Let's Encrypt, MDContactEmail)" \
+  enthaelt "$aus" "^ABBRUCH: --mail fehlt\\. Let's Encrypt braucht eine Kontakt-Adresse \\(MDContactEmail\\)"
+
 # Auf dem echten Server (Ubuntu 26.04) ist die Ausgabe von apt-cache policy länger als ein Pipe-Puffer.
 # Liest das Skript sie nicht ganz, endet apt-cache an SIGPIPE, und mit pipefail bricht es ohne Meldung ab.
 ATTRAPPE_VIEL=1 OS_RELEASE_DATEI="$OS" ROOT_SCHLUESSEL_DATEI="$ARBEIT/leer" \
-  bash "$EINRICHTEN" --probe >"$aus" 2>&1
+  bash "$EINRICHTEN" --probe --mail "$TEST_MAIL" >"$aus" 2>&1
 pruefe "server-einrichten: Probelauf läuft auch bei langer Ausgabe von apt-cache durch" [ $? -eq 0 ]
 pruefe "  und zeigt alle Pakete aus main" \
   [ "$(grep -c '^  [a-z0-9.+-]*: 1\.2\.3-1ubuntu1\.2 (main)$' "$aus")" -eq "$(sed -n 's/^PAKETE="\(.*\)"$/\1/p' "$EINRICHTEN" | wc -w)" ]
@@ -419,7 +452,7 @@ cp "$ARBEIT/aus-einrichten" "$aus"
 aus_stdin="$ARBEIT/aus-stdin"
 for skript in server-einrichten.sh app-anlegen.sh; do
   datei="$SERVER_ORDNER/remote/$skript"
-  angaben=(--probe)
+  angaben=(--probe --mail "$TEST_MAIL")
   [ "$skript" = app-anlegen.sh ] && angaben=(--probe --name beispiel-app --domain app.example.org)
   pruefe "$skript: letzte Zeile startet haupt()" [ "$(tail -1 "$datei")" = 'haupt "$@"' ]
   leeren
@@ -475,7 +508,7 @@ done
 touch "$MODS/status.conf" "$MODS/autoindex.conf"
 leeren
 MODULE_AN="$MODS" OS_RELEASE_DATEI="$OS" ROOT_SCHLUESSEL_DATEI="$ARBEIT/leer" \
-  bash "$EINRICHTEN" --probe >"$aus" 2>&1
+  bash "$EINRICHTEN" --probe --mail "$TEST_MAIL" >"$aus" 2>&1
 pruefe "Module: Probelauf läuft durch" [ $? -eq 0 ]
 pruefe "Module: Probelauf ändert nichts" enthaelt_nicht "$PROTOKOLL" '^(a2en|a2dis)'
 for m in status autoindex negotiation auth_basic authn_core authn_file authz_host authz_user access_compat env deflate filter; do
@@ -607,14 +640,14 @@ pruefe "server/README.md: nennt die Uhrzeit des Neustarts" enthaelt "$SERVER_ORD
 
 leeren
 ATTRAPPE_INSTALLIERT=1 OS_RELEASE_DATEI="$OS" ROOT_SCHLUESSEL_DATEI="$ARBEIT/leer" \
-  bash "$SERVER_ORDNER/remote/server-einrichten.sh" --probe >"$aus" 2>&1
+  bash "$SERVER_ORDNER/remote/server-einrichten.sh" --probe --mail "$TEST_MAIL" >"$aus" 2>&1
 pruefe "server-einrichten: installierte Fassung (***, dpkg/status) zählt als main" [ $? -eq 0 ]
 
 # Nur die feste Ausnahmeliste darf aus universe kommen; jedes andere Paket nicht, auch keines von PHP.
 for paket in apache2 php8.5-mbstring php-cli php-sqlite3 sqlite3; do
   leeren
   ATTRAPPE_UNIVERSE="$paket" OS_RELEASE_DATEI="$OS" ROOT_SCHLUESSEL_DATEI="$ARBEIT/leer" \
-    bash "$SERVER_ORDNER/remote/server-einrichten.sh" --probe >"$aus" 2>&1
+    bash "$SERVER_ORDNER/remote/server-einrichten.sh" --probe --mail "$TEST_MAIL" >"$aus" 2>&1
   pruefe "server-einrichten: bricht ab, wenn $paket aus universe käme (auch im Probelauf)" [ $? -ne 0 ]
   pruefe "  und nennt Paket und Bereich" enthaelt "$aus" "^ABBRUCH: .* $paket \\(universe\\)"
   pruefe "  und richtet nichts ein" enthaelt_nicht "$aus" 'apt-get install|a2enmod'
@@ -624,7 +657,7 @@ done
 # php8.5-cli aus main). Sie sind als Ausnahme zugelassen, die Ausgabe nennt das.
 leeren
 ATTRAPPE_UNIVERSE="php8.5-fpm php8.5-intl" OS_RELEASE_DATEI="$OS" ROOT_SCHLUESSEL_DATEI="$ARBEIT/leer" \
-  bash "$SERVER_ORDNER/remote/server-einrichten.sh" --probe >"$aus" 2>&1
+  bash "$SERVER_ORDNER/remote/server-einrichten.sh" --probe --mail "$TEST_MAIL" >"$aus" 2>&1
 pruefe "server-einrichten: php8.5-fpm und php8.5-intl aus universe sind zugelassen (Probelauf läuft durch)" [ $? -eq 0 ]
 pruefe "  ohne Abbruch" enthaelt_nicht "$aus" '^ABBRUCH'
 for paket in php8.5-fpm php8.5-intl; do
@@ -635,7 +668,7 @@ pruefe "  die übrigen Pakete stehen als main da" enthaelt "$aus" '^  php8\.5-mb
 
 leeren
 ATTRAPPE_UNIVERSE="php8.5-fpm php8.5-intl apache2" OS_RELEASE_DATEI="$OS" ROOT_SCHLUESSEL_DATEI="$ARBEIT/leer" \
-  bash "$SERVER_ORDNER/remote/server-einrichten.sh" --probe >"$aus" 2>&1
+  bash "$SERVER_ORDNER/remote/server-einrichten.sh" --probe --mail "$TEST_MAIL" >"$aus" 2>&1
 pruefe "server-einrichten: Ausnahme plus ein anderes Paket aus universe bricht ab" [ $? -ne 0 ]
 pruefe "  und nennt nur das andere Paket" \
   bash -c 'grep -Eq "^ABBRUCH: .* apache2 \(universe\)" "$1" && ! grep -Eq "^ABBRUCH: .*php8\.5-(fpm|intl)" "$1"' _ "$aus"
@@ -644,7 +677,7 @@ pruefe "  und richtet nichts ein" enthaelt_nicht "$aus" 'apt-get install|a2enmod
 for paket in php8.5-fpm php8.5-intl; do
   leeren
   ATTRAPPE_MULTIVERSE="$paket" OS_RELEASE_DATEI="$OS" ROOT_SCHLUESSEL_DATEI="$ARBEIT/leer" \
-    bash "$SERVER_ORDNER/remote/server-einrichten.sh" --probe >"$aus" 2>&1
+    bash "$SERVER_ORDNER/remote/server-einrichten.sh" --probe --mail "$TEST_MAIL" >"$aus" 2>&1
   pruefe "server-einrichten: bricht ab, wenn $paket aus multiverse käme (die Ausnahme gilt nur für universe)" [ $? -ne 0 ]
   pruefe "  und nennt Paket und Bereich" enthaelt "$aus" "^ABBRUCH: .* $paket \\(multiverse\\)"
   pruefe "  und richtet nichts ein" enthaelt_nicht "$aus" 'apt-get install|a2enmod'
@@ -652,12 +685,12 @@ done
 
 leeren
 printf 'ID=debian\nVERSION_ID="13"\n' >"$ARBEIT/os-fremd"
-OS_RELEASE_DATEI="$ARBEIT/os-fremd" bash "$SERVER_ORDNER/remote/server-einrichten.sh" --probe >"$aus" 2>&1
+OS_RELEASE_DATEI="$ARBEIT/os-fremd" bash "$SERVER_ORDNER/remote/server-einrichten.sh" --probe --mail "$TEST_MAIL" >"$aus" 2>&1
 pruefe "server-einrichten: bricht auf einem anderen System ab" [ $? -ne 0 ]
 
 leeren
 ATTRAPPE_OHNE_PAKET=apache2 OS_RELEASE_DATEI="$OS" ROOT_SCHLUESSEL_DATEI="$ARBEIT/leer" \
-  bash "$SERVER_ORDNER/remote/server-einrichten.sh" --probe >"$aus" 2>&1
+  bash "$SERVER_ORDNER/remote/server-einrichten.sh" --probe --mail "$TEST_MAIL" >"$aus" 2>&1
 pruefe "server-einrichten: meldet ein fehlendes Paket" enthaelt "$aus" 'apache2: NICHT in den Paketquellen'
 
 leeren
@@ -666,6 +699,36 @@ pruefe "app-anlegen: Probelauf läuft durch" [ $? -eq 0 ]
 pruefe "app-anlegen: Probelauf ändert nichts" enthaelt_nicht "$PROTOKOLL" '^(systemctl|useradd|a2en|a2dis|apache2ctl)'
 pruefe "app-anlegen: Datenbank-Ordner liegt neben dem Code" enthaelt "$aus" '/srv/apps/beispiel-app/data'
 pruefe "app-anlegen: Ordner der Kita liegt neben dem Code" enthaelt "$aus" 'install -d -m 755 -o root -g root /srv/apps/beispiel-app/kita$'
+
+# Am Ende des echten Laufs: ohne HTTPS-Zertifikat ein Fehler (nicht rc 0), mit der Zeile aus dem
+# Fehlerprotokoll von Apache. Der echte Lauf braucht root, deshalb als Ausschnitt (zertifikat_pruefen).
+ZERT_TEIL="$ARBEIT/zertifikat-teil.sh"
+{
+  printf 'set -euo pipefail\nDOMAIN=app.example.org\nZERTIFIKAT_WARTEN=120\nAPACHE_FEHLER_DATEI="%s"\n' "$ARBEIT/apache-error.log"
+  awk '/^sag\(\)/ {print} /^abbruch\(\) \{$/,/^}$/ {print} /^zertifikat_pruefen\(\) \{$/,/^}$/ {print}' "$SERVER_ORDNER/remote/app-anlegen.sh"
+  printf 'zertifikat_pruefen "$1"\necho "danach weiter"\n'
+} >"$ZERT_TEIL"
+cat >"$ARBEIT/apache-error.log" <<'EOF'
+[Tue Dec 08 12:13:01.000000 2026] [md:warn] [pid 1] AH10046: andere.example.org: something else
+[Tue Dec 08 12:14:02.000000 2026] [md:error] [pid 1] (22)Invalid argument: AH10301: No contact information is available for MD app.example.org. Configure one using the MDContactEmail or ServerAdmin directive.
+[Tue Dec 08 12:14:03.000000 2026] [core:notice] [pid 1] AH00094: Command line: '/usr/sbin/apache2'
+EOF
+bash "$ZERT_TEIL" "$ARBEIT/gibt-es-nicht.pem" >"$aus" 2>&1
+pruefe "app-anlegen: ohne Zertifikat ein Fehler (nicht rc 0)" [ $? -ne 0 ]
+pruefe "  und sagt es" enthaelt "$aus" '^ABBRUCH: Kein HTTPS-Zertifikat für app\.example\.org'
+pruefe "  und nennt die Zeile aus dem Fehlerprotokoll" enthaelt "$aus" 'Fehlerprotokoll von Apache: .*No contact information is available for MD app\.example\.org'
+pruefe "  nur die Zeile zur Adresse" enthaelt_nicht "$aus" 'andere\.example\.org|AH00094'
+pruefe "  und geht nicht weiter" enthaelt_nicht "$aus" 'danach weiter'
+rm -f "$ARBEIT/apache-error.log"
+bash "$ZERT_TEIL" "$ARBEIT/gibt-es-nicht.pem" >"$aus" 2>&1
+pruefe "app-anlegen: ohne Zertifikat und ohne Fehlerprotokoll: auch ein Fehler" [ $? -ne 0 ]
+pruefe "  und sagt, dass im Protokoll nichts steht" enthaelt "$aus" 'keine Zeile zu app\.example\.org'
+printf 'ZERTIFIKAT' >"$ARBEIT/pubcert.pem"
+bash "$ZERT_TEIL" "$ARBEIT/pubcert.pem" >"$aus" 2>&1
+pruefe "app-anlegen: mit Zertifikat läuft es durch" [ $? -eq 0 ]
+pruefe "  und sagt es" enthaelt "$aus" 'HTTPS-Zertifikat für app\.example\.org: da\.'
+pruefe "app-anlegen: prüft das Zertifikat am Ende des echten Laufs" \
+  enthaelt "$SERVER_ORDNER/remote/app-anlegen.sh" '^  zertifikat_pruefen "\$zertifikat"$'
 
 # Eine Adresse gehört nur zu einer App: steht sie schon in der Apache-Datei einer anderen, Abbruch.
 mkdir -p "$ARBEIT/apache/sites-available"
@@ -796,13 +859,12 @@ pruefe "Apache: kein mod_php" enthaelt_nicht "$SEITE" 'php_value|php_flag|php_ad
 # Die Einstellung für alle Apps (conf-available/apps.conf), mit und ohne Mail-Adresse.
 APPS_CONF_TEXT="$(awk '/^\{$/ {buf = ""; an = 1} an {buf = buf $0 "\n"} /^\} \| schreibe \/etc\/apache2\/conf-available\/apps\.conf 644$/ {printf "%s", buf; exit}' "$EINRICHTEN" | sed '$ s/^} |.*/}/')"
 APPS_CONF="$ARBEIT/apps.conf"
-APPS_CONF_MAIL="$ARBEIT/apps-mail.conf"
-MAIL='' bash -c "$APPS_CONF_TEXT" >"$APPS_CONF"
-MAIL='technik@example.org' bash -c "$APPS_CONF_TEXT" >"$APPS_CONF_MAIL"
+MAIL="$TEST_MAIL" bash -c "$APPS_CONF_TEXT" >"$APPS_CONF"
 pruefe "Apache für alle Apps: die Einstellung lässt sich lösen" [ -s "$APPS_CONF" ]
 pruefe "Apache für alle Apps: Bedingungen von Let's Encrypt angenommen" enthaelt "$APPS_CONF" '^MDCertificateAgreement accepted$'
-pruefe "Apache für alle Apps: ohne MAIL keine Kontakt-Adresse" enthaelt_nicht "$APPS_CONF" 'MDContactEmail'
-pruefe "Apache für alle Apps: mit MAIL die Kontakt-Adresse" enthaelt "$APPS_CONF_MAIL" '^MDContactEmail technik@example\.org$'
+pruefe "Apache für alle Apps: die Kontakt-Adresse für Let's Encrypt (MAIL)" enthaelt "$APPS_CONF" '^MDContactEmail technik@example\.org$'
+pruefe "Apache für alle Apps: MDContactEmail steht immer da (keine Bedingung davor)" \
+  enthaelt_nicht "$EINRICHTEN" 'if \[ -n "\$MAIL" \]'
 pruefe "Apache für alle Apps: Fristen für Handschlag, Kopfzeilen und Inhalt" enthaelt "$APPS_CONF" '^RequestReadTimeout handshake=10 header=10 body=30$'
 pruefe "Apache für alle Apps: auf eine Antwort höchstens 2 min" enthaelt "$APPS_CONF" '^Timeout 120$'
 pruefe "Apache für alle Apps: kein Zugriffsprotokoll" enthaelt_nicht "$APPS_CONF" 'CustomLog|TransferLog'

@@ -15,6 +15,10 @@ Beide lassen sich gefahrlos mehrfach starten, und beide haben `--probe`: Dann wi
 - Der Mac kommt per SSH-Schlüssel als `root` auf den Server.
 - Die Adresse der App zeigt per DNS auf den Server. Ohne das gibt es kein HTTPS-Zertifikat.
 - Die Angaben zum Ziel stehen in `privat/ziel.env` (Muster: `server/ziel.beispiel.env`). Der Ordner `privat/` kommt nie ins Repository.
+- `MAIL` in der Ziel-Datei ist Pflicht: die Kontakt-Adresse für Let's Encrypt. Ohne sie stellt Let's Encrypt kein
+  HTTPS-Zertifikat aus (`mod_md` meldet „No contact information is available“), und die Seite ist nicht erreichbar, weil
+  HTTP auf HTTPS umleitet. Fehlt `MAIL`, bricht `server/einrichten.sh` vor jeder Anmeldung am Server ab, auch im
+  Probelauf und mit `--nur-app`.
 - Pfade in dieser Datei ohne `/` vorn gelten ab ihrem Ordner. Die Skripte nehmen anderen Benutzern das Leserecht an der Schlüssel-Datei, sonst lehnt SSH sie ab.
 - Mit `BEKANNTE_SERVER` zählt nur die dort genannte Liste der bekannten Server, und die eigenen SSH-Einstellungen bleiben außen vor. Der Server muss einmal von Hand eingetragen sein (erste Anmeldung, Fingerabdruck mit der Konsole des Anbieters vergleichen); steht er nicht darin oder weist er sich anders aus, brechen die Skripte ab.
 
@@ -40,7 +44,10 @@ Danach ist auf dem Server eingestellt:
   das Skript aus. Das Modul `mod_md` holt und erneuert die
   HTTPS-Zertifikate bei Let's Encrypt selbst. Ein neues Zertifikat gilt, sobald Apache neu geladen ist: beim ersten Mal
   wartet `app-anlegen.sh` bis zu 2 min darauf, sonst lädt der Timer `apps-apache-neuladen.timer` Apache jede Nacht um
-  04:30 neu. Steht `MAIL` in der Ziel-Datei, bekommt Let's Encrypt diese Adresse (`MDContactEmail`), sonst keine.
+  04:30 neu. Let's Encrypt bekommt die Adresse aus `MAIL` (`MDContactEmail`). Kommt in den 2 min kein Zertifikat,
+  meldet `app-anlegen.sh` einen Fehler und nennt die letzte Zeile zur Adresse aus `/var/log/apache2/error.log`; alles
+  andere ist dann schon angelegt. Kommt das Zertifikat später (etwa, wenn die Adresse erst dann auf den Server zeigt),
+  gilt es nach `systemctl reload apache2` auf dem Server, sonst nachts von selbst.
 - Apache, PHP und alle anderen Pakete kommen aus dem Bereich `main` von Ubuntu; für ihn gibt es Sicherheits-Updates ohne
   Ubuntu Pro. Es wird keine fremde Paketquelle eingetragen. Fehlt ein Paket oder kommt eines nicht aus `main` (das zeigt
   `apt-cache policy`), bricht das Skript ab, auch schon im Probelauf. Die einzigen Ausnahmen sind `php8.5-fpm` und

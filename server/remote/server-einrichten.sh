@@ -115,10 +115,11 @@ while [ $# -gt 0 ]; do
   shift
 done
 
+# Auch im Probelauf ein Abbruch: Ohne Kontakt-Adresse stellt Let's Encrypt kein Zertifikat aus
+# (mod_md: „No contact information is available“), und die Seiten wären über HTTPS nicht erreichbar.
+[ -n "$MAIL" ] || abbruch "--mail fehlt. Let's Encrypt braucht eine Kontakt-Adresse (MDContactEmail), sonst gibt es kein HTTPS-Zertifikat. Es wurde nichts geändert."
 re='^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+$'
-if [ -n "$MAIL" ]; then
-  [[ "$MAIL" =~ $re ]] || abbruch "--mail ist keine gültige Adresse"
-fi
+[[ "$MAIL" =~ $re ]] || abbruch "--mail ist keine gültige Adresse"
 re='^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*$'
 [[ "$ZEITZONE" =~ $re ]] || abbruch "--zeitzone ist ungültig"
 
@@ -381,9 +382,7 @@ done
   # Der Speicher liegt unter /var/lib: Ubuntu startet Apache mit ProtectSystem=full, dort ist
   # /etc für Apache schreibgeschützt, und mod_md bricht beim Laden ab (Read-only file system).
   printf 'MDStoreDir /var/lib/apache2/md\n'
-  if [ -n "$MAIL" ]; then
-    printf 'MDContactEmail %s\n' "$MAIL"
-  fi
+  printf 'MDContactEmail %s\n' "$MAIL"
   printf '\nRequestReadTimeout handshake=10 header=10 body=30\n'
   printf 'Timeout 120\n'
   printf '\n# Wenig über den Server verraten.\n'
