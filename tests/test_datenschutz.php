@@ -114,30 +114,32 @@ function dsServerZahl(string $name): int
 /** Die Tage des Backups beim Anbieter (täglich, 7 Sicherungen); steht fest im Text. */
 const DS_ANBIETER_TAGE = 7;
 
-/** Fest am Ende des Fußes jeder Seite: wer die App entwickelt hat und der Link zum Quellcode. */
-const DS_ERSTELLER_FUSS = ' · Entwickelt von ' . NB_GEBAUT_VON . ' · <a href="https://github.com/Gegenschuss/kita-ampel" rel="noopener noreferrer">Quellcode auf GitHub</a>';
+/** Fest am Ende des Fußes jeder Seite: der Link zum Quellcode, ohne Namen davor. */
+const DS_QUELLCODE_FUSS = ' · <a href="https://github.com/Gegenschuss/kita-ampel" rel="noopener noreferrer">Quellcode auf GitHub</a>';
 
-/** Der Fuß jeder Seite: die Links „Datenschutz“ und „Impressum“ nebeneinander, dahinter Ersteller und Quellcode. */
-const DS_FUSS = '<footer class="seiten-fuss"><a href="/datenschutz">Datenschutz</a> · <a href="/impressum">Impressum</a>' . DS_ERSTELLER_FUSS . '</footer>';
+/** Der Fuß jeder Seite: die Links „Datenschutz“ und „Impressum“ nebeneinander, dahinter der Quellcode. */
+const DS_FUSS = '<footer class="seiten-fuss"><a href="/datenschutz">Datenschutz</a> · <a href="/impressum">Impressum</a>' . DS_QUELLCODE_FUSS . '</footer>';
 
-/** Unten auf der Seite die Links „Datenschutz“ und „Impressum“, dann Ersteller und Quellcode, alles genau einmal. */
+/** Unten auf der Seite die Links „Datenschutz“ und „Impressum“, dann der Quellcode, alles genau einmal. */
 function dsFussLinks(string $html, string $was): void
 {
-    gleich(1, substr_count($html, DS_FUSS), $was . ': unten die Links „Datenschutz“ und „Impressum“, Ersteller und Quellcode');
-    dsErsteller($html, $was);
+    gleich(1, substr_count($html, DS_FUSS), $was . ': unten die Links „Datenschutz“ und „Impressum“ und der Quellcode');
+    dsQuellcode($html, $was);
 }
 
-/** Der Satz „Entwickelt von …“ und der Link zum Quellcode genau einmal, beides im Fuß. */
-function dsErsteller(string $html, string $was): void
+/** Der Link zum Quellcode genau einmal, am Ende des Fußes; kein „Entwickelt von …“ und kein Name. */
+function dsQuellcode(string $html, string $was): void
 {
-    gleich(1, substr_count($html, 'Entwickelt von ' . NB_GEBAUT_VON), $was . ': „Entwickelt von …“ genau einmal');
+    gleich(0, substr_count($html, 'Entwickelt von'), $was . ': kein „Entwickelt von …“');
+    $fuss = preg_match('~<footer class="seiten-fuss">.*?</footer>~s', $html, $f) === 1 ? $f[0] : '';
+    gleich(0, substr_count(strtolower($fuss), strtolower(NB_GEBAUT_VON)), $was . ': kein Name im Fuß');
     gleich(1, substr_count($html, 'href="https://github.com/Gegenschuss/kita-ampel"'), $was . ': Link zum Quellcode genau einmal');
     // Die Adresse sonst nur als Text im Lizenz-Satz (Seite „Datenschutz“), nirgends sonst.
     gleich(0, substr_count(str_replace(e(Ansicht::LIZENZ_SATZ), '', dsOhneFuss($html)), 'https://github.com/Gegenschuss/kita-ampel'), $was . ': die Adresse sonst nur im Lizenz-Satz');
-    gleich(1, substr_count($html, DS_ERSTELLER_FUSS . '</footer>'), $was . ': beides am Ende des Fußes');
+    gleich(1, substr_count($html, DS_QUELLCODE_FUSS . '</footer>'), $was . ': der Link am Ende des Fußes');
 }
 
-/** Die Seite ohne den Fuß (dort steht fest der volle Name, Ansicht::ERSTELLER). */
+/** Die Seite ohne den Fuß (dort steht fest der Link zum Quellcode). */
 function dsOhneFuss(string $html): string
 {
     return (string) preg_replace('~<footer class="seiten-fuss">.*?</footer>~s', '', $html);
@@ -323,7 +325,7 @@ test('Datenschutz-Text: duzt, einfache Worte, Fachwörter erklärt, keine Daten 
     // Keine Struktur verraten den Inhalt: kein Name eines Kindes, aber auch kein Logo-Text in <main>.
     enthaelt('<a href="/">Zur Startseite</a>', $html, 'Zurück zur Startseite');
     enthaeltNicht('href="/datenschutz"', $html, 'Kein Link auf sich selbst');
-    enthaelt('</main><footer class="seiten-fuss"><a href="/impressum">Impressum</a>' . DS_ERSTELLER_FUSS . '</footer>', $html, 'Unten nur der Link „Impressum“');
+    enthaelt('</main><footer class="seiten-fuss"><a href="/impressum">Impressum</a>' . DS_QUELLCODE_FUSS . '</footer>', $html, 'Unten nur der Link „Impressum“');
 });
 
 test('Abschnitt Cookies: der Satz sagt nur etwas über Cookies anderer Firmen, nicht über alle Dienste', function (): void {
@@ -683,8 +685,8 @@ test('Leitung und Technik: frischer Browser ohne Cookies, Anmelden und schreiben
 // ------------------------------------------------------- Wer die App gebaut hat, keine KI, nichts nach außen
 
 /**
- * Wer die App gebaut hat, steht im Code der App nur im Fuß jeder Seite (Ansicht::ERSTELLER,
- * geprüft mit dsFussLinks); die Prüfungen hier lassen den Fuß weg. Unten auf „Datenschutz“
+ * Wer die App gebaut hat, steht im Code der App nirgends (kein „Entwickelt von …“
+ * mehr im Fuß, geprüft mit dsFussLinks); die Prüfungen hier lassen den Fuß weg. Unten auf „Datenschutz“
  * steht sonst nur ein eigener Satz der Kita (GEBAUT in kita.txt), ohne ihn kein Name. Die Tests
  * nehmen den Satz der Beispiel-Fassung; der Satz mit dem vollen Namen (NB_GEBAUT_VON,
  * nur in den Tests und im README) dient als Beispiel eines Satzes, der den Namen nennt.
@@ -739,11 +741,10 @@ function dsVerantwortlich(string $html): string
     return substr($html, (int) $a, (int) strpos($html, '</section>', (int) $a) + 10 - (int) $a);
 }
 
-test('Wortlaut der Zeilen unten: kein fester Satz mit Namen im Code (der Name nur einmal, im Fuß: Ansicht::ERSTELLER), KI-Satz, Satz der Beispiel-Fassung ohne den Namen', function (): void {
+test('Wortlaut der Zeilen unten: kein fester Satz mit Namen im Code (der Name gar nicht), KI-Satz, Satz der Beispiel-Fassung ohne den Namen', function (): void {
     wahr(!defined('Ansicht::GEBAUT_SATZ'), 'Kein fester Satz, wer die App gebaut hat');
     foreach (['src/Ansicht.php', 'src/kern.php', 'src/Web.php', 'src/Notbetreuung.php', 'src/NotbetreuungAbholzeit.php', 'src/NotbetreuungTauschen.php', 'src/NotbetreuungElternLink.php', 'src/NotbetreuungBenachrichtigung.php'] as $datei) {
-        $erwartet = $datei === 'src/Ansicht.php' ? 1 : 0;
-        gleich($erwartet, substr_count(strtolower((string) file_get_contents(nb_wurzel() . '/' . $datei)), strtolower(NB_GEBAUT_VON)), $datei . ': der Name im Code der App ' . ($erwartet === 1 ? 'nur in Ansicht::ERSTELLER' : 'nicht'));
+        gleich(0, substr_count(strtolower((string) file_get_contents(nb_wurzel() . '/' . $datei)), strtolower(NB_GEBAUT_VON)), $datei . ': der Name nicht im Code der App');
     }
     gleich(DS_KI, Ansicht::KI_SATZ, 'Wortlaut KI-Satz');
     wahr(DS_KITA_SATZ !== '' && strpos(DS_KITA_SATZ, DS_KITA_NAME) !== false, 'Die Beispiel-Fassung hat einen eigenen Satz mit erfundenem Namen');
@@ -1090,7 +1091,7 @@ test('/impressum ohne Seitenaufruf: leer der Satz VERANTWORTLICH_LEER, sonst das
     enthaelt('<header class="kopf"><h1>Impressum</h1></header>', $leer);
     enthaelt('<section class="karte datenschutz"><h2>Verantwortlich und Kontakt</h2><p>' . e(Ansicht::VERANTWORTLICH_LEER) . '</p></section>', $leer, 'Leer: Verweis auf die Leitung');
     enthaelt('<p class="seiten-fuss"><a href="/">Zur Startseite</a></p></main>', $leer, 'Zurück zur Startseite');
-    enthaelt('</main><footer class="seiten-fuss"><a href="/datenschutz">Datenschutz</a>' . DS_ERSTELLER_FUSS . '</footer>', $leer, 'Unten nur der Link „Datenschutz“');
+    enthaelt('</main><footer class="seiten-fuss"><a href="/datenschutz">Datenschutz</a>' . DS_QUELLCODE_FUSS . '</footer>', $leer, 'Unten nur der Link „Datenschutz“');
     enthaeltNicht('href="/impressum"', $leer, 'Kein Link auf sich selbst');
     enthaeltNicht('<form', $leer, 'Kein Formular');
     gleich([], fremdeVerweise($leer), 'Nichts nach außen');
@@ -1182,8 +1183,8 @@ test('Impressum: der Link steht unten auf jeder Seite neben „Datenschutz“; d
     dsFussLinks($app->anfrage('g', 'GET', '/')['text'], 'Offene Ampel');
     dsFussLinks($app->anfrage('g', 'GET', '/l/ABCD-EFGH')['text'], 'Gesperrte Seite');
     dsFussLinks($app->anfrage('g', 'GET', '/gibt-es-nicht')['text'], 'Seite, die es nicht gibt');
-    enthaelt('<footer class="seiten-fuss"><a href="/impressum">Impressum</a>' . DS_ERSTELLER_FUSS . '</footer>', $app->anfrage('g', 'GET', '/datenschutz')['text'], 'Datenschutz: nur der Link „Impressum“');
-    enthaelt('<footer class="seiten-fuss"><a href="/datenschutz">Datenschutz</a>' . DS_ERSTELLER_FUSS . '</footer>', $app->anfrage('g', 'GET', '/impressum')['text'], 'Impressum: nur der Link „Datenschutz“');
+    enthaelt('<footer class="seiten-fuss"><a href="/impressum">Impressum</a>' . DS_QUELLCODE_FUSS . '</footer>', $app->anfrage('g', 'GET', '/datenschutz')['text'], 'Datenschutz: nur der Link „Impressum“');
+    enthaelt('<footer class="seiten-fuss"><a href="/datenschutz">Datenschutz</a>' . DS_QUELLCODE_FUSS . '</footer>', $app->anfrage('g', 'GET', '/impressum')['text'], 'Impressum: nur der Link „Datenschutz“');
     // Eltern mit Zugang.
     $app->mitZugang = true;
     dsFussLinks($app->anfrage('e', 'GET', '/?tag=' . seitenDatum())['text'], 'Eltern-Seite mit Zugang');
@@ -1219,9 +1220,9 @@ test('Lizenz und Quelltext ganz unten (nur Text, kein Link); Link und Cookie gel
     enthaelt('Bei jedem Besuch wieder ' . Web::KEKS_TAGE . ' Tage.', $text);
 });
 
-test('Ersteller und Quellcode: fest unten auf jeder Seite (Eltern, Leitung, Aushang, Team, Technik, Fehler, Datenschutz, Impressum), je genau einmal, nur als Link', function (): void {
+test('Quellcode: fest unten auf jeder Seite (Eltern, Leitung, Aushang, Team, Technik, Fehler, Datenschutz, Impressum), je genau einmal, nur als Link', function (): void {
     dsHilfen();
-    gleich('Entwickelt von ' . NB_GEBAUT_VON, Ansicht::ERSTELLER, 'Der Wortlaut, fest im Code');
+    wahr(!defined('Ansicht::ERSTELLER'), 'Kein „Entwickelt von …“ im Code');
     gleich('https://github.com/Gegenschuss/kita-ampel', Ansicht::QUELLCODE, 'Die Adresse des Quellcodes');
     // Jede Seite kommt aus Ansicht::rahmen: nur dort beginnt ein HTML-Dokument.
     gleich(1, substr_count((string) file_get_contents(nb_wurzel() . '/src/Ansicht.php'), '<!doctype html>'), 'Ein Rahmen für alle Seiten');
@@ -1242,7 +1243,7 @@ test('Ersteller und Quellcode: fest unten auf jeder Seite (Eltern, Leitung, Aush
         'Impressum' => $ansicht->impressum(),
     ];
     foreach ($seiten as $was => $html) {
-        dsErsteller($html, $was);
+        dsQuellcode($html, $was);
         gleich([], fremdeVerweise($html), $was . ': nach außen nur die feste Liste, als Link');
     }
     // Beim Drucken (Aushang) fällt der Fuß weg, das Blatt bleibt, wie es war.

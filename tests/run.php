@@ -37,8 +37,8 @@ putenv('APP_KITA_DIR');
 unset($_SERVER['APP_KITA_DIR'], $_ENV['APP_KITA_DIR']);
 
 /**
- * Wer die App gebaut hat (steht im README beim Copyright und fest unten auf jeder
- * Seite der App, Ansicht::ERSTELLER). Der
+ * Wer die App gebaut hat (steht im README beim Copyright; im Code der App nicht).
+ * Der
  * Wächter-Test (tests/test_trennung.php) lässt von den verbotenen Wörtern nur diesen vollen Namen durch.
  */
 const NB_GEBAUT_VON = 'Moritz Grund';

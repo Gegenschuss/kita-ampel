@@ -151,8 +151,8 @@ Browser schließt; in der App kann sie darum neu nötig sein. Eltern, Technik un
 `tests/test_trennung.php` prüft, dass kein Verweis auf eine Nachricht im Chat oder eine Karte, kein `public/logo.png`
 und keines der Wörter aus dem Ordner der Kita im Repository steht. Die Wörter nimmt er aus dem Ordner, den man beim
 Start der Tests nennt (sonst prüft er nur das Übrige und sagt es). Erlaubt ist nur der volle Name, wer die App gebaut
-hat (`NB_GEBAUT_VON` in `tests/run.php`, er steht im README beim Copyright und im Code der App nur in
-`Ansicht::ERSTELLER`); der Vorname allein schlägt weiter an.
+hat (`NB_GEBAUT_VON` in `tests/run.php`, er steht im README beim Copyright, im Code der App nicht); der Vorname
+allein schlägt weiter an.
 
 ```bash
 APP_KITA_DIR=/pfad/zum/ordner/der/kita php tests/run.php
@@ -412,8 +412,8 @@ Eltern-Passwort an ist. Sie zeigt nur den Text aus dem Feld „Verantwortlich un
 - **Links nach außen:** Nur fünf, fest in `Ansicht` (`NTFY_SEITE`, `NTFY_GOOGLE_PLAY`, `NTFY_APP_STORE`, `QUELLCODE`, `DEMO_ELTERN`):
   die Seite von ntfy (https://ntfy.sh) überall, wo Ntfy für Menschen genannt wird (Eltern-Anleitung, Fragen und
   Antworten, Datenschutz, Karten von Leitung und Technik), in der Eltern-Anleitung die App im App Store und bei Google
-  Play, und unten auf jeder Seite fest „Entwickelt von Moritz Grund · Quellcode auf GitHub“ (`Ansicht::ERSTELLER`, Link
-  auf https://github.com/Gegenschuss/kita-ampel; keine Einstellung, beim Drucken fällt der Fuß weg), dazu im Hinweis
+  Play, und unten auf jeder Seite fest „Quellcode auf GitHub“ (`Ansicht::QUELLCODE`, Link auf
+  https://github.com/Gegenschuss/kita-ampel, ohne Namen davor; keine Einstellung, beim Drucken fällt der Fuß weg), dazu im Hinweis
   oben auf der Eltern-Seite die Demo für Eltern (https://gegenschuss.github.io/kita-ampel/demo/,
   als einziger mit `target="_blank"`).
   Es sind nur Links (`<a href>` mit `rel="noopener noreferrer"`), nichts wird geladen; die Content-Security-Policy

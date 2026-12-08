@@ -116,7 +116,7 @@ function demoSeitenLesen(): array
 function demoOhneQuellcode(string $html, string $name): string
 {
     gleich(1, substr_count($html, DEMO_QUELLCODE_LINK), $name . ': der Link zum Quellcode genau einmal, echt');
-    gleich(1, substr_count($html, 'Entwickelt von ' . NB_GEBAUT_VON . ' · ' . DEMO_QUELLCODE_LINK), $name . ': „Entwickelt von …“ davor');
+    gleich(0, substr_count($html, 'Entwickelt von'), $name . ': kein „Entwickelt von …“');
     return str_replace(DEMO_QUELLCODE_LINK, '', $html);
 }
 

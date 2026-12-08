@@ -37,16 +37,13 @@ final class Ansicht
     /** Die Links unten auf jeder Seite: Adresse => Text. */
     public const FUSS_LINKS = ['/datenschutz' => 'Datenschutz', '/impressum' => 'Impressum'];
 
-    /** Wer die App entwickelt hat: fest unten auf jeder Seite, keine Einstellung. */
-    public const ERSTELLER = 'Entwickelt von Moritz Grund';
-
     /** Der Quellcode der App: ein Link nach außen, unten auf jeder Seite (nur ein Link, nichts wird geladen). */
     public const QUELLCODE = 'https://github.com/Gegenschuss/kita-ampel';
 
     /**
      * Unten auf jeder Seite (auch der gesperrten) die Links „Datenschutz“ und
-     * „Impressum“, dahinter fest, wer die App entwickelt hat, und der Link zum
-     * Quellcode. $hier: die Adresse der Seite selbst (/datenschutz oder
+     * „Impressum“, dahinter fest der Link zum Quellcode (ohne Namen davor).
+     * $hier: die Adresse der Seite selbst (/datenschutz oder
      * /impressum); auf sich selbst verlinkt sie nicht.
      */
     private static function rahmen(string $titel, string $inhalt, string $klasse = '', string $skript = '', string $hier = '', bool $leitungApp = false): string
@@ -57,7 +54,6 @@ final class Ansicht
                 $fuss[] = '<a href="' . $adresse . '">' . $text . '</a>';
             }
         }
-        $fuss[] = e(self::ERSTELLER);
         $fuss[] = self::linkNachAussen(self::QUELLCODE, 'Quellcode auf GitHub');
         return '<!doctype html>' . "\n"
             . '<html lang="de"><head><meta charset="utf-8">'
