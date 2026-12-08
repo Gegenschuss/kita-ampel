@@ -475,3 +475,44 @@ test('README und Handbuch: zeigen jedes Bild aus docs/bilder mit relativem Pfad,
     wahr(strpos($readme, '[Seite der Leitung][demo-leitung]') !== false, 'README: Link zur Seite der Leitung');
     wahr(strpos($readme, '(docs/HANDBUCH.md') !== false && strpos($handbuch, '(../README.md)') !== false, 'README und Handbuch verweisen aufeinander');
 });
+
+test('Bilder in README und Handbuch: zeigen die App wie echt, ohne Leiste der Demo, ohne „Wer bist du?“ und ohne Kästen der Rundgänge', function (): void {
+    // Die Seite fürs Bild: docs/demo-bild.php macht aus einer Seite der Demo eine ohne die Teile, die es nur in der Demo gibt.
+    $datei = nb_wurzel() . '/docs/demo-bild.php';
+    wahr(is_file($datei), 'docs/demo-bild.php baut die Seite fürs Bild');
+    require_once $datei;
+    $skript = (string) file_get_contents(nb_wurzel() . '/docs/demo-erzeugen.php');
+    wahr(strpos($skript, "require __DIR__ . '/demo-bild.php';") !== false, 'docs/demo-erzeugen.php lädt docs/demo-bild.php');
+    wahr(strpos($skript, 'demoBildQuelle(') !== false, 'demoBilder fotografiert die Seite aus demoBildQuelle');
+    gleich(false, strpos($skript, "'file://' . \$demo . '/' . \$seite"), 'demoBilder fotografiert keine Seite aus docs/demo direkt');
+    foreach (demoSeitenLesen() as $name => $html) {
+        $bild = demoBildQuelle($html);
+        foreach (['demo-hinweis', 'demo-start', 'demo-rundgang', 'Demo, nichts wird gespeichert.', 'Wer bist du?'] as $teil) {
+            gleich(false, strpos($bild, $teil), $name . ': fürs Bild ohne ' . $teil);
+        }
+        // Sonst bleibt die Seite gleich: nur die Teile der Demo fallen weg.
+        $leiste = preg_match('#<nav class="demo-hinweis"[^>]*>.*?</nav>#s', $html, $m) === 1 ? $m[0] : '';
+        gleich(strlen($html) - strlen($leiste) - strlen(demoRundgangKastenLesen($html)) - strlen(demoStartKastenLesen($html)), strlen($bild), $name . ': sonst gleich');
+    }
+    // Die Bilder selbst: oben keine schwarze Leiste (#222), auch kein altes Bild.
+    if (!function_exists('imagecreatefromstring')) {
+        return;
+    }
+    foreach (glob(nb_wurzel() . '/docs/bilder/*.png') ?: [] as $png) {
+        $bild = imagecreatefromstring((string) file_get_contents($png));
+        wahr($bild !== false, basename($png) . ' lässt sich lesen');
+        $breite = imagesx($bild);
+        $dunkel = 0;
+        for ($x = 0; $x < $breite; $x++) {
+            $farbe = imagecolorsforindex($bild, imagecolorat($bild, $x, 2));
+            $dunkel += $farbe['red'] < 60 && $farbe['green'] < 60 && $farbe['blue'] < 60 ? 1 : 0;
+        }
+        wahr($dunkel * 2 < $breite, basename($png) . ': oben keine schwarze Leiste der Demo (' . $dunkel . ' von ' . $breite . ' Punkten dunkel), neu erzeugen mit php docs/demo-erzeugen.php');
+    }
+});
+
+/** Der Kasten „Wer bist du?“ oben auf der Startseite der Demo, leer, wenn es keinen gibt. */
+function demoStartKastenLesen(string $html): string
+{
+    return preg_match('#<section class="demo-start"[^>]*>.*?</section>#s', $html, $m) === 1 ? $m[0] : '';
+}

@@ -31,8 +31,12 @@
 // 5. Mit einem Browser ohne Fenster, der schon auf dem Rechner ist (zuerst
 //    chrome-headless-shell, sonst Chrome oder Chromium; einen anderen nennt
 //    NB_CHROME), Bildschirmfotos der festen
-//    Dateien (file://) nach docs/bilder/: zuerst Handy, dann Rechner. Fehlt der
-//    Browser, sagt das Skript es und lässt die alten Bilder liegen.
+//    Dateien (file://) nach docs/bilder/: zuerst Handy, dann Rechner. Fotografiert
+//    wird je eine Kopie der Seite ohne Leiste, ohne „Wer bist du?“ und ohne Kästen
+//    der Rundgänge (docs/demo-bild.php), damit die Bilder die App zeigen, wie sie
+//    wirklich aussieht; die Kopie (.bild-*.html) liegt kurz neben der Seite und
+//    geht gleich wieder weg. Fehlt der Browser, sagt das Skript es und lässt die
+//    alten Bilder liegen.
 //
 // Ein zweiter Lauf ändert nichts, auch nicht an einem anderen Tag oder auf
 // einem anderen Rechner: keine echte Uhrzeit, keine PHP-Version des Rechners,
@@ -46,6 +50,7 @@ if (PHP_SAPI !== 'cli') {
 }
 
 require dirname(__DIR__) . '/src/start.php';
+require __DIR__ . '/demo-bild.php';
 
 /** Die feste Uhr der Demo: ein Montag früh, eine halbe Stunde nach dem Auslösen. */
 const DEMO_ZEIT = '2026-12-07 07:30';
@@ -955,27 +960,24 @@ function demoBilder(string $chrome, string $demo, string $ziel, string $temp): i
     if (!is_dir($ziel)) {
         mkdir($ziel, 0755, true);
     }
+    // Reste eines abgebrochenen Laufs.
+    foreach (glob($demo . '/.bild-*') ?: [] as $rest) {
+        unlink($rest);
+    }
     $geaendert = 0;
     foreach (DEMO_BILDER as $name => [$seite, $breite, $hoehe, $dichte]) {
         $datei = $temp . '/' . $name;
-        $befehl = [
-            $chrome, '--headless', '--disable-gpu', '--hide-scrollbars', '--no-first-run', '--no-default-browser-check',
-            '--lang=de-DE', '--disable-extensions', '--disable-background-networking', '--disable-component-update', '--disable-sync',
-            '--user-data-dir=' . $temp . '/browser',
-            '--window-size=' . $breite . ',' . $hoehe, '--force-device-scale-factor=' . $dichte,
-            '--screenshot=' . $datei, 'file://' . $demo . '/' . $seite,
-        ];
-        $lauf = proc_open($befehl, [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $rohre);
-        if (!is_resource($lauf)) {
-            fwrite(STDERR, "Der Browser ließ sich nicht starten.\n");
-            return $geaendert;
+        // Fotografiert wird eine Kopie der Seite ohne Leiste und ohne Demo-Kästen (demoBildQuelle).
+        // Sie liegt neben der Seite, damit app.css und das Logo gleich gefunden werden, und geht gleich wieder weg.
+        $kopie = $demo . '/.bild-' . $seite;
+        file_put_contents($kopie, demoBildQuelle((string) file_get_contents($demo . '/' . $seite)));
+        try {
+            demoFoto($chrome, $temp, $breite, $hoehe, $dichte, $datei, 'file://' . $kopie);
+        } finally {
+            if (is_file($kopie)) {
+                unlink($kopie);
+            }
         }
-        fclose($rohre[0]);
-        stream_get_contents($rohre[1]);
-        stream_get_contents($rohre[2]);
-        fclose($rohre[1]);
-        fclose($rohre[2]);
-        proc_close($lauf);
         if (!is_file($datei)) {
             fwrite(STDERR, 'Kein Bild für ' . $name . ".\n");
             continue;
@@ -989,4 +991,27 @@ function demoBilder(string $chrome, string $demo, string $ziel, string $temp): i
         }
     }
     return $geaendert;
+}
+
+/** Ein Bildschirmfoto der Adresse mit dem Browser ohne Fenster nach $datei. */
+function demoFoto(string $chrome, string $temp, int $breite, int $hoehe, int $dichte, string $datei, string $adresse): void
+{
+    $befehl = [
+        $chrome, '--headless', '--disable-gpu', '--hide-scrollbars', '--no-first-run', '--no-default-browser-check',
+        '--lang=de-DE', '--disable-extensions', '--disable-background-networking', '--disable-component-update', '--disable-sync',
+        '--user-data-dir=' . $temp . '/browser',
+        '--window-size=' . $breite . ',' . $hoehe, '--force-device-scale-factor=' . $dichte,
+        '--screenshot=' . $datei, $adresse,
+    ];
+    $lauf = proc_open($befehl, [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $rohre);
+    if (!is_resource($lauf)) {
+        fwrite(STDERR, "Der Browser ließ sich nicht starten.\n");
+        return;
+    }
+    fclose($rohre[0]);
+    stream_get_contents($rohre[1]);
+    stream_get_contents($rohre[2]);
+    fclose($rohre[1]);
+    fclose($rohre[2]);
+    proc_close($lauf);
 }
