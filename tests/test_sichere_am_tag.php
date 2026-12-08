@@ -361,7 +361,7 @@ test('Texte: Seite „Tag“ und Fragen und Antworten nennen die Zahl des Tages,
         enthaeltNicht('höchstens 10', $html);
     }
     // Im Code steht die 10 nur noch als Vorgabe.
-    foreach (['Ansicht.php', 'Web.php', 'Notbetreuung.php'] as $datei) {
+    foreach (['Ansicht.php', 'Web.php', 'Notbetreuung.php', 'NotbetreuungAbholzeit.php', 'NotbetreuungTauschen.php', 'NotbetreuungElternLink.php', 'NotbetreuungBenachrichtigung.php'] as $datei) {
         $code = (string) file_get_contents(dirname(__DIR__) . '/src/' . $datei);
         wahr(preg_match('/NB_SICHERE_PLAETZE\b(?!_VORGABE)/', $code) !== 1, $datei . ': keine feste Konstante');
         wahr(preg_match('/(Bis|bis zu|höchstens|davon) 10\b/u', $code) !== 1, $datei . ': kein Text mit einer festen 10');
@@ -414,7 +414,7 @@ function satLage(string $text): string
 test('Seiten: weniger sichere Plätze zeigt erst die Warnung mit den Kindern; „Trotzdem ändern“ ändert, der Verlauf nimmt es zurück', function (): void {
     $cgi = satCgi();
     if ($cgi === null) {
-        echo "        (übersprungen: php-cgi fehlt)\n";
+        uebersprungen('php-cgi fehlt');
         return;
     }
     [$app, $datum, , $tagId] = satSeiten($cgi);
@@ -475,7 +475,7 @@ test('Seiten: weniger sichere Plätze zeigt erst die Warnung mit den Kindern; �
 test('Seiten: hat sich zwischen Warnung und Klick etwas geändert, kommt die Warnung neu und nichts ist geändert', function (): void {
     $cgi = satCgi();
     if ($cgi === null) {
-        echo "        (übersprungen: php-cgi fehlt)\n";
+        uebersprungen('php-cgi fehlt');
         return;
     }
     [$app, $datum, $link, $tagId, $not] = satSeiten($cgi);
@@ -495,7 +495,7 @@ test('Seiten: hat sich zwischen Warnung und Klick etwas geändert, kommt die War
 test('Seiten: falsche Zahl, gesperrter Tag, ohne Formular-Schutz oder ohne Anmeldung wird nichts gespeichert', function (): void {
     $cgi = satCgi();
     if ($cgi === null) {
-        echo "        (übersprungen: php-cgi fehlt)\n";
+        uebersprungen('php-cgi fehlt');
         return;
     }
     [$app, $datum, , $tagId] = satSeiten($cgi);

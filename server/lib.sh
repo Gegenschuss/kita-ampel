@@ -9,6 +9,8 @@ abbruch() {
   printf 'ABBRUCH: %s\n' "$*" >&2
   exit 1
 }
+# Die Hilfe: der Kommentar oben im Skript (ab Zeile 2 bis zur ersten Zeile ohne #).
+hilfe() { awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "$1"; }
 
 # Angaben zum Ziel. Sie stehen in einer eigenen Datei außerhalb des Repositorys
 # (Vorgabe: privat/ziel.env), Muster siehe server/ziel.beispiel.env.

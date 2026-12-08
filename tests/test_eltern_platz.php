@@ -187,7 +187,7 @@ test('Seiten: Rückfrage, „Ja, Platz abgeben“ und „Freien Platz nehmen“ 
     }
     $cgi = seitenCgi();
     if ($cgi === null) {
-        echo "        (übersprungen: php-cgi fehlt)\n";
+        uebersprungen('php-cgi fehlt');
         return;
     }
     foreach ([false, true] as $versteckt) {

@@ -251,7 +251,7 @@ test('Fragen und Antworten: Weitergeben im Anmelden, danach anmelden wie alle', 
 test('Seiten: nach dem Weitergeben im Anmelden fehlt der Knopf, ein nachgebautes Formular lehnt der Server ab, Anmelden geht', function (): void {
     $cgi = lkCgi();
     if ($cgi === null) {
-        echo "        (übersprungen: php-cgi fehlt)\n";
+        uebersprungen('php-cgi fehlt');
         return;
     }
     $app = new SeitenApp($cgi);
@@ -428,7 +428,7 @@ test('Kind ändern, nachdem der Tag gezählt hat: der Name ist geändert, die Z�
 test('Seiten: im Formular „Kind ändern“ steht der Zähler als Text, ein mitgeschickter Zähler ändert nichts', function (): void {
     $cgi = lkCgi();
     if ($cgi === null) {
-        echo "        (übersprungen: php-cgi fehlt)\n";
+        uebersprungen('php-cgi fehlt');
         return;
     }
     $app = new SeitenApp($cgi);
@@ -459,7 +459,7 @@ test('Seiten: im Formular „Kind ändern“ steht der Zähler als Text, ein mit
 test('Seiten: Import mit Spalte Zähler sagt, dass sie nicht übernommen wurde; ohne die Spalte kein Satz dazu', function (): void {
     $cgi = lkCgi();
     if ($cgi === null) {
-        echo "        (übersprungen: php-cgi fehlt)\n";
+        uebersprungen('php-cgi fehlt');
         return;
     }
     $satz = 'Die Spalte Zähler wurde nicht übernommen: Den Zähler führt die App selbst.';

@@ -8,6 +8,8 @@ declare(strict_types=1);
  * hier hochzählen. Den Stand der Datenbank zeigt die Technik daneben.
  */
 const NB_VERSION = '0.1.0';
+/** Der Stand der Datenbank (PRAGMA user_version), den dieser Code anlegt und kennt. */
+const NB_DB_STAND = 7;
 
 /**
  * Vorgabe: so viele Plätze je Bereich sind höchstens "sichere" Plätze.
@@ -495,6 +497,13 @@ function nb_db_oeffnen(string $pfad): PDO
 
 function nb_schema(PDO $db): void
 {
+    // Eine Datenbank aus einem neueren Stand der App: nicht anfassen. Dieser Code kennt ihren Aufbau
+    // nicht und könnte sie beschädigen (etwa nach dem Zurückspielen eines älteren Codes).
+    $stand = (int) $db->query('PRAGMA user_version')->fetchColumn();
+    if ($stand > NB_DB_STAND) {
+        throw new RuntimeException('Die Datenbank hat den Stand ' . $stand . ', dieser Code kennt nur bis Stand ' . NB_DB_STAND
+            . '. Spiel bitte den neueren Code ein oder hol eine Sicherung zurück, die zu diesem Stand passt.');
+    }
     // Bekannte Geräte von Leitung und Technik für die Gesamtbremse (Notbetreuung::geraetMerken):
     // je Art der HMAC der Kennung des Browsers und die Zeit der letzten Anmeldung. Nur eine neue
     // Tabelle, die fehlen darf, ohne neuen Stand: ältere Stände der App kennen sie nicht und laufen
@@ -508,7 +517,9 @@ function nb_schema(PDO $db): void
         )"
     );
     $version = (int) $db->query('PRAGMA user_version')->fetchColumn();
-    if ($version >= 7) {
+    if ($version >= NB_DB_STAND) {
+        nb_versuche_indizes($db);
+        nb_mail_vorlage_umziehen($db);
         return;
     }
     $db->exec('BEGIN IMMEDIATE');
@@ -756,6 +767,56 @@ function nb_schema(PDO $db): void
         $db->exec('ROLLBACK');
         throw $e;
     }
+    nb_versuche_indizes($db);
+    nb_mail_vorlage_umziehen($db);
+}
+
+/**
+ * Zwei Indizes für die Fehlversuche: je Art und IP (Bremse je IP) und je Art (Gesamtbremse,
+ * Aufräumen). Ohne neuen Stand: ältere Stände der App lassen sie liegen und laufen weiter;
+ * stehen sie schon da, schreibt die Anweisung nichts.
+ */
+function nb_versuche_indizes(PDO $db): void
+{
+    $db->exec('CREATE INDEX IF NOT EXISTS idx_versuche_art_ip_zeit ON versuche (art, ip, zeit)');
+    $db->exec('CREATE INDEX IF NOT EXISTS idx_versuche_art_zeit ON versuche (art, zeit)');
+}
+
+/**
+ * Umzug der Mail-Vorlage (Mail bei Rot von selbst): Bis dahin hatte die Leitung eine Vorlage mit
+ * dem Platzhalter {link}; jetzt setzt die App den Link selbst zwischen Text und
+ * Abbinder. Eine eigene alte Vorlage (mail_text, ohne Zeile mail_abbinder)
+ * wird ohne Verlust geteilt (Mail::vorlageTeilen): was vor {link} steht, wird
+ * der Text, was danach steht, der Abbinder; ohne {link} stand der Link unten,
+ * dann ist alles der Text und der Abbinder leer. Die alte Vorlage bleibt
+ * unverändert als mail_text_alt stehen, gelöscht wird nichts (auch mail_betreff
+ * nicht, das nicht mehr benutzt wird). Ohne neuen Stand der Datenbank, wie die
+ * Indizes oben: es sind nur Zeilen bei den Einstellungen, ältere Stände der App
+ * lesen sie weiter (sie hängen den Link dann unten an). Danach steht die Zeile
+ * mail_abbinder da, ein zweiter Aufruf ändert nichts; neue Vorlagen schreibt
+ * Notbetreuung::setzeMailLeitung immer mit dieser Zeile.
+ */
+function nb_mail_vorlage_umziehen(PDO $db): void
+{
+    $abfrage = $db->query("SELECT name, wert FROM einstellungen WHERE name IN ('mail_text', 'mail_abbinder')");
+    $zeilen = $abfrage === false ? [] : $abfrage->fetchAll(PDO::FETCH_KEY_PAIR);
+    $alt = (string) ($zeilen['mail_text'] ?? '');
+    if ($alt === '' || array_key_exists('mail_abbinder', $zeilen)) {
+        return;
+    }
+    $teile = Mail::vorlageTeilen($alt);
+    $db->exec('BEGIN IMMEDIATE');
+    try {
+        $setzen = $db->prepare('INSERT INTO einstellungen (name, wert) VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET wert = excluded.wert');
+        $db->prepare('INSERT OR IGNORE INTO einstellungen (name, wert) VALUES (?, ?)')->execute(['mail_text_alt', $alt]);
+        // Ein leerer Text (die alte Vorlage begann mit {link}) wäre ungültig: dann gilt der Vorschlag.
+        $setzen->execute(['mail_text', $teile['text'] === Mail::TEXT_VORGABE ? '' : $teile['text']]);
+        $setzen->execute(['mail_abbinder', $teile['abbinder']]);
+        $db->exec('COMMIT');
+    } catch (Throwable $e) {
+        $db->exec('ROLLBACK');
+        throw $e;
+    }
 }
 
 // ---------------------------------------------------------------- Texte
@@ -953,7 +1014,7 @@ function nb_grossklein(): array
 
 /**
  * Ein Name, wie er verglichen wird: ohne Ränder, Leerzeichen
- * zusammengefasst, Punkte wie Leerzeichen („Mohn K.“ = „mohn k“),
+ * zusammengefasst, Punkte wie Leerzeichen („Emma K.“ = „emma k“),
  * ohne Rücksicht auf Groß- und Kleinschreibung.
  */
 function nb_vergleichsform(string $text): string

@@ -410,7 +410,9 @@ function zrKarteAus(string $html): string
 
 $cgi = seitenCgi();
 if ($cgi === null) {
-    echo "\nHinweis: php-cgi fehlt, die Seitentests von test_zeitraum werden übersprungen.\n";
+    test('Die Seitentests von test_zeitraum', static function (): void {
+        uebersprungen('php-cgi fehlt');
+    });
     return;
 }
 

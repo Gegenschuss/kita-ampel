@@ -9,8 +9,9 @@ nur „Notbetreuung“.
 <img src="docs/bilder/rechner-leitung-tag.png" height="400" alt="Seite „Tag“ der Leitung am Rechner mit dem Link für die Eltern und der Ampel">
 </p>
 
-**[Demo ansehen][demo]**: feste Seiten mit erfundenen Beispieldaten, nichts wird gespeichert. Nach dem Klonen geht die
-Demo auch offline: `docs/demo/index.html` im Browser öffnen.
+**[Demo ansehen][demo]** oder direkt die [Seite der Leitung][demo-leitung]: feste Seiten mit erfundenen Beispieldaten,
+nichts wird gespeichert. Die Startseite fragt zuerst „Wer bist du?“: Es gibt drei Rundgänge, für Eltern, Leitung und
+Technik, jeder in ein bis zwei Minuten. Nach dem Klonen geht die Demo auch offline: `docs/demo/index.html` im Browser öffnen.
 
 ## Was sie kann
 
@@ -19,7 +20,8 @@ Demo auch offline: `docs/demo/index.html` im Browser öffnen.
 - **Link des Tages für die Eltern:** Die Eltern-Seite mit Namen und Plätzen öffnet sich nur mit diesem Link. Die
   Leitung kopiert ihn und kann ihn jederzeit erneuern.
 - **Plätze abgeben und Notplatz belegen:** Die sicheren Plätze vergibt die App gerecht nach einem Zähler. Eltern geben
-  einen Platz ab, geben ihn direkt weiter, tauschen Tage oder nehmen einen freien Platz.
+  einen Platz ab, geben ihn direkt weiter, tauschen Tage oder nehmen einen freien Platz. Freie Plätze gehen von sich
+  aus „sofort“ an den, der zuerst kommt; die Leitung kann stattdessen „Losen“ oder „Der Reihe nach“ wählen.
 - **Seiten der Leitung:** Tag auslösen, sperren und schließen, Kinderliste, Einstellungen und ein Kalender für
   Abwesenheiten (Klicken und Ziehen). Jeder Schritt am Tag steht im Verlauf, mit „Rückgängig“.
 - **Offene Ampel unter der Hauptadresse:** Ohne Link sieht man nur die Farbe des Tages, keine Namen.
@@ -28,7 +30,7 @@ Demo auch offline: `docs/demo/index.html` im Browser öffnen.
 - **Team-Link:** Das Team sieht am Handy nur zum Lesen, welche Kinder heute und morgen in welchem Bereich kommen.
 - **Benachrichtigung über [ntfy](https://ntfy.sh):** Bei Rot geht eine kurze Mitteilung ohne Namen an alle, die das
   Thema in der App abonniert haben.
-- **Mail an die Verteiler:** Die Leitung schickt den Link des Tages per Knopfdruck an Eltern oder Team.
+- **Mail an die Verteiler:** Springt die Ampel auf Rot, geht der Link des Tages von selbst per Mail an Eltern und Team, mit festem Betreff („Notbetreuung 08.12.2026“, bei mehreren Tagen „Notbetreuung 08.12. bis 10.12.2026“) zum Filtern.
 - **Impressum und Datenschutz** als eigene Seiten; der Datenschutz erklärt in einfachen Worten, was die App speichert.
 - **Keine Abhängigkeiten:** PHP und eine SQLite-Datei, kein Build-Schritt, nichts von fremden Servern. JavaScript nur
   in zwei kleinen eigenen Dateien; alles andere geht ohne.
@@ -95,6 +97,16 @@ Die ganze Beschreibung steht in [docs/HANDBUCH.md](docs/HANDBUCH.md):
   sagt (Kopie vor einem Update, Backup des Anbieters), gilt für den Betrieb nach dieser Anleitung; wer die App anders
   betreibt, passt den Text an (`Ansicht::SICHERUNG_SATZ` in `src/Ansicht.php`).
 
+## Betrieb: zwei Voraussetzungen
+
+- **Erst-Passwörter:** `ADMIN_PASSWORT` und `TECHNIK_PASSWORT` aus der Env-Datei übernimmt die App beim ersten Aufruf.
+  Danach sollen beide Zeilen aus der Datei entfernt werden: Fehlt in der Datenbank ein Passwort (etwa nach dem
+  Zurückholen einer Sicherung), gilt sonst wieder das aus der Datei.
+- **Host-Kopf:** Die Adresse in Link, Mail und QR-Code bildet die App aus dem Host-Kopf der Anfrage. Der Webserver darf
+  ihr darum nur Anfragen für die eigene Adresse geben (bei Apache ein vHost mit festem `ServerName`).
+
+Sicherheitslücken bitte vertraulich melden, siehe [SECURITY.md](SECURITY.md).
+
 ## Wer die App gebaut hat
 
 Moritz Grund hat die App gebaut, mit Hilfe von KI. Die KI hat nur beim Programmieren geholfen; die App selbst nutzt
@@ -108,3 +120,4 @@ Lizenztext stehen in [NOTICE](NOTICE). Die amtliche deutsche Fassung der Lizenz 
 <https://interoperable-europe.ec.europa.eu/collection/eupl/eupl-text-eupl-12>.
 
 [demo]: https://gegenschuss.github.io/kita-ampel/demo/
+[demo-leitung]: https://gegenschuss.github.io/kita-ampel/demo/leitung-tag.html

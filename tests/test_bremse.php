@@ -27,7 +27,7 @@ function bremseCgi(): ?string
 
 /** Die vier Stellen mit Passwort oder Namen. */
 const BREMSE_ARTEN = ['admin', 'technik', 'eltern', 'kind'];
-const BREMSE_TECHNIK_PASSWORT = 'erfunden-technik-9257';
+const BREMSE_TECHNIK_PASSWORT = 'erfunden-technik-bremse';
 const BREMSE_ELTERN_PASSWORT = 'kastanie';
 const BREMSE_LISTE = "## Eulen (U3)\n- Ahorn\n- Birke\n\n## Igel (U3)\n- Erle\n\n## Füchse (Ü3)\n- Buche\n- Dill\n";
 
@@ -95,7 +95,7 @@ test('Je IP: nach 5 Fehlversuchen an jeder der vier Stellen 15 Minuten Pause, da
 test('Seiten: 40 Fehlversuche von acht fremden IPs; eine neunte IP meldet sich als Leitung und Technik an, gibt das Eltern-Passwort ein und findet ein Kind', function (): void {
     $cgi = bremseCgi();
     if ($cgi === null) {
-        echo "        (übersprungen: php-cgi fehlt)\n";
+        uebersprungen('php-cgi fehlt');
         return;
     }
     $app = new SeitenApp($cgi);
@@ -170,7 +170,7 @@ test('Tages-Link: nach 29 falschen Links öffnet der richtige noch; nach 30 nich
 test('Seiten: Tages-Link nach 30 falschen Links einer IP: falsche gebremst (freundlich, per du), der richtige kommt weiter durch; nach 300 auch er nicht; eine andere IP kommt hinein', function (): void {
     $cgi = bremseCgi();
     if ($cgi === null) {
-        echo "        (übersprungen: php-cgi fehlt)\n";
+        uebersprungen('php-cgi fehlt');
         return;
     }
     $app = new SeitenApp($cgi);
@@ -287,7 +287,7 @@ test('Kommentare: gelöschte zählen für die Bremse je IP mit; ohne gültige IP
 test('Seiten: der 21. Kommentar einer IP wird freundlich abgelehnt; eine andere IP und die Leitung schreiben weiter', function (): void {
     $cgi = bremseCgi();
     if ($cgi === null) {
-        echo "        (übersprungen: php-cgi fehlt)\n";
+        uebersprungen('php-cgi fehlt');
         return;
     }
     $app = new SeitenApp($cgi);

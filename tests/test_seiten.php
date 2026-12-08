@@ -34,10 +34,13 @@ final class SeitenApp
         $this->cgi = $cgi;
         $this->ordner = sys_get_temp_dir() . '/nb-seiten-' . bin2hex(random_bytes(6));
         mkdir($this->ordner, 0700, true);
-        $this->passwort = bin2hex(random_bytes(8));
+        $this->passwort = 'erfunden-' . bin2hex(random_bytes(6)); // nie nur Ziffern (zu leicht)
         file_put_contents($this->ordner . '/env', "# Test\nADMIN_PASSWORT=" . $this->passwort . "\n");
         // Eine neue Datenbank versteckt die Namen (Vorgabe); die Seitentests laufen mit sichtbaren Namen.
         $this->nb()->setzeNamenVerstecken(false);
+        // Die Seitentests laufen mit der echten Uhr (php-cgi kennt kein NB_TEST_ZEIT). Damit „heute rot“
+        // auch abends geht und heute nicht mitten im Test schließt, schließt der Tag hier erst um 23:59.
+        $this->nb()->setzeSchliesszeit('23:59');
     }
 
     public function __destruct()
@@ -237,6 +240,10 @@ function enthaeltNicht(string $nadel, string $text, string $was = ''): void
 
 function seitenCgi(): ?string
 {
+    // Zum Prüfen des Zählens (tests/test_uebersprungen.php): so tun, als fehle php-cgi.
+    if (getenv('NB_TEST_OHNE_CGI') === '1') {
+        return null;
+    }
     $orte = [PHP_BINDIR . '/php-cgi', dirname(PHP_BINARY) . '/php-cgi'];
     foreach (explode(PATH_SEPARATOR, (string) getenv('PATH')) as $ordner) {
         $orte[] = $ordner . '/php-cgi';
@@ -260,7 +267,9 @@ const SEITEN_LISTE = "## Eulen (U3)\n- Ahorn\n- Birke\n\n## Füchse (Ü3)\n"
 
 $cgi = seitenCgi();
 if ($cgi === null) {
-    echo "\nHinweis: php-cgi fehlt, die Seitentests (test_seiten) werden übersprungen.\n";
+    test('Die Seitentests (test_seiten)', static function (): void {
+        uebersprungen('php-cgi fehlt');
+    });
     return;
 }
 
@@ -395,10 +404,10 @@ test('Hauptweg: importieren, auslösen, abgeben, Notplatz, Rückgängig, Komment
     // Die Leitung öffnet den Tag wieder: Zählung zurück, Eltern können wieder ändern; danach sperrt sie neu
     $seite = $app->anfrage('l', 'GET', '/admin?seite=tag&datum=' . $datum);
     enthaelt('Tag wieder öffnen', $seite['text']);
-    enthaeltNicht('Tag sperren und zählen', $seite['text']);
+    enthaeltNicht('>Tag sperren und zählen</button>', $seite['text']); // der Knopf; „So geht’s“ nennt ihn immer
     $seite = $app->schicken('l', '/admin?seite=tag&datum=' . $datum, ['aktion' => 'oeffnen', 'seite' => 'tag', 'datum' => $datum, 'tag_id' => (string) $tagId]);
     enthaelt('Der Tag ist wieder offen', $seite['text']);
-    enthaelt('Tag sperren und zählen', $seite['text']);
+    enthaelt('>Tag sperren und zählen</button>', $seite['text']);
     enthaelt('wieder geöffnet, offen bis', $seite['text']);
     gleich(0.0, zaehler($app->nb(), $sicher[0]), 'Die Zählung ist zurückgenommen');
     $seite = $app->schicken('e1', $link, ['aktion' => 'abgabe', 'bestaetigung' => 'ja', 'datum' => $datum, 'tag_id' => (string) $tagId, 'kind_id' => (string) $sicher[0]]);
@@ -894,7 +903,8 @@ test('Rot: die Liste mit den Plätzen steht direkt unter der Ampel, die Auswahl 
     enthaelt('<span class="marke sicher">hat einen Platz</span>', substr($text, $kind, $liste - $kind), 'Der Stand des eigenen Kindes steht oben');
     enthaelt('Platz abgeben', substr($text, $kind, $liste - $kind));
     enthaelt('<li class="eigen">', substr($text, $liste), 'Das eigene Kind ist in der Liste hervorgehoben');
-    enthaelt('<summary>Auswahl ändern</summary>', $text);
+    enthaelt('<summary>Kind neu auswählen</summary>', $text);
+    enthaeltNicht('Auswahl ändern', $text);
     enthaeltNicht('Dein Kind auswählen', $text);
 
     // Abgeben und wieder nehmen gehen wie vorher
@@ -903,6 +913,37 @@ test('Rot: die Liste mit den Plätzen steht direkt unter der Ampel, die Auswahl 
     $seite = $app->schicken('e', $link, ['aktion' => 'notplatz', 'datum' => $datum, 'tag_id' => (string) $tagId, 'kind_id' => (string) $sicher[0]]);
     enthaelt('Der Platz ist belegt', $seite['text']);
     gleich($sicher, mitPlatz($app->nb(), $tagId, 'sicher'), 'Der wieder genommene Platz ist wieder ein sicherer Platz');
+});
+
+test('Liste je Bereich: „Platz abgegeben (N)“ ist zugeklappt wie „Ohne Platz“, nur wenn es solche Kinder gibt', function () use ($cgi) {
+    $app = new SeitenApp($cgi);
+    $datum = seitenDatum();
+    $app->anmelden('l');
+    $app->schicken('l', '/admin?seite=kinder', ['aktion' => 'import', 'seite' => 'kinder', 'liste' => SEITEN_LISTE]);
+    $app->schicken('l', '/admin?seite=tag&datum=' . $datum, ['aktion' => 'ausloesen', 'bestaetigung' => 'rot', 'seite' => 'tag', 'datum' => $datum, 'bereich' => 'UE3', 'plaetze' => '11']);
+    $nb = $app->nb();
+    $nb->setzeNamenVerstecken(false);
+    $tagId = (int) $nb->tag($datum, 'UE3')['id'];
+    $sicher = mitPlatz($nb, $tagId, 'sicher');
+
+    $text = $app->anfrage('e', 'GET', '/?tag=' . $datum)['text'];
+    enthaeltNicht('Platz abgegeben (', $text, 'Ohne abgegebene Plätze keine Zeile');
+
+    $nb->schritt($tagId, $sicher[0], 'abgabe', 'eltern', nb_jetzt());
+    $nb->schritt($tagId, $sicher[1], 'abgabe', 'eltern', nb_jetzt());
+    $text = $app->anfrage('e', 'GET', '/?tag=' . $datum)['text'];
+    $anfang = strpos($text, '<details><summary>Platz abgegeben (2)</summary>');
+    wahr($anfang !== false, 'Eine Zeile mit der Zahl, zugeklappt');
+    enthaeltNicht('<h3>Platz abgegeben</h3>', $text, 'Keine offene Liste mehr');
+    $liste = substr($text, (int) $anfang, (int) strpos($text, '</details>', (int) $anfang) - (int) $anfang);
+    foreach ([$sicher[0], $sicher[1]] as $id) {
+        enthaelt('<li><span>' . e(nb_kindname((array) $nb->kind($id))) . ' ', $liste, 'Das Kind steht in der zugeklappten Liste');
+    }
+    enthaelt('<details><summary>Ohne Platz (', $text, '„Ohne Platz“ bleibt, wie es ist');
+
+    // Namen versteckt: dort gibt es keine Liste und keine Zeile.
+    $nb->setzeNamenVerstecken(true);
+    enthaeltNicht('Platz abgegeben (', $app->anfrage('e', 'GET', '/?tag=' . $datum)['text'], 'Versteckte Namen: keine Liste');
 });
 
 // ---------------------------------------------------------------- Neuester Kommentar unter der Ampel
@@ -1041,10 +1082,18 @@ test('Fragen und Antworten: stehen bei Grün, Gelb und Rot auf der Eltern-Seite,
     // Grün
     $seite = $app->anfrage('e', 'GET', '/');
     enthaelt('Ampel auf Grün', $seite['text']);
-    enthaelt('<h2>Fragen und Antworten</h2>', $seite['text'], 'Bei Grün');
-    enthaelt('<summary>Wer bekommt zuerst einen Platz?</summary>', $seite['text']);
-    enthaelt('am seltensten einen Platz hatten', $seite['text']);
-    gleich(16, substr_count($seite['text'], '<details class="zeile">'), 'Sechzehn Fragen (Weitergeben, Tauschen, Plätze streichen), jede zugeklappt');
+    // Die ganze Karte ist zu: nur eine Zeile mit der Zahl der Fragen, darin jede Frage für sich.
+    enthaelt('<section class="karte faq"><details class="klappe"><summary><h2>Fragen und Antworten (16)</h2></summary>'
+        . '<p class="leise">So werden die Plätze bei einer Notbetreuung vergeben.</p><div class="fragen">', $seite['text'], 'Bei Grün: eine Zeile, zugeklappt');
+    enthaeltNicht('<details class="klappe" open', $seite['text'], 'Die Karte ist zu');
+    $anfang = strpos($seite['text'], '<section class="karte faq">');
+    $ende = strpos($seite['text'], '</div></details></section>', (int) $anfang);
+    wahr($anfang !== false && $ende !== false, 'Die Karte ist geschlossen');
+    $karte = substr($seite['text'], (int) $anfang, $ende - $anfang);
+    enthaelt('<summary>Wer bekommt zuerst einen Platz?</summary>', $karte, 'Die Fragen stehen in der Karte');
+    enthaelt('am seltensten einen Platz hatten', $karte);
+    gleich(16, substr_count($karte, '<details class="zeile">'), 'Sechzehn Fragen (Weitergeben, Tauschen, Plätze streichen), jede zugeklappt');
+    gleich(16, substr_count($seite['text'], '<details class="zeile">'), 'Keine Frage außerhalb der Karte');
     enthaeltNicht('<details class="zeile" open', $seite['text']);
     enthaeltNicht('<form', $seite['text'], 'Die Fragen bringen kein Formular mit');
     enthaeltNicht('Zeder', $seite['text'], 'Die Fragen bringen keine Namen mit');
@@ -1053,16 +1102,17 @@ test('Fragen und Antworten: stehen bei Grün, Gelb und Rot auf der Eltern-Seite,
     $app->schicken('l', '/admin?seite=tag&datum=' . $heute, ['aktion' => 'gelb', 'seite' => 'tag', 'datum' => $heute, 'an' => '1', 'hinweis' => '']);
     $seite = $app->anfrage('e', 'GET', '/');
     enthaelt('Ampel auf Gelb', $seite['text']);
-    enthaelt('<h2>Fragen und Antworten</h2>', $seite['text'], 'Bei Gelb');
+    enthaelt('<h2>Fragen und Antworten (16)</h2>', $seite['text'], 'Bei Gelb');
     enthaeltNicht('<form', $seite['text']);
 
     // Rot: unter Liste und Kommentaren, vor dem Fuß
     $app->schicken('l', '/admin?seite=tag&datum=' . $datum, ['aktion' => 'ausloesen', 'bestaetigung' => 'rot', 'seite' => 'tag', 'datum' => $datum, 'bereich' => 'UE3', 'plaetze' => '11']);
     $seite = $app->anfrage('e', 'GET', '/?tag=' . $datum);
     enthaelt('Ampel auf Rot', $seite['text']);
-    enthaelt('<h2>Fragen und Antworten</h2>', $seite['text'], 'Bei Rot');
-    wahr(strpos($seite['text'], '<h2>Kommentare</h2>') < strpos($seite['text'], '<h2>Fragen und Antworten</h2>'), 'Die Fragen stehen unter den Kommentaren');
-    wahr(strpos($seite['text'], '<h2>Fragen und Antworten</h2>') < strpos($seite['text'], '<footer class="fuss">'), 'Die Fragen stehen vor dem Fuß');
+    enthaelt('<h2>Fragen und Antworten (16)</h2>', $seite['text'], 'Bei Rot');
+    wahr(strpos($seite['text'], '<h2>Kommentare</h2>') < strpos($seite['text'], '<h2>Fragen und Antworten (16)</h2>'), 'Die Fragen stehen unter den Kommentaren');
+    wahr(strpos($seite['text'], '<h2>Fragen und Antworten (16)</h2>') < strpos($seite['text'], '<footer class="fuss">'), 'Die Fragen stehen vor dem Fuß');
+    enthaeltNicht('<details class="klappe" open', $seite['text'], 'Bei Rot ist die Karte auch zu');
 
     // Die Seite der Leitung und die Passwort-Seite haben sie nicht
     enthaeltNicht('Fragen und Antworten', $app->anfrage('l', 'GET', '/admin')['text']);
@@ -1070,6 +1120,7 @@ test('Fragen und Antworten: stehen bei Grün, Gelb und Rot auf der Eltern-Seite,
 
 test('Fragen und Antworten: Platzzahlen und Schließzeit folgen den Einstellungen der Leitung', function () use ($cgi) {
     $app = new SeitenApp($cgi);
+    $app->nb()->setzeSchliesszeit('18:00'); // die Vorgabe, die die Seite nennen soll
     $app->anmelden('l');
 
     $seite = $app->anfrage('e', 'GET', '/');
@@ -1142,7 +1193,7 @@ test('/logo.png liefert nur das Logo aus dem Ordner der Kita, ohne Cookie; keine
     $app->mitZugang = false;
     $app->kita = testKitaOrdner();
     // Neben dem Logo liegt im Ordner noch eine Datei, die nie herauskommen darf.
-    file_put_contents($app->kita . '/geheim.txt', 'NICHT-AUSLIEFERN-9321');
+    file_put_contents($app->kita . '/geheim.txt', 'NICHT-AUSLIEFERN-GEHEIM');
     $png = (string) file_get_contents($app->kita . '/logo.png');
 
     $logo = $app->anfrage('x', 'GET', '/logo.png');
@@ -1164,7 +1215,7 @@ test('/logo.png liefert nur das Logo aus dem Ordner der Kita, ohne Cookie; keine
             continue; // das Logo selbst (z. B. mit angehängter Abfrage) ist erlaubt
         }
         gleich(404, $seite['status'], $adresse);
-        foreach (['NICHT-AUSLIEFERN-9321', 'NAME=', 'GEBAUT=', '<?php', 'declare(strict_types'] as $nadel) {
+        foreach (['NICHT-AUSLIEFERN-GEHEIM', 'NAME=', 'GEBAUT=', '<?php', 'declare(strict_types'] as $nadel) {
             enthaeltNicht($nadel, $seite['text'], $adresse);
         }
     }
@@ -1184,7 +1235,7 @@ test('ohne Ordner der Kita (oder mit kaputtem): kein Logo, kein eigener Satz, ke
     file_put_contents($kaputt . '/kita.txt', "\xff\xfe kaputt\nNAME\n=\n");
     $leer = testKitaOrdner(false);
     file_put_contents($leer . '/kita.txt', '');
-    foreach ([null, sys_get_temp_dir() . '/nb-kita-gibt-es-nicht-9321', $kaputt, $leer] as $ordner) {
+    foreach ([null, sys_get_temp_dir() . '/nb-kita-gibt-es-nicht', $kaputt, $leer] as $ordner) {
         $app = new SeitenApp($cgi);
         $app->mitZugang = false;
         $app->kita = $ordner;
@@ -1283,8 +1334,14 @@ test('Eltern-Seite: die Anleitung „Mitteilung aufs Handy bei Rot“ steht bei 
 
     foreach (['Grün' => $gruen, 'Gelb' => $gelb, 'Rot' => $rot, 'Rot, Namen versteckt' => $versteckt] as $was => $text) {
         $karte = ntfyKarteAusSeite($text, $was);
-        enthaelt('<h2>Mitteilung aufs Handy bei Rot</h2>', $karte, $was);
-        enthaelt('<details class="zeile"><summary>So richtest du es ein</summary>', $karte, $was . ': die Schritte sind eingeklappt');
+        // Die ganze Karte ist zu: eine Zeile, darin gleich der Satz und die Schritte, ohne zweites Aufklappen.
+        enthaelt('<section class="karte ntfy-anleitung"><details class="klappe" id="ntfy"><summary><h2>Mitteilung aufs Handy bei Rot</h2></summary>'
+            . '<p class="leise">Freiwillig:', $karte, $was . ': eine Zeile, darin der Satz');
+        enthaeltNicht('<details class="klappe" open', $karte, $was . ': die Karte ist zu');
+        gleich(1, substr_count($karte, '<details'), $was . ': nur einmal aufklappen');
+        enthaeltNicht('So richtest du es ein', $karte, $was);
+        enthaelt('</ol>', $karte, $was . ': die Schritte stehen darin');
+        wahr(str_ends_with($karte, '</details></section>'), $was . ': alles steht in der Zeile');
         enthaelt('<code>beispiel-ampel</code>', $karte, $was . ': das Thema zum Abtippen');
         enthaelt('Anderen Server verwenden', $karte, $was . ': ein anderer Server als ntfy.sh braucht den Schritt');
         enthaelt('<code>https://ntfy.example.org</code>', $karte, $was . ': die Adresse zum Abtippen');

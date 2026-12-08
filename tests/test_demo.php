@@ -2,8 +2,9 @@
 // Die Demo (docs/demo/) und die Bilder von README und Handbuch (docs/bilder/), wie
 // docs/demo-erzeugen.php sie erzeugt hat:
 // - jede Seite öffnet sich ohne PHP und ohne Netz: kein Skript, nichts von
-//   außen, jeder Link zeigt auf eine Datei der Demo, Formulare speichern nichts,
-//   oben steht „Demo, nichts wird gespeichert.“;
+//   außen, jeder Link zeigt auf eine Datei der Demo (nur der Link zum Quellcode
+//   unten bleibt echt), Formulare speichern nichts, oben steht „Demo, nichts
+//   wird gespeichert.“ mit der Leiste zu allen Seiten;
 // - nur Beispieldaten: die Kinder sind genau die aus bin/beispieldaten.php,
 //   IP-Adressen nur aus den Bereichen für Dokumentation, Adressen nur aus den
 //   Bereichen für Beispiele;
@@ -14,18 +15,105 @@
 
 declare(strict_types=1);
 
-/** @return array<string,string> Dateiname => Inhalt der Seiten der Demo */
+/** Der Link zum Quellcode unten auf jeder Seite: in der Demo echt, genau so. */
+const DEMO_QUELLCODE_LINK = '<a href="https://github.com/Gegenschuss/kita-ampel" rel="noopener noreferrer">Quellcode auf GitHub</a>';
+
+/** Die dreizehn Ziele der Leiste oben, in dieser Reihenfolge. */
+const DEMO_LEISTE_ZIELE = [
+    'rundgang-eltern-1.html', 'rundgang-leitung-1.html', 'rundgang-technik-1.html',
+    'index.html', 'tag-2026-12-10.html', 'tag-2026-12-11.html',
+    'leitung-tag.html', 'leitung-kinder.html', 'leitung-kalender.html', 'leitung-einstellungen.html', 'leitung-aushang.html',
+    'team.html', 'technik.html',
+];
+
+/**
+ * Jede Seite der App für Eltern, Leitung und Team (dazu die Technik), Adresse =>
+ * Datei der Demo. Kommt in der App eine Seite dazu, gehört sie hierher und in die
+ * Leiste der Demo (DEMO_LEISTE in docs/demo-erzeugen.php).
+ */
+const DEMO_APP_SEITEN = [
+    '/' => 'index.html',
+    '/admin?seite=tag' => 'leitung-tag.html',
+    '/admin?seite=kinder' => 'leitung-kinder.html',
+    '/admin?seite=kalender' => 'leitung-kalender.html',
+    '/admin?seite=einstellungen' => 'leitung-einstellungen.html',
+    '/admin/aushang' => 'leitung-aushang.html',
+    '/team/' => 'team.html',
+    '/technik' => 'technik.html',
+];
+
+/** Adressen der App ohne eigenen Platz in der Leiste, mit dem Grund. */
+const DEMO_OHNE_LEISTE = [
+    '/index.php' => 'dieselbe Seite wie /',
+    '/l' => 'Hinweis ohne Link, keine eigene Seite',
+    '/l/' => 'der Link des Tages öffnet die Eltern-Seite (/)',
+    '/admin' => 'die Leitung, Reiter einzeln in DEMO_APP_SEITEN',
+    '/admin/eltern' => 'Knopf der Leitung, öffnet die Eltern-Seite (/)',
+    '/datenschutz' => 'steht im Fuß jeder Seite',
+    '/impressum' => 'steht im Fuß jeder Seite',
+];
+
+/**
+ * Die Rundgänge nach Rolle, in dieser Reihenfolge: Kürzel => [Titel, Zahl der Schritte,
+ * [Schritt => der Knopf, der weiterführt], [Schritt => Überschrift des Abschnitts bei „Zur Stelle“]].
+ */
+const DEMO_RUNDGAENGE = [
+    'eltern' => ['Eltern', 5, [3 => 'Platz abgeben', 4 => 'Freien Platz nehmen'],
+        [1 => 'Ampel auf Gelb', 2 => 'Mein Kind', 3 => 'Mein Kind', 4 => 'Mein Kind', 5 => 'Mitteilung aufs Handy bei Rot']],
+    'leitung' => ['Leitung', 8, [1 => 'Importieren', 2 => 'Eintragen', 3 => 'Ampel auf Gelb schalten', 4 => 'Auslösen', 7 => 'Tag sperren und zählen'],
+        [6 => 'Verlauf', 8 => 'Aushang']],
+    'technik' => ['Technik', 4, [2 => 'Probe senden', 3 => 'Farben speichern'],
+        [1 => 'So geht’s', 2 => 'Ntfy', 3 => 'Logo', 4 => 'Datensicherung herunterladen']], // Technik 1: die Zeile „So geht’s“ oben
+];
+
+/** Die Seiten des früheren Rundgangs „Von Grün zu Rot“: Weiterleitungen auf den Rundgang Leitung, ohne Leiste. */
+const DEMO_WEITERLEITUNGEN = [
+    'rundgang-1.html' => 'rundgang-leitung-1.html', 'rundgang-2.html' => 'rundgang-leitung-1.html', 'rundgang-3.html' => 'rundgang-leitung-1.html',
+    'rundgang-4.html' => 'rundgang-leitung-1.html', 'rundgang-5.html' => 'rundgang-leitung-1.html', 'rundgang-6.html' => 'rundgang-leitung-1.html',
+];
+
+/** Einen Ordner mit allem darin löschen (nur unter dem Temp-Ordner). */
+function demoOrdnerWeg(string $ordner): void
+{
+    if (strpos($ordner, rtrim(sys_get_temp_dir(), '/') . '/nb-demo-test-') !== 0 || !is_dir($ordner)) {
+        return;
+    }
+    $alles = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($ordner, FilesystemIterator::SKIP_DOTS), RecursiveIteratorIterator::CHILD_FIRST);
+    foreach ($alles as $eintrag) {
+        $eintrag->isDir() && !$eintrag->isLink() ? rmdir($eintrag->getPathname()) : unlink($eintrag->getPathname());
+    }
+    rmdir($ordner);
+}
+
+/** @return array<string,string> Dateiname => Inhalt der Seiten der Demo (ohne die Weiterleitungen) */
 function demoSeitenLesen(): array
 {
     $seiten = [];
     foreach (glob(nb_wurzel() . '/docs/demo/*.html') ?: [] as $datei) {
+        if (isset(DEMO_WEITERLEITUNGEN[basename($datei)])) {
+            continue;
+        }
         $seiten[basename($datei)] = (string) file_get_contents($datei);
     }
     ksort($seiten);
     return $seiten;
 }
 
-/** @return array<int,string> die Namen aus bin/beispieldaten.php („Mohn; K.“ als „Mohn“) */
+/** Die Seite ohne den Link zum Quellcode; er steht genau einmal da. */
+function demoOhneQuellcode(string $html, string $name): string
+{
+    gleich(1, substr_count($html, DEMO_QUELLCODE_LINK), $name . ': der Link zum Quellcode genau einmal, echt');
+    gleich(1, substr_count($html, 'Entwickelt von ' . NB_GEBAUT_VON . ' · ' . DEMO_QUELLCODE_LINK), $name . ': „Entwickelt von …“ davor');
+    return str_replace(DEMO_QUELLCODE_LINK, '', $html);
+}
+
+/** Die Leiste oben einer Seite der Demo ('' = keine). */
+function demoLeisteLesen(string $html): string
+{
+    return preg_match('#<body[^>]*><nav class="demo-hinweis"[^>]*>.*?</nav>#s', $html, $m) === 1 ? $m[0] : '';
+}
+
+/** @return array<int,string> die Namen aus bin/beispieldaten.php („Emma; K.“ als „Emma“) */
 function demoBeispielNamen(): array
 {
     $text = (string) file_get_contents(nb_wurzel() . '/bin/beispieldaten.php');
@@ -41,6 +129,7 @@ test('Demo: jede Seite ohne Skript und ohne Netz, alle Links auf Dateien der Dem
     wahr(count($seiten) >= 8, 'Eltern, Leitung, Technik und Datenschutz');
     wahr(is_file(nb_wurzel() . '/docs/demo/app.css'), 'das CSS liegt bei der Demo');
     foreach ($seiten as $name => $html) {
+        $html = demoOhneQuellcode($html, $name);
         wahr(strpos($html, '<strong>Demo, nichts wird gespeichert.</strong>') !== false, $name . ': Hinweis oben');
         gleich(0, preg_match('/<script\b/i', $html), $name . ': kein Skript');
         gleich(0, preg_match('/\bsrc="(?!data:)/i', $html), $name . ': nichts wird nachgeladen');
@@ -59,8 +148,130 @@ test('Demo: jede Seite ohne Skript und ohne Netz, alle Links auf Dateien der Dem
         gleich(['<link rel="stylesheet" href="app.css">'], array_values(array_unique($m[0])), $name . ': nur das eigene CSS');
     }
     $index = $seiten['index.html'];
-    foreach (['tag-2026-12-10.html', 'tag-2026-12-11.html', 'leitung-tag.html', 'technik.html', 'datenschutz.html', 'impressum.html'] as $ziel) {
+    foreach (['rundgang-eltern-1.html', 'rundgang-leitung-1.html', 'rundgang-technik-1.html', 'tag-2026-12-10.html', 'tag-2026-12-11.html', 'leitung-tag.html', 'team.html', 'technik.html', 'datenschutz.html', 'impressum.html'] as $ziel) {
         wahr(strpos($index, 'href="' . $ziel . '"') !== false, 'Von der Startseite aus erreichbar: ' . $ziel);
+    }
+});
+
+test('Demo: bleibt gleich, egal an welchem Tag und auf welchem Rechner sie entsteht (feste PHP-Version, feste Uhr)', function (): void {
+    $skript = (string) file_get_contents(nb_wurzel() . '/docs/demo-erzeugen.php');
+    gleich(0, preg_match('/PHP_(MAJOR|MINOR)_VERSION|PHP_VERSION\b/', $skript), 'keine PHP-Version des Rechners');
+    gleich(0, preg_match('/\btime\(\)|new DateTimeImmutable\(\s*[\'"]now/', $skript), 'keine echte Uhr');
+    gleich(0, preg_match('/->schliessen\(\$jetzt\)/', $skript), 'Schließen mit fester Uhr auch fürs Aufräumen');
+    preg_match("/const DEMO_PHP = '([0-9.]+)';/", $skript, $m);
+    wahr(isset($m[1]), 'DEMO_PHP steht fest');
+    $technik = demoSeitenLesen()['technik.html'] ?? '';
+    wahr(strpos($technik, 'PHP:</span> <span class="umbruch">' . ($m[1] ?? '?') . '</span>') !== false, 'technik.html zeigt die feste PHP-Version');
+});
+
+test('Demo: oben auf jeder Seite die Leiste mit allen dreizehn Seiten (Rundgang: Eltern · Leitung · Technik | Eltern | Leitung | Team | Technik), jedes Ziel eine Datei, die aktuelle Seite hervorgehoben', function (): void {
+    $seiten = demoSeitenLesen();
+    foreach (DEMO_LEISTE_ZIELE as $ziel) {
+        wahr(isset($seiten[$ziel]), 'Ziel der Leiste ist eine Datei der Demo: ' . $ziel);
+    }
+    foreach ($seiten as $name => $html) {
+        $leiste = demoLeisteLesen($html);
+        wahr($leiste !== '', $name . ': die Leiste steht gleich am Anfang von <body>');
+        gleich(1, substr_count($html, 'class="demo-hinweis"'), $name . ': genau eine Leiste');
+        preg_match_all('/\bhref="([^"]*)"/', $leiste, $m);
+        gleich(DEMO_LEISTE_ZIELE, $m[1], $name . ': die dreizehn Ziele in dieser Reihenfolge');
+        // Die Gruppen, je mit dem Strich links; davor der Hinweis.
+        $text = trim((string) preg_replace('/\s+/u', ' ', html_entity_decode(strip_tags(str_replace('<span', ' | <span', $leiste)), ENT_QUOTES | ENT_HTML5, 'UTF-8')));
+        gleich('Demo, nichts wird gespeichert. | Rundgang: Eltern · Leitung · Technik | Eltern: Rot · Gelb · Grün | Leitung: Tag · Kinder · Abwesend · Einstellungen · Aushang | Team | Technik', str_replace("\u{a0}", ' ', $text), $name . ': Text der Leiste');
+        gleich(5, substr_count($leiste, '<span style="border-left:'), $name . ': fünf Gruppen, je mit Strich');
+        // Hervorgehoben: die Seite selbst (page); eine Tagesseite der Leitung als „Tag“, eine Seite eines Rundgangs als seine Rolle unter „Rundgang“ (true); sonst keine.
+        preg_match_all('/<a href="([^"]*)" aria-current="(page|true)" style="[^"]*font-weight:700/', $leiste, $m);
+        $erwartet = in_array($name, DEMO_LEISTE_ZIELE, true) ? [[$name], ['page']]
+            : (strpos($name, 'leitung-tag-') === 0 ? [['leitung-tag.html'], ['true']]
+                : (preg_match('/^rundgang-([a-z]+)-\\d+\\.html$/', $name, $r) === 1 ? [['rundgang-' . $r[1] . '-1.html'], ['true']] : [[], []]));
+        gleich($erwartet, [$m[1], $m[2]], $name . ': hervorgehoben');
+        gleich(count($erwartet[0]), substr_count($leiste, 'aria-current='), $name . ': nichts sonst hervorgehoben');
+    }
+    // Kein Wort wird zerrissen: zwischen den Links ein festes Leerzeichen vor „·“, die Leiste bricht nur zwischen Teilen um.
+    wahr(strpos(demoLeisteLesen($seiten['index.html']), "\u{a0}· ") !== false, 'Festes Leerzeichen vor „·“');
+    wahr(strpos(demoLeisteLesen($seiten['index.html']), 'flex-wrap:wrap') !== false, 'Die Leiste darf umbrechen');
+});
+
+test('Demo: neu erzeugt gleicht sie Datei für Datei docs/demo/ (Parität mit der App; sonst php docs/demo-erzeugen.php)', function (): void {
+    $temp = rtrim(sys_get_temp_dir(), '/') . '/nb-demo-test-' . bin2hex(random_bytes(6));
+    mkdir($temp . '/tmp', 0700, true);
+    try {
+        // Eigener Prozess mit schmaler Umgebung: nichts aus dem Testlauf (Uhr, Datenbank, Kita) wirkt hinein.
+        $umgebung = ['PATH' => (string) getenv('PATH'), 'TMPDIR' => $temp . '/tmp/', 'LANG' => 'C'];
+        $befehl = [PHP_BINARY, nb_wurzel() . '/docs/demo-erzeugen.php', '--ziel=' . $temp . '/demo'];
+        $prozess = proc_open($befehl, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $rohre, nb_wurzel(), $umgebung);
+        wahr(is_resource($prozess), 'docs/demo-erzeugen.php startet');
+        $aus = (string) stream_get_contents($rohre[1]) . (string) stream_get_contents($rohre[2]);
+        fclose($rohre[1]);
+        fclose($rohre[2]);
+        gleich(0, proc_close($prozess), 'docs/demo-erzeugen.php --ziel läuft durch: ' . trim($aus));
+
+        $neu = [];
+        foreach (glob($temp . '/demo/*') ?: [] as $datei) {
+            $neu[basename($datei)] = (string) file_get_contents($datei);
+        }
+        $alt = [];
+        foreach (glob(nb_wurzel() . '/docs/demo/*') ?: [] as $datei) {
+            $alt[basename($datei)] = (string) file_get_contents($datei);
+        }
+        wahr(isset($neu['index.html'], $neu['app.css']), 'Die neue Demo hat index.html und app.css');
+        $anders = [];
+        foreach (array_unique(array_merge(array_keys($neu), array_keys($alt))) as $name) {
+            if (!isset($alt[$name])) {
+                $anders[] = $name . ' (fehlt in docs/demo)';
+            } elseif (!isset($neu[$name])) {
+                $anders[] = $name . ' (gibt es nicht mehr)';
+            } elseif ($alt[$name] !== $neu[$name]) {
+                $anders[] = $name;
+            }
+        }
+        sort($anders);
+        gleich([], $anders, 'docs/demo/ ist veraltet, neu erzeugen mit php docs/demo-erzeugen.php; abweichend');
+    } finally {
+        demoOrdnerWeg($temp);
+    }
+});
+
+test('Demo: die Leiste verlinkt jede Seite der App für Eltern, Leitung und Team (Liste der Seiten, Namen wie die Reiter der App)', function (): void {
+    $seiten = demoSeitenLesen();
+    $leiste = demoLeisteLesen($seiten['index.html'] ?? '');
+    preg_match_all('/<a href="([^"]*)"[^>]*>([^<]*)<\/a>/', $leiste, $m);
+    $inLeiste = array_combine($m[1], array_map(static fn (string $t): string => html_entity_decode($t, ENT_QUOTES | ENT_HTML5, 'UTF-8'), $m[2]));
+    foreach (DEMO_APP_SEITEN as $adresse => $datei) {
+        wahr(isset($seiten[$datei]), 'Seite der App ' . $adresse . ' gibt es in der Demo: ' . $datei);
+        wahr(isset($inLeiste[$datei]), 'Seite der App ' . $adresse . ' steht in der Leiste: ' . $datei);
+    }
+
+    // Die Liste deckt die App ab: jeder Reiter der Leitung und jede Adresse aus Web::verteilen.
+    $reiter = (new ReflectionClassConstant(Web::class, 'SEITEN'))->getValue();
+    foreach ($reiter as $schluessel) {
+        wahr(isset(DEMO_APP_SEITEN['/admin?seite=' . $schluessel]), 'Reiter der Leitung „' . $schluessel . '“ steht in der Liste der Seiten');
+    }
+    $web = (string) file_get_contents(nb_wurzel() . '/src/Web.php');
+    $start = strpos($web, 'private function verteilen(): void');
+    $ende = strpos($web, 'private function nichtGefunden(): void');
+    wahr($start !== false && $ende !== false, 'Web::verteilen gefunden');
+    $verteilen = substr($web, (int) $start, (int) $ende - (int) $start);
+    preg_match_all("~\\\$pfad === '(/[^']*)'~", $verteilen, $a);
+    preg_match_all('~preg_match\(\'\~\^(/[a-z]+/)~', $verteilen, $b);
+    // „/technik/“ ist dieselbe Seite wie „/technik“; „/l/…“ und „/team/…“ bleiben mit Strich (dahinter steht der Schlüssel).
+    $adressen = [];
+    foreach (array_merge($a[1], $b[1]) as $pfad) {
+        $adressen[] = $pfad === '/' || in_array($pfad, $b[1], true) ? $pfad : rtrim($pfad, '/');
+    }
+    $adressen = array_values(array_unique($adressen));
+    wahr(in_array('/team/', $adressen, true) && in_array('/admin/aushang', $adressen, true), 'Adressen aus Web::verteilen gelesen');
+    foreach ($adressen as $adresse) {
+        wahr(isset(DEMO_APP_SEITEN[$adresse]) || isset(DEMO_OHNE_LEISTE[$adresse]),
+            'Adresse der App ' . $adresse . ' steht in DEMO_APP_SEITEN (und in der Leiste) oder in DEMO_OHNE_LEISTE');
+    }
+
+    // Die Leitung heißt in der Leiste wie die Reiter der App (aus der Seite „Tag“ der Demo).
+    preg_match('#<nav class="reiter"[^>]*>(.*?)</nav>#s', $seiten['leitung-tag.html'] ?? '', $nav);
+    preg_match_all('/<a href="([^"]*)"[^>]*>([^<]*)<\/a>/', $nav[1] ?? '', $r);
+    gleich(count($reiter), count($r[1]), 'So viele Reiter wie Seiten der Leitung');
+    foreach ($r[1] as $i => $datei) {
+        gleich(html_entity_decode($r[2][$i], ENT_QUOTES | ENT_HTML5, 'UTF-8'), $inLeiste[$datei] ?? '(fehlt)', 'Leiste nennt ' . $datei . ' wie der Reiter der App');
     }
 });
 
@@ -76,6 +287,7 @@ test('Demo: nur Beispieldaten (Kinder aus bin/beispieldaten.php, IP-Adressen und
     gleich($namen, $demo, 'Kinder der Demo');
 
     foreach ($seiten as $name => $html) {
+        $html = demoOhneQuellcode($html, $name);
         // Die Auswahl der Eltern nennt nur Beispiel-Kinder.
         preg_match_all('/name="kinder\[\]" value="\d+"(?: checked)?> ([^<]+)<\/label>/u', $html, $m);
         foreach ($m[1] as $kind) {
@@ -85,10 +297,131 @@ test('Demo: nur Beispieldaten (Kinder aus bin/beispieldaten.php, IP-Adressen und
         foreach (array_unique($m[0]) as $ip) {
             wahr(preg_match('/^(192\.0\.2|198\.51\.100|203\.0\.113)\.\d{1,3}$/', $ip) === 1, $name . ': IP ' . $ip . ' aus einem Bereich für Dokumentation');
         }
+        // Einzige Ausnahme: der Quelltext der App (Lizenz-Satz auf der Datenschutz-Seite), keine Adresse einer Kita.
+        $html = str_replace(Ansicht::LIZENZ_SATZ, '', $html);
         preg_match_all('#https?://([A-Za-z0-9.-]+)#', $html, $m);
         foreach (array_unique($m[1]) as $host) {
             wahr(preg_match('/(^|\.)example(\.(org|com|net))?$/', $host) === 1, $name . ': Adresse ' . $host . ' ist eine Beispiel-Adresse');
         }
+    }
+});
+
+/** Der Kasten des Rundgangs auf einer Seite ('' = keiner). */
+function demoRundgangKastenLesen(string $html): string
+{
+    return preg_match('#<section class="demo-rundgang"[^>]*>.*?</section>#s', $html, $m) === 1 ? $m[0] : '';
+}
+
+test('Demo: drei Rundgänge nach Rolle (Eltern, Leitung, Technik) mit Zurück und Weiter, nur der Knopf des Schritts führt weiter, „Zur Stelle“ zeigt auf den Abschnitt, keine Links nach außen', function (): void {
+    $seiten = demoSeitenLesen();
+    $erwartet = [];
+    foreach (DEMO_RUNDGAENGE as $kuerzel => [, $anzahl]) {
+        for ($n = 1; $n <= $anzahl; $n++) {
+            $erwartet[] = 'rundgang-' . $kuerzel . '-' . $n . '.html';
+        }
+    }
+    $rundgang = array_values(array_filter(array_keys($seiten), static fn (string $n): bool => strpos($n, 'rundgang-') === 0));
+    sort($erwartet);
+    gleich($erwartet, $rundgang, 'Genau diese Seiten der Rundgänge');
+
+    // Die Startseite: „Wer bist du?“, ein Knopf je Rundgang, darunter „Frei ansehen“ (springt auf derselben Seite zum Inhalt).
+    $index = $seiten['index.html'];
+    $frage = strpos($index, '<strong>Wer bist du?</strong>');
+    $frei = strpos($index, '>Frei ansehen<');
+    wahr($frage !== false && $frei !== false && $frage < $frei, 'Startseite: „Wer bist du?“ vor „Frei ansehen“');
+    $vorher = $frage;
+    foreach (DEMO_RUNDGAENGE as $kuerzel => [$titel]) {
+        // Hinter „Wer bist du?“ (die Leiste oben verlinkt die Rundgänge auch).
+        $knopf = strpos($index, '<a href="rundgang-' . $kuerzel . '-1.html" style="', (int) $vorher);
+        wahr($knopf !== false && $knopf < $frei, 'Startseite: Knopf „' . $titel . '“ in dieser Reihenfolge, vor „Frei ansehen“');
+        wahr(preg_match('#^<a href="[^"]*" style="[^"]*">' . preg_quote($titel, '#') . '</a>#', substr($index, (int) $knopf, 400)) === 1, 'Startseite: Knopf heißt „' . $titel . '“');
+        $vorher = (int) $knopf;
+    }
+    wahr(strpos($index, '<a href="#frei"') !== false && strpos($index, '<main id="frei"') !== false, 'Startseite: „Frei ansehen“ springt zum Inhalt');
+    wahr($frage < (int) strpos($index, '<main'), 'Startseite: der Kasten steht oben, vor dem Inhalt');
+
+    $kuerzel = array_keys(DEMO_RUNDGAENGE);
+    foreach (DEMO_RUNDGAENGE as $k => [$titel, $anzahl, $knoepfe, $stellen]) {
+        $naechster = $kuerzel[array_search($k, $kuerzel, true) + 1] ?? null;
+        for ($n = 1; $n <= $anzahl; $n++) {
+            $name = 'rundgang-' . $k . '-' . $n . '.html';
+            $html = $seiten[$name] ?? '';
+            $kasten = demoRundgangKastenLesen($html);
+            wahr($kasten !== '', $name . ': der Kasten des Rundgangs');
+            gleich(1, substr_count($html, 'class="demo-rundgang"'), $name . ': genau ein Kasten');
+            wahr(strpos($html, '</nav>' . $kasten) !== false, $name . ': der Kasten steht gleich unter der Leiste');
+            wahr(strpos($kasten, 'Rundgang ' . $titel . ' · Schritt ' . $n . ' von ' . $anzahl) !== false, $name . ': „Rundgang ' . $titel . ' · Schritt ' . $n . ' von ' . $anzahl . '“');
+            // Zurück und Weiter; nach dem letzten Schritt der nächste Rundgang und „Jetzt frei herumklicken“.
+            $zurueck = $n === 1 ? 'index.html' : 'rundgang-' . $k . '-' . ($n - 1) . '.html';
+            $weiter = $n < $anzahl ? 'rundgang-' . $k . '-' . ($n + 1) . '.html' : ($naechster !== null ? 'rundgang-' . $naechster . '-1.html' : 'index.html#frei');
+            preg_match_all('/<a href="([^"]*)" rel="(prev|next)"/', $kasten, $m);
+            gleich([[$zurueck, $weiter], ['prev', 'next']], [$m[1], $m[2]], $name . ': Zurück und Weiter');
+            if ($n === $anzahl) {
+                wahr(strpos($kasten, '>Jetzt frei herumklicken') !== false && strpos($kasten, '<a href="index.html#frei"') !== false, $name . ': am Ende „Jetzt frei herumklicken“');
+                wahr($naechster === null || strpos($kasten, 'Zum nächsten Rundgang: ' . DEMO_RUNDGAENGE[$naechster][0]) !== false, $name . ': am Ende „Zum nächsten Rundgang“');
+            }
+            // „Zur Stelle“ springt zum Abschnitt des Schritts.
+            wahr(strpos($kasten, '<a href="#hier"') !== false && substr_count($html, 'id="hier"') === 1, $name . ': „Zur Stelle“ und genau eine Stelle');
+            if (isset($stellen[$n])) {
+                $start = (int) strpos($html, 'id="hier"');
+                $ende = strpos($html, '</section>', $start);
+                wahr(strpos(substr($html, $start, (int) $ende - $start), '<h2>' . $stellen[$n] . '</h2>') !== false, $name . ': die Stelle ist der Abschnitt „' . $stellen[$n] . '“');
+            }
+            // Der Knopf des Schritts ist ein Link auf den nächsten Schritt; alle Formulare bleiben ohne Wirkung.
+            preg_match_all('/<a class="knopf[^"]*" href="(rundgang-[a-z]+-\d+\.html)">([^<]*)<\/a>/', $html, $knopf);
+            gleich(isset($knoepfe[$n]) ? [['rundgang-' . $k . '-' . ($n + 1) . '.html'], [$knoepfe[$n]]] : [[], []], [$knopf[1], $knopf[2]], $name . ': nur der Knopf des Schritts führt weiter');
+            gleich(substr_count($html, '<form'), substr_count($html, '<form onsubmit="return false"'), $name . ': kein Formular schickt etwas ab');
+            // Keine Links nach außen: nur Dateien der Demo, Anker und der Link zum Quellcode.
+            preg_match_all('/\b(?:href|action|formaction)="([^"]*)"/', demoOhneQuellcode($html, $name), $m);
+            foreach ($m[1] as $ziel) {
+                wahr($ziel === '' || $ziel[0] === '#' || preg_match('/^[a-z0-9-]+\.(html|css)(#[A-Za-z0-9_-]*)?$/', $ziel) === 1, $name . ': Link ' . $ziel . ' bleibt in der Demo');
+            }
+            // du-Form: kein großes „Sie“, „Ihr“, „Ihnen“ … im Kasten (dieselbe Regel wie tests/test_anrede.php).
+            gleich(0, preg_match('/\b(Sie|Ihr|Ihre|Ihrem|Ihren|Ihrer|Ihres|Ihnen)\b/u', strip_tags($kasten)), $name . ': du-Form im Kasten');
+        }
+    }
+
+    // Eltern: Gelb erklärt die Farben, dann Rot mit Platz; abgeben, weitergeben und tauschen sind offen zu sehen; ein Platz wird frei und genommen.
+    wahr(strpos($seiten['rundgang-eltern-1.html'], 'Ampel auf Gelb') !== false, 'Eltern 1: gelb');
+    $kasten = demoRundgangKastenLesen($seiten['rundgang-eltern-1.html']);
+    wahr(strpos($kasten, 'Grün') !== false && strpos($kasten, 'Gelb') !== false && strpos($kasten, 'Rot') !== false, 'Eltern 1: der Satz nennt alle drei Farben');
+    wahr(strpos($seiten['rundgang-eltern-2.html'], 'Ampel auf Rot') !== false, 'Eltern 2: rot');
+    foreach (['<details open class="weiter"><summary>Platz direkt weitergeben an …</summary>', '<details open class="weiter"><summary>Platz tauschen …</summary>', '>Platz weitergeben</button>', '>Tausch anbieten</button>'] as $teil) {
+        wahr(strpos($seiten['rundgang-eltern-3.html'], $teil) !== false, 'Eltern 3: ' . $teil);
+    }
+    wahr(strpos($seiten['rundgang-eltern-4.html'], '1 Platz ist frei.') !== false, 'Eltern 4: ein Platz ist frei');
+    wahr(strpos($seiten['rundgang-eltern-5.html'], 'Der Platz ist belegt.') !== false, 'Eltern 5: Meldung der App');
+    wahr(preg_match('/<section class="karte ntfy-anleitung" id="hier"><details open class="klappe" id="ntfy">/', $seiten['rundgang-eltern-5.html']) === 1, 'Eltern 5: die Anleitung für Ntfy ist offen, „Zur Stelle“ zeigt dorthin');
+    wahr(strpos($seiten['rundgang-eltern-5.html'], 'Fragen und Antworten') !== false, 'Eltern 5: die Fragen und Antworten');
+
+    // Leitung: Gelb, Auslösen mit ausgefülltem Formular, dann Rot mit vergebenen Plätzen, Ntfy und Mail.
+    wahr(strpos($seiten['rundgang-leitung-2.html'], ' selected>') !== false && strpos($seiten['rundgang-leitung-2.html'], '<details open><summary>Abwesenheit von Hand eintragen') !== false, 'Leitung 2: das Kind ist gewählt, die Klappe offen');
+    wahr(strpos($seiten['rundgang-leitung-3.html'], 'Ampel auf Gelb schalten') !== false, 'Leitung 3: Gelb ist noch aus');
+    wahr(strpos($seiten['rundgang-leitung-4.html'], 'Die Ampel steht für die Eltern auf Gelb.') !== false, 'Leitung 4: gelb');
+    wahr(preg_match('/id="ausloesen-U3".*?name="bestaetigung" value="rot"/s', $seiten['rundgang-leitung-4.html']) === 1, 'Leitung 4: im Fenster steht schon „rot“');
+    wahr(strpos($seiten['rundgang-leitung-4.html'], 'name="plaetze" min="1" max="99" value="8"') !== false, 'Leitung 4: 8 Plätze');
+    wahr(strpos($seiten['rundgang-leitung-4.html'], 'Ampel auf Rot') === false, 'Leitung 4: noch nicht rot');
+    wahr(strpos($seiten['rundgang-leitung-5.html'], 'Ampel auf Rot') !== false && strpos($seiten['rundgang-leitung-5.html'], '8 belegt') !== false, 'Leitung 5 (Auslösen): rot, 8 Plätze belegt');
+    wahr(strpos($seiten['rundgang-leitung-5.html'], 'Mitteilung über Ntfy: gesendet') !== false, 'Leitung 5: Ntfy ist raus');
+    wahr(strpos(demoRundgangKastenLesen($seiten['rundgang-leitung-5.html']), 'Die Demo sendet nichts.') !== false, 'Leitung 5: die Demo sendet nichts');
+    wahr(strpos($seiten['rundgang-leitung-7.html'], '<details open><summary>Rot aufheben</summary>') !== false, 'Leitung 7: „Rot aufheben“ ist offen');
+    // Die Meldungen sind die der App (src/Web.php), nicht eigene.
+    $web = (string) file_get_contents(nb_wurzel() . '/src/Web.php');
+    foreach (["'Der Platz ist belegt.'", "'Die Ampel steht für die Eltern auf Gelb.'", "' ist ausgelöst.'", "' Die Mitteilung über Ntfy ist gesendet.'"] as $satz) {
+        wahr(strpos($web, $satz) !== false, 'Meldung der App: ' . $satz);
+    }
+});
+
+test('Demo: die alten Seiten des Rundgangs (rundgang-1.html bis rundgang-6.html) leiten ohne Skript auf den Rundgang Leitung weiter', function (): void {
+    foreach (DEMO_WEITERLEITUNGEN as $name => $ziel) {
+        $datei = nb_wurzel() . '/docs/demo/' . $name;
+        wahr(is_file($datei), $name . ' gibt es');
+        $html = (string) file_get_contents($datei);
+        wahr(strpos($html, '<meta http-equiv="refresh" content="0; url=' . $ziel . '">') !== false, $name . ': leitet weiter auf ' . $ziel);
+        wahr(is_file(nb_wurzel() . '/docs/demo/' . $ziel), $name . ': das Ziel gibt es');
+        gleich(0, preg_match('/<script\b/i', $html), $name . ': kein Skript');
+        preg_match_all('/\bhref="([^"]*)"/', $html, $m);
+        gleich([$ziel, 'index.html'], $m[1], $name . ': ein Link zum Ziel und einer zum Start, nichts nach außen');
     }
 });
 
@@ -128,9 +461,17 @@ test('README und Handbuch: zeigen jedes Bild aus docs/bilder mit relativem Pfad,
     wahr(strpos($handbuch, 'php docs/demo-erzeugen.php') !== false, 'Handbuch sagt, wie Demo und Bilder neu entstehen');
     wahr(strpos($readme, 'docs/demo/index.html') !== false, 'README nennt die Demo zum Öffnen ohne Netz');
     wahr(strpos($handbuch, '](demo/index.html)') !== false, 'Handbuch verlinkt die Demo relativ');
-    // Die Adresse der Demo im Netz steht genau einmal, als Verweis unten in der README.
+    // Die Adressen der Demo im Netz stehen nur als die zwei Verweise unten in der README, jeder genau einmal:
+    // [demo] (die Demo) und [demo-leitung] (gleich die Seite „Tag“ der Leitung).
     gleich(1, preg_match_all('/^\[demo\]: \S+$/m', $readme), 'README: genau ein Verweis [demo]');
-    gleich(1, preg_match_all('~https?://[^\s)<>"]*/demo/~', $readme), 'README: die Adresse der Demo genau einmal');
+    gleich(1, preg_match_all('/^\[demo-leitung\]: \S+$/m', $readme), 'README: genau ein Verweis [demo-leitung]');
+    preg_match('/^\[demo\]: (\S+)$/m', $readme, $demo);
+    preg_match('/^\[demo-leitung\]: (\S+)$/m', $readme, $leitung);
+    gleich(($demo[1] ?? '') . 'leitung-tag.html', $leitung[1] ?? '', 'README: [demo-leitung] ist die Seite der Leitung in derselben Demo');
+    preg_match_all('~https?://[^\s)<>"]*/demo/[^\s)<>"]*~', $readme, $m);
+    gleich([$demo[1] ?? '', $leitung[1] ?? ''], $m[0], 'README: die Adressen der Demo nur in diesen zwei Verweisen, je genau einmal');
+    gleich(0, preg_match('/^\[[^\]]+\]: \S*\/demo\//m', str_replace([$demo[0] ?? '', $leitung[0] ?? ''], '', $readme)), 'README: kein weiterer Verweis auf die Demo');
     wahr(strpos($readme, '[Demo ansehen][demo]') !== false, 'README: Link „Demo ansehen“');
+    wahr(strpos($readme, '[Seite der Leitung][demo-leitung]') !== false, 'README: Link zur Seite der Leitung');
     wahr(strpos($readme, '(docs/HANDBUCH.md') !== false && strpos($handbuch, '(../README.md)') !== false, 'README und Handbuch verweisen aufeinander');
 });

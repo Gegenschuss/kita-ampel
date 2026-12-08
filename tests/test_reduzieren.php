@@ -351,7 +351,7 @@ function redLage(string $text): string
 test('Seiten: „Ändern“ unter die belegten zeigt die Warnung mit den Kindern; erst „Trotzdem reduzieren“ ändert, „Abbrechen“ führt zurück', function (): void {
     $cgi = redCgi();
     if ($cgi === null) {
-        echo "        (übersprungen: php-cgi fehlt)\n";
+        uebersprungen('php-cgi fehlt');
         return;
     }
     [$app, $datum, , $tagId, $ohne] = redSeiten($cgi);
@@ -412,7 +412,7 @@ test('Seiten: „Ändern“ unter die belegten zeigt die Warnung mit den Kindern
 test('Seiten: hat sich zwischen Warnung und Klick etwas geändert, kommt die Warnung neu und nichts ist geändert', function (): void {
     $cgi = redCgi();
     if ($cgi === null) {
-        echo "        (übersprungen: php-cgi fehlt)\n";
+        uebersprungen('php-cgi fehlt');
         return;
     }
     [$app, $datum, $link, $tagId, $ohne] = redSeiten($cgi);
@@ -435,7 +435,7 @@ test('Seiten: hat sich zwischen Warnung und Klick etwas geändert, kommt die War
 test('Seiten: ohne Formular-Schutz oder ohne Anmeldung wird nichts gespeichert', function (): void {
     $cgi = redCgi();
     if ($cgi === null) {
-        echo "        (übersprungen: php-cgi fehlt)\n";
+        uebersprungen('php-cgi fehlt');
         return;
     }
     [$app, $datum, , $tagId] = redSeiten($cgi);
@@ -461,7 +461,7 @@ test('Seiten: ohne Formular-Schutz oder ohne Anmeldung wird nichts gespeichert',
 test('Seiten: Eltern sehen bei „Mein Kind“, dass die Leitung den Platz streichen musste, und können ihn nicht wieder nehmen', function (): void {
     $cgi = redCgi();
     if ($cgi === null) {
-        echo "        (übersprungen: php-cgi fehlt)\n";
+        uebersprungen('php-cgi fehlt');
         return;
     }
     [$app, $datum, $link, $tagId, $ohne] = redSeiten($cgi);

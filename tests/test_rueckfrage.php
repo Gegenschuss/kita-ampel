@@ -88,7 +88,7 @@ function rueckVersuche(SeitenApp $app): int
 test('Rückfrage „Platz abgeben“: der erste Klick ändert nichts und nennt Kind, Tag und was danach nicht mehr geht; „Ja“ gibt ab', function (): void {
     $cgi = rueckCgi();
     if ($cgi === null) {
-        echo "        (übersprungen: php-cgi fehlt)\n";
+        uebersprungen('php-cgi fehlt');
         return;
     }
     [$app, $datum, $tagId, $sicher] = rueckApp($cgi);
@@ -155,7 +155,7 @@ test('Rückfrage „Platz abgeben“: der erste Klick ändert nichts und nennt K
 test('Rückfrage: ohne eigenen Platz, fremdes Kind oder ohne Schutz kommt keine Rückfrage, nur die Meldung', function (): void {
     $cgi = rueckCgi();
     if ($cgi === null) {
-        echo "        (übersprungen: php-cgi fehlt)\n";
+        uebersprungen('php-cgi fehlt');
         return;
     }
     [$app, $datum, $tagId, $sicher, $ohne] = rueckApp($cgi);
@@ -186,7 +186,7 @@ test('Rückfrage: ohne eigenen Platz, fremdes Kind oder ohne Schutz kommt keine 
 test('Rückfrage „Platz weitergeben“: nennt das andere Kind, die Auswahl geht unverändert durch, erst „Ja“ gibt weiter', function (): void {
     $cgi = rueckCgi();
     if ($cgi === null) {
-        echo "        (übersprungen: php-cgi fehlt)\n";
+        uebersprungen('php-cgi fehlt');
         return;
     }
     [$app, $datum, $tagId, $sicher, $ohne] = rueckApp($cgi);
@@ -229,7 +229,7 @@ test('Rückfrage „Platz weitergeben“: nennt das andere Kind, die Auswahl geh
 test('Rückfrage „Platz weitergeben“ bei versteckten Namen: Vorname und Gruppe wie eingegeben, keine Suche beim ersten Klick', function (): void {
     $cgi = rueckCgi();
     if ($cgi === null) {
-        echo "        (übersprungen: php-cgi fehlt)\n";
+        uebersprungen('php-cgi fehlt');
         return;
     }
     [$app, $datum, $tagId, $sicher, $ohne] = rueckApp($cgi, true);
@@ -280,7 +280,7 @@ test('Rückfrage „Platz weitergeben“ bei versteckten Namen: Vorname und Grup
 test('Rückfrage: die Leitung gibt ohne Rückfrage ab und weiter; Fragen und Antworten nennen die Rückfrage', function (): void {
     $cgi = rueckCgi();
     if ($cgi === null) {
-        echo "        (übersprungen: php-cgi fehlt)\n";
+        uebersprungen('php-cgi fehlt');
         return;
     }
     [$app, $datum, $tagId, $sicher, $ohne] = rueckApp($cgi);

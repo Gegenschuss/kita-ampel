@@ -191,7 +191,9 @@ test('Favicon: Hochladen und Entfernen stehen im Verlauf der Technik, den die Le
 
 $cgi = seitenCgi();
 if ($cgi === null) {
-    echo "\nHinweis: php-cgi fehlt, die Seitentests zum Favicon werden übersprungen.\n";
+    test('Die Seitentests zum Favicon', static function (): void {
+        uebersprungen('php-cgi fehlt');
+    });
     return;
 }
 

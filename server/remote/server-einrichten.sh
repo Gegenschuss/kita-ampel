@@ -23,29 +23,16 @@ JOURNAL_TAGE=14
 # Apache lädt sich jede Nacht um diese Uhrzeit neu: Erst dann gilt ein Zertifikat, das
 # mod_md neu geholt hat. Nach dem Neustart (03:30) und dem täglichen Lauf der Apps (04:10).
 NEULADEN_UM="04:30"
+# Nur diese Apache-Module bleiben an; alle anderen unter mods-enabled schaltet das Skript aus.
+# Gebraucht von apps.conf und den Seiten der Apps (app-anlegen.sh). unixd, watchdog und
+# log_config sind im Apache von Ubuntu fest eingebaut (keine .load-Datei) und fehlen deshalb.
+APACHE_MODULE="mpm_event authz_core dir alias headers rewrite ssl proxy proxy_fcgi reqtimeout socache_shmcb md mime setenvif"
 
 # Nur für die Tests überschreibbar:
 OS_RELEASE_DATEI="${OS_RELEASE_DATEI:-/etc/os-release}"
+MODULE_AN="${MODULE_AN:-/etc/apache2/mods-enabled}"
 ROOT_SCHLUESSEL_DATEI="${ROOT_SCHLUESSEL_DATEI:-/root/.ssh/authorized_keys}"
-
-while [ $# -gt 0 ]; do
-  case "$1" in
-    --probe) PROBE=1 ;;
-    --mail)
-      MAIL="${2:-}"
-      shift
-      ;;
-    --zeitzone)
-      ZEITZONE="${2:-}"
-      shift
-      ;;
-    *)
-      printf 'Unbekannte Angabe: %s\n' "$1" >&2
-      exit 2
-      ;;
-  esac
-  shift
-done
+SSHD_ORDNER="${SSHD_ORDNER:-/etc/ssh/sshd_config.d}"
 
 sag() { printf '%s\n' "$*"; }
 schritt() { printf '\n== %s\n' "$*"; }
@@ -82,8 +69,10 @@ schreibe() {
   sag "  geschrieben: $ziel"
 }
 
+# Liest die ganze Ausgabe (kein exit in awk): Endet der Leser früher, endet apt-cache an SIGPIPE,
+# und mit pipefail bricht das Skript dann ohne Meldung ab.
 kandidat() {
-  LC_ALL=C apt-cache policy "$1" 2>/dev/null | awk '/Candidate:/ {print $2; exit}'
+  LC_ALL=C apt-cache policy "$1" 2>/dev/null | awk '/Candidate:/ && !gesehen {print $2; gesehen = 1}'
 }
 
 # bereiche PAKET: die Bereiche (main, universe, ...), aus denen die Version kommt, die apt
@@ -100,6 +89,31 @@ bereiche() {
       print (n >= 2 ? teil[n] : "?")
     }'
 }
+
+# Der ganze Ablauf steht in haupt() und läuft erst in der letzten Zeile. Das Skript kommt
+# über die Verbindung (bash -s): Bricht sie mittendrin ab, liest bash die Funktion nicht zu
+# Ende und führt nichts davon aus. Und kein Befehl darin kann den Rest des Skripts von der
+# Eingabe lesen. Der Rumpf ist der Übersicht halber nicht eingerückt.
+haupt() {
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --probe) PROBE=1 ;;
+    --mail)
+      MAIL="${2:-}"
+      shift
+      ;;
+    --zeitzone)
+      ZEITZONE="${2:-}"
+      shift
+      ;;
+    *)
+      printf 'Unbekannte Angabe: %s\n' "$1" >&2
+      exit 2
+      ;;
+  esac
+  shift
+done
 
 re='^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+$'
 if [ -n "$MAIL" ]; then
@@ -136,7 +150,14 @@ schritt "Pakete aus den Ubuntu-Quellen"
 
 # Nur Pakete aus dem Bereich „main“: Für sie gibt es Sicherheits-Updates ohne Ubuntu Pro.
 # mod_md (HTTPS-Zertifikate) steckt in apache2. Kein mod_php: PHP läuft als php-fpm.
-PAKETE="apache2 php-fpm php-cli php-sqlite3 php-mbstring sqlite3 ufw unattended-upgrades logrotate rsync curl ca-certificates"
+# php8.5-intl: Normalizer, damit Namen gleich verglichen werden (NFC, src/kern.php).
+# Die echten Paketnamen statt der Metapakete php-fpm, php-mbstring, php-intl: die liegen in universe.
+PAKETE="apache2 php8.5-fpm php-cli php-sqlite3 php8.5-mbstring php8.5-intl sqlite3 ufw unattended-upgrades logrotate rsync curl ca-certificates"
+# Die einzigen Ausnahmen von main, fest und kurz; sie dürfen nur aus universe kommen (nicht aus
+# multiverse oder anderswoher). Gleiches Quellpaket wie php8.5-cli (main), Sicherheits-Updates
+# über resolute-security.
+AUSNAHMEN_UNIVERSE="php8.5-fpm php8.5-intl"
+AUSNAHME_GRUND="gleiches Quellpaket wie php8.5-cli (main), Sicherheits-Updates über resolute-security"
 
 tu apt-get update -q
 
@@ -152,6 +173,8 @@ for paket in $PAKETE; do
   bereich="$(bereiche "$paket" | sort -u | tr '\n' ' ' | sed 's/ $//')"
   if [ "$bereich" = main ]; then
     sag "  $paket: $version (main)"
+  elif [ "$bereich" = universe ] && [[ " $AUSNAHMEN_UNIVERSE " == *" $paket "* ]]; then
+    sag "  $paket: $version (universe, zugelassen: $AUSNAHME_GRUND)"
   else
     nicht_main="$nicht_main $paket (${bereich:-Bereich unbekannt})"
     sag "  $paket: $version, NICHT aus main: ${bereich:-Bereich unbekannt}"
@@ -160,7 +183,7 @@ done
 # Auch im Probelauf ein Abbruch: Genau das soll der Probelauf vorher zeigen.
 if [ -n "$nicht_main" ]; then
   abbruch "Diese Pakete kämen nicht aus dem Bereich main von Ubuntu:$nicht_main
-  Für andere Bereiche gibt es Sicherheits-Updates im Regelfall nur mit Ubuntu Pro. Es wird nichts installiert. Bitte melden."
+  Zugelassen sind sonst nur $AUSNAHMEN_UNIVERSE aus universe. Für andere Bereiche gibt es Sicherheits-Updates im Regelfall nur mit Ubuntu Pro. Es wird nichts installiert. Bitte melden."
 fi
 if [ -n "$fehlend" ]; then
   if [ "$PROBE" = 1 ]; then
@@ -219,37 +242,73 @@ schritt "Anmeldung nur noch per Schlüssel"
 
 ssh_port=22
 if command -v sshd >/dev/null 2>&1; then
-  gefunden="$(sshd -T 2>/dev/null | awk '$1=="port" {print $2; exit}' || true)"
+  gefunden="$(sshd -T 2>/dev/null | awk '$1=="port" && !gesehen {print $2; gesehen = 1}' || true)"
   [ -n "$gefunden" ] && ssh_port="$gefunden"
 fi
 
-if [ ! -d /etc/ssh/sshd_config.d ]; then
-  sag "  übersprungen: kein SSH-Dienst mit /etc/ssh/sshd_config.d gefunden."
+ssh_datei="$SSHD_ORDNER/10-apps.conf"
+if [ ! -d "$SSHD_ORDNER" ]; then
+  sag "  übersprungen: kein SSH-Dienst mit $SSHD_ORDNER gefunden."
 elif [ ! -s "$ROOT_SCHLUESSEL_DATEI" ]; then
   sag "  ÜBERSPRUNGEN: Für root ist kein Schlüssel hinterlegt ($ROOT_SCHLUESSEL_DATEI)."
   sag "  Die Anmeldung mit Passwort bleibt deshalb an, sonst käme niemand mehr auf den Server."
 else
+  # Die bisherige Datei (oder dass es keine gab) merken: Scheitert eine Prüfung, kommt sie zurück.
+  ssh_alt=""
+  if [ "$PROBE" != 1 ] && [ -f "$ssh_datei" ]; then
+    ssh_alt="$(mktemp "$SSHD_ORDNER/.10-apps.conf.alt.XXXXXX")"
+    cp -p "$ssh_datei" "$ssh_alt"
+  fi
+  ssh_zuruecklegen() {
+    if [ -n "$ssh_alt" ]; then mv -f "$ssh_alt" "$ssh_datei"; else rm -f "$ssh_datei"; fi
+  }
   # Der Name beginnt mit 10, damit die Datei vor den Vorgaben des Anbieters gilt.
-  schreibe /etc/ssh/sshd_config.d/10-apps.conf 644 <<'EOF'
+  schreibe "$ssh_datei" 644 <<'EOF'
 # Verwaltet von server-einrichten.sh
 PasswordAuthentication no
 KbdInteractiveAuthentication no
 PermitRootLogin prohibit-password
 EOF
   if [ "$PROBE" = 1 ]; then
-    sag "  würde prüfen und neu laden: SSH-Dienst"
+    sag "  würde prüfen, neu laden und die wirksame Einstellung prüfen (sshd -T): SSH-Dienst"
   else
-    sshd -t || abbruch "Die SSH-Einstellung ist fehlerhaft; der Dienst wurde NICHT neu geladen."
-    systemctl try-reload-or-restart ssh
+    if ! sshd -t; then
+      ssh_zuruecklegen
+      abbruch "Die SSH-Einstellung ist fehlerhaft; die bisherige Datei liegt wieder da, der Dienst wurde NICHT neu geladen."
+    fi
+    if ! systemctl try-reload-or-restart ssh; then
+      ssh_zuruecklegen
+      abbruch "Der SSH-Dienst ließ sich nicht neu laden; die bisherige Datei liegt wieder da. Bitte melden."
+    fi
+    # Was sshd wirklich nimmt: Eine Datei des Anbieters mit kleinerer Nummer oder ein Eintrag
+    # in sshd_config selbst ginge vor. sshd -T zeigt prohibit-password unter dem alten Namen.
+    wirksam="$(sshd -T 2>/dev/null || true)"
+    falsch=""
+    # Ohne Leitung: grep -q endet beim ersten Treffer, ein printf davor endete dann an SIGPIPE.
+    grep -qx 'passwordauthentication no' <<<"$wirksam" || falsch="$falsch PasswordAuthentication"
+    grep -qx 'kbdinteractiveauthentication no' <<<"$wirksam" || falsch="$falsch KbdInteractiveAuthentication"
+    grep -Eqx 'permitrootlogin (prohibit-password|without-password)' <<<"$wirksam" || falsch="$falsch PermitRootLogin"
+    if [ -n "$falsch" ]; then
+      ssh_zuruecklegen
+      systemctl try-reload-or-restart ssh || true
+      abbruch "Nach dem Neuladen gilt nicht, was in $ssh_datei steht:$falsch (sshd -T zeigt es). Die bisherige Datei liegt wieder da, der SSH-Dienst ist damit neu geladen. Bitte melden."
+    fi
+    [ -z "$ssh_alt" ] || rm -f "$ssh_alt"
+    sag "  wirksam (sshd -T): keine Anmeldung mit Passwort, root nur per Schlüssel."
   fi
 fi
 
 # ---------------------------------------------------------------------------
-schritt "Firewall: nur SSH ($ssh_port), 80 und 443, für IPv4 und IPv6"
+schritt "Firewall: eingehend nur SSH ($ssh_port), 80 und 443, für IPv4 und IPv6"
 
+# Erst die Freigaben, dann die Vorgabe: Alles andere, das hereinwill, bleibt draußen; hinaus darf
+# der Server (Updates, Zertifikate, Mail und Ntfy der Apps). HTTP/3 (443/udp) bietet Apache
+# nicht an, deshalb bleibt UDP zu.
 tu ufw allow "$ssh_port/tcp"
 tu ufw allow 80/tcp
 tu ufw allow 443/tcp
+tu ufw default deny incoming
+tu ufw default allow outgoing
 tu ufw --force enable
 
 # ---------------------------------------------------------------------------
@@ -261,14 +320,47 @@ tu install -d -m 700 -o root -g root /var/backups/apps
 # ---------------------------------------------------------------------------
 schritt "Webserver Apache: eine Datei je App, HTTPS-Zertifikate von selbst (mod_md)"
 
-# mpm_event mit PHP über php-fpm (proxy_fcgi); mod_php und mpm_prefork bleiben aus.
-if [ -d /etc/apache2/mods-enabled ]; then
-  for modul in /etc/apache2/mods-enabled/php*.load /etc/apache2/mods-enabled/mpm_prefork.load /etc/apache2/mods-enabled/mpm_worker.load; do
+# mpm_event mit PHP über php-fpm (proxy_fcgi); mod_php und die anderen MPM bleiben aus.
+# Sie müssen vor a2enmod mpm_event aus sein (a2enmod lehnt zwei MPM ab); gleich danach ist
+# mpm_event an. Erst dann gehen die übrigen Module aus, so steht Apache nie ohne MPM da.
+if [ -d "$MODULE_AN" ]; then
+  for modul in "$MODULE_AN"/php*.load "$MODULE_AN"/mpm_*.load; do
     [ -e "$modul" ] || continue
+    [ "$(basename "$modul" .load)" = mpm_event ] && continue
     tu a2dismod -q "$(basename "$modul" .load)"
   done
 fi
-tu a2enmod -q mpm_event proxy_fcgi md ssl headers rewrite reqtimeout
+# shellcheck disable=SC2086 # die Liste soll in einzelne Namen zerfallen
+tu a2enmod -q $APACHE_MODULE
+
+# Alle anderen Module aus (bei Ubuntu von Haus aus an: z. B. status, autoindex, negotiation,
+# auth_basic, env, deflate). Hängt ein Modul an einem anderen, das auch ausgeht, lehnt
+# a2dismod das andere vorerst ab; deshalb mehrere Runden, bis keines mehr übrig ist.
+aus_liste=()
+if [ -d "$MODULE_AN" ]; then
+  for modul in "$MODULE_AN"/*.load; do
+    [ -e "$modul" ] || continue
+    name="$(basename "$modul" .load)"
+    case "$name" in php* | mpm_*) continue ;; esac
+    case " $APACHE_MODULE " in *" $name "*) continue ;; esac
+    aus_liste+=("$name")
+  done
+fi
+[ "${#aus_liste[@]}" -gt 0 ] || sag "  Keine weiteren Module an."
+while [ "${#aus_liste[@]}" -gt 0 ]; do
+  uebrig=()
+  for name in "${aus_liste[@]}"; do
+    # -f: Ubuntu stuft einige dieser Module als „essential“ ein (z. B. auth_basic, autoindex,
+    # deflate, env, negotiation) und fragt vor dem Ausschalten nach „Yes, do as I say!“; ohne
+    # Eingabe lehnt es ab. Diese Module braucht hier keine Seite, -f schaltet sie ohne Frage aus.
+    # </dev/null bleibt als Schutz: Fragt a2dismod doch nach, wartet es nicht, sondern lehnt ab.
+    tu a2dismod -q -f "$name" </dev/null 2>/dev/null || uebrig+=("$name")
+  done
+  [ "${#uebrig[@]}" -lt "${#aus_liste[@]}" ] ||
+    abbruch "Diese Apache-Module lassen sich nicht ausschalten: ${uebrig[*]} (a2dismod NAME zeigt, warum)"
+  aus_liste=()
+  [ "${#uebrig[@]}" -eq 0 ] || aus_liste=("${uebrig[@]}")
+done
 # Kein Zugriffsprotokoll (es würde die IP-Adressen der Besucher speichern), keine Standard-Seite.
 tu a2disconf -q other-vhosts-access-log
 tu a2dissite -q 000-default
@@ -286,7 +378,9 @@ done
   printf '# Jede App hat ihre eigene Datei: /etc/apache2/sites-available/app-NAME.conf (app-anlegen.sh).\n\n'
   printf '# HTTPS-Zertifikate von Let'"'"'s Encrypt, geholt und erneuert von mod_md.\n'
   printf 'MDCertificateAgreement accepted\n'
-  printf 'MDStoreDir /etc/apache2/md\n'
+  # Der Speicher liegt unter /var/lib: Ubuntu startet Apache mit ProtectSystem=full, dort ist
+  # /etc für Apache schreibgeschützt, und mod_md bricht beim Laden ab (Read-only file system).
+  printf 'MDStoreDir /var/lib/apache2/md\n'
   if [ -n "$MAIL" ]; then
     printf 'MDContactEmail %s\n' "$MAIL"
   fi
@@ -477,3 +571,6 @@ if [ "$PROBE" = 1 ]; then
 else
   sag "  Der Server ist eingerichtet. Als Nächstes wird die App angelegt."
 fi
+}
+
+haupt "$@"

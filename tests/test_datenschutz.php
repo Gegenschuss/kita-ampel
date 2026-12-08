@@ -49,7 +49,7 @@ function dsCgi(): ?string
     dsHilfen();
     $cgi = seitenCgi();
     if ($cgi === null) {
-        echo "        (übersprungen: php-cgi fehlt)\n";
+        uebersprungen('php-cgi fehlt');
     }
     return $cgi;
 }
@@ -111,16 +111,36 @@ function dsServerZahl(string $name): int
     return (int) $m[1];
 }
 
-/** Die Tage des Backups beim Anbieter (Hetzner, täglich, 7 Sicherungen); steht fest im Text. */
+/** Die Tage des Backups beim Anbieter (täglich, 7 Sicherungen); steht fest im Text. */
 const DS_ANBIETER_TAGE = 7;
 
-/** Der Fuß jeder Seite: die Links „Datenschutz“ und „Impressum“ nebeneinander. */
-const DS_FUSS = '<footer class="seiten-fuss"><a href="/datenschutz">Datenschutz</a> · <a href="/impressum">Impressum</a></footer>';
+/** Fest am Ende des Fußes jeder Seite: wer die App entwickelt hat und der Link zum Quellcode. */
+const DS_ERSTELLER_FUSS = ' · Entwickelt von ' . NB_GEBAUT_VON . ' · <a href="https://github.com/Gegenschuss/kita-ampel" rel="noopener noreferrer">Quellcode auf GitHub</a>';
 
-/** Unten auf der Seite die Links „Datenschutz“ und „Impressum“, genau einmal. */
+/** Der Fuß jeder Seite: die Links „Datenschutz“ und „Impressum“ nebeneinander, dahinter Ersteller und Quellcode. */
+const DS_FUSS = '<footer class="seiten-fuss"><a href="/datenschutz">Datenschutz</a> · <a href="/impressum">Impressum</a>' . DS_ERSTELLER_FUSS . '</footer>';
+
+/** Unten auf der Seite die Links „Datenschutz“ und „Impressum“, dann Ersteller und Quellcode, alles genau einmal. */
 function dsFussLinks(string $html, string $was): void
 {
-    gleich(1, substr_count($html, DS_FUSS), $was . ': unten die Links „Datenschutz“ und „Impressum“');
+    gleich(1, substr_count($html, DS_FUSS), $was . ': unten die Links „Datenschutz“ und „Impressum“, Ersteller und Quellcode');
+    dsErsteller($html, $was);
+}
+
+/** Der Satz „Entwickelt von …“ und der Link zum Quellcode genau einmal, beides im Fuß. */
+function dsErsteller(string $html, string $was): void
+{
+    gleich(1, substr_count($html, 'Entwickelt von ' . NB_GEBAUT_VON), $was . ': „Entwickelt von …“ genau einmal');
+    gleich(1, substr_count($html, 'href="https://github.com/Gegenschuss/kita-ampel"'), $was . ': Link zum Quellcode genau einmal');
+    // Die Adresse sonst nur als Text im Lizenz-Satz (Seite „Datenschutz“), nirgends sonst.
+    gleich(0, substr_count(str_replace(e(Ansicht::LIZENZ_SATZ), '', dsOhneFuss($html)), 'https://github.com/Gegenschuss/kita-ampel'), $was . ': die Adresse sonst nur im Lizenz-Satz');
+    gleich(1, substr_count($html, DS_ERSTELLER_FUSS . '</footer>'), $was . ': beides am Ende des Fußes');
+}
+
+/** Die Seite ohne den Fuß (dort steht fest der volle Name, Ansicht::ERSTELLER). */
+function dsOhneFuss(string $html): string
+{
+    return (string) preg_replace('~<footer class="seiten-fuss">.*?</footer>~s', '', $html);
 }
 
 /** Die Seite „Impressum“ ohne Seitenaufruf. */
@@ -243,7 +263,7 @@ test('Datenschutz-Text: duzt, einfache Worte, Fachwörter erklärt, keine Daten 
     dsHilfen();
     $nb = neueApp();
     beispielKinder($nb, 3, 3, 3);
-    $jetzt = nb_jetzt();
+    $jetzt = nb_jetzt()->setTime(10, 0); // vor der Schließzeit, auch wenn der Test abends läuft
     $nb->ausloesen($jetzt->format('Y-m-d'), 'U3', 4, $jetzt);
     $nb->kommentarAnlegen($jetzt->format('Y-m-d'), 'Eltern von E01', 'Bis gleich', $jetzt, '203.0.113.7');
     $html = dsSeite($nb);
@@ -303,7 +323,7 @@ test('Datenschutz-Text: duzt, einfache Worte, Fachwörter erklärt, keine Daten 
     // Keine Struktur verraten den Inhalt: kein Name eines Kindes, aber auch kein Logo-Text in <main>.
     enthaelt('<a href="/">Zur Startseite</a>', $html, 'Zurück zur Startseite');
     enthaeltNicht('href="/datenschutz"', $html, 'Kein Link auf sich selbst');
-    enthaelt('</main><footer class="seiten-fuss"><a href="/impressum">Impressum</a></footer>', $html, 'Unten nur der Link „Impressum“');
+    enthaelt('</main><footer class="seiten-fuss"><a href="/impressum">Impressum</a>' . DS_ERSTELLER_FUSS . '</footer>', $html, 'Unten nur der Link „Impressum“');
 });
 
 test('Abschnitt Cookies: der Satz sagt nur etwas über Cookies anderer Firmen, nicht über alle Dienste', function (): void {
@@ -551,7 +571,10 @@ test('Mit gültigem Link: nb_g entsteht, jeder Schritt geht wie bisher; ohne gü
     }
     $kennung = $app->keks('e', 'nb_g');
     $seite = $app->anfrage('e', 'GET', '/');
-    gleich('', dsKeksZeile($seite, 'nb_g'), 'Die Kennung wird nicht neu gesetzt');
+    // Bei jeder Nutzung läuft das Cookie wieder Web::KEKS_TAGE Tage, mit derselben Kennung.
+    $wieder = dsKeksZeile($seite, 'nb_g');
+    enthaelt('Set-Cookie: nb_g=' . $kennung . ';', $wieder, 'Dieselbe Kennung, verlängert');
+    enthaelt('Max-Age=' . (Web::KEKS_TAGE * 86400), $wieder, 'Wieder Web::KEKS_TAGE Tage');
     gleich($kennung, $app->keks('e', 'nb_g'));
     dsFussLinks($seite['text'], 'Eltern-Seite: Link „Datenschutz“');
 
@@ -660,8 +683,9 @@ test('Leitung und Technik: frischer Browser ohne Cookies, Anmelden und schreiben
 // ------------------------------------------------------- Wer die App gebaut hat, keine KI, nichts nach außen
 
 /**
- * Wer die App gebaut hat, steht nicht im Code der App: unten auf „Datenschutz“ steht
- * nur ein eigener Satz der Kita (GEBAUT in kita.txt), ohne ihn kein Name. Die Tests
+ * Wer die App gebaut hat, steht im Code der App nur im Fuß jeder Seite (Ansicht::ERSTELLER,
+ * geprüft mit dsFussLinks); die Prüfungen hier lassen den Fuß weg. Unten auf „Datenschutz“
+ * steht sonst nur ein eigener Satz der Kita (GEBAUT in kita.txt), ohne ihn kein Name. Die Tests
  * nehmen den Satz der Beispiel-Fassung; der Satz mit dem vollen Namen (NB_GEBAUT_VON,
  * nur in den Tests und im README) dient als Beispiel eines Satzes, der den Namen nennt.
  */
@@ -669,11 +693,12 @@ define('DS_FEST', 'Diese App hat ' . NB_GEBAUT_VON . ' gebaut, mit Hilfe von KI.
 define('DS_VORNAME', explode(' ', NB_GEBAUT_VON)[0]);
 define('DS_KITA_SATZ', nb_env_lesen(kitaBeispiel() . '/kita.txt')['GEBAUT'] ?? '');
 const DS_KITA_NAME = 'Alex Beispiel';
-const DS_KI = 'Beim Programmieren der App hat eine KI geholfen. Die App selbst nutzt keine KI. Nach außen schickt sie nur zweierlei: bei Rot eine kurze Mitteilung über Ntfy, wenn die Leitung das eingeschaltet hat, und eine Mail mit dem Link des Tages an die Verteiler der Kita, wenn die Leitung sie abschickt. Darin stehen nur der Text der Leitung und der Link, nichts von dem, was du hier eingibst. An einen KI-Anbieter geht nichts.';
+const DS_KI = 'Beim Programmieren der App hat eine KI geholfen. Die App selbst nutzt keine KI. Nach außen schickt sie nur zweierlei: bei Rot eine kurze Mitteilung über Ntfy, wenn die Leitung das eingeschaltet hat, und eine Mail mit dem Link des Tages an die Verteiler der Kita, wenn die Leitung sie eingetragen hat. Darin stehen nur der Text der Leitung und der Link, nichts von dem, was du hier eingibst. An einen KI-Anbieter geht nichts.';
 
 /** Keine der Zeilen unten und kein Teil davon auf dieser Seite, auch nicht der Name. */
 function dsOhneZeilen(string $html, string $was): void
 {
+    $html = dsOhneFuss($html);
     foreach ([DS_FEST, DS_KITA_SATZ, DS_KI, NB_GEBAUT_VON, DS_VORNAME, DS_KITA_NAME, 'KI-Anbieter', 'mit Hilfe von KI'] as $nr => $teil) {
         wahr(stripos($html, $teil) === false, $was . ': Teil ' . ($nr + 1) . ' nur auf /datenschutz');
     }
@@ -695,10 +720,13 @@ function dsZeilenUnten(string $html, string $was, array $zeilen): void
         gleich(1, substr_count($html, $zeile), $was . ': Zeile ' . ($nr + 1) . ' genau einmal');
         $erwartet .= '<p class="leise">' . $zeile . '</p>';
     }
+    // Ganz zuletzt Lizenz und Quelltext.
+    $erwartet .= '<p class="leise">' . e(Ansicht::LIZENZ_SATZ) . '</p>';
     $erwartet .= '<p class="seiten-fuss"><a href="/">Zur Startseite</a></p></main>';
     enthaelt($erwartet, $html, $was . ': nach der letzten Karte, in dieser Reihenfolge, dann „Zur Startseite“');
     wahr(strrpos($html, '</section>') < strpos($html, $alle[0]), $was . ': keine Karte danach');
     $name = stripos(implode(' ', $zeilen), NB_GEBAUT_VON) !== false ? 1 : 0;
+    $html = dsOhneFuss($html);
     gleich($name, substr_count(strtolower($html), strtolower(NB_GEBAUT_VON)), $was . ': der volle Name ' . ($name === 1 ? 'genau einmal' : 'nicht'));
     gleich($name, substr_count(strtolower($html), strtolower(DS_VORNAME)), $was . ': der Vorname nur im vollen Namen');
 }
@@ -711,10 +739,11 @@ function dsVerantwortlich(string $html): string
     return substr($html, (int) $a, (int) strpos($html, '</section>', (int) $a) + 10 - (int) $a);
 }
 
-test('Wortlaut der Zeilen unten: kein fester Satz mit Namen im Code, KI-Satz, Satz der Beispiel-Fassung ohne den Namen', function (): void {
+test('Wortlaut der Zeilen unten: kein fester Satz mit Namen im Code (der Name nur einmal, im Fuß: Ansicht::ERSTELLER), KI-Satz, Satz der Beispiel-Fassung ohne den Namen', function (): void {
     wahr(!defined('Ansicht::GEBAUT_SATZ'), 'Kein fester Satz, wer die App gebaut hat');
-    foreach (['src/Ansicht.php', 'src/kern.php', 'src/Web.php', 'src/Notbetreuung.php'] as $datei) {
-        wahr(stripos((string) file_get_contents(nb_wurzel() . '/' . $datei), NB_GEBAUT_VON) === false, $datei . ': kein Name im Code der App');
+    foreach (['src/Ansicht.php', 'src/kern.php', 'src/Web.php', 'src/Notbetreuung.php', 'src/NotbetreuungAbholzeit.php', 'src/NotbetreuungTauschen.php', 'src/NotbetreuungElternLink.php', 'src/NotbetreuungBenachrichtigung.php'] as $datei) {
+        $erwartet = $datei === 'src/Ansicht.php' ? 1 : 0;
+        gleich($erwartet, substr_count(strtolower((string) file_get_contents(nb_wurzel() . '/' . $datei)), strtolower(NB_GEBAUT_VON)), $datei . ': der Name im Code der App ' . ($erwartet === 1 ? 'nur in Ansicht::ERSTELLER' : 'nicht'));
     }
     gleich(DS_KI, Ansicht::KI_SATZ, 'Wortlaut KI-Satz');
     wahr(DS_KITA_SATZ !== '' && strpos(DS_KITA_SATZ, DS_KITA_NAME) !== false, 'Die Beispiel-Fassung hat einen eigenen Satz mit erfundenem Namen');
@@ -865,7 +894,8 @@ function dsAussenMuster(): array
         '~\bcurl_[a-z_]+\s*\(~i' => 'curl',
         '~\b(?:p?fsockopen|stream_socket_client|socket_create|socket_connect|ftp_(?:ssl_)?connect|get_headers|dns_get_record|gethostbyname|SoapClient)\b~i' => 'Netz-Funktion',
         '~\bstream_context_create\s*\(~i' => 'Anfrage über einen Stream',
-        '~(?<![\w>:$])(?:mb_send_)?mail\s*\(~i' => 'mail(',
+        // Nach „ steht nie ein Aufruf: so darf ein Text die Karte „Mail (SMTP)“ der Technik nennen.
+        '~(?<![\w>:$„])(?:mb_send_)?mail\s*\(~iu' => 'mail(',
         '~(?<![\w>:$])(?:exec|shell_exec|system|passthru|proc_open|popen)\s*\(~i' => 'Programm starten',
         '~\b(?:file_get_contents|fopen|readfile|file|copy|include|include_once|require|require_once|simplexml_load_file|getimagesize|parse_ini_file)\s*\(?' . $adresse . '~i' => 'Laden einer Adresse',
         '~(?<![\w>:$])fetch\s*\((?!\s*[\'"`]/(?!/))~' => 'fetch( auf eine fremde Adresse',
@@ -957,6 +987,7 @@ test('Kein Aufruf nach außen im Code der App (src/, bin/, public/) außer je ei
         '<img class="logo" src="/logo.png" width="352" height="83">',
         '$zeilen = file($datei, FILE_IGNORE_NEW_LINES);',
         "'<p class=\"leise\">' . e(self::KI_SATZ) . '</p>'",
+        "'Trag bei „Mail (SMTP)“ den Mail-Server ein.',",
     ];
     foreach ($gut as $zeile) {
         gleich([], dsAussenTreffer('probe', $zeile), 'Kein Aufruf nach außen: ' . $zeile);
@@ -1004,8 +1035,9 @@ test('Kein Aufruf nach außen im Code der App (src/, bin/, public/) außer je ei
     gleich(1, count(dsAussenOhneAusnahme(dsAussenTreffer('src/Mail.php', $zweiter))), 'Anfrage über einen Stream in src/Mail.php fällt auf');
 
     // Links nach außen: genau die feste Liste, im Code an einer Stelle (Ansicht), sonst keine Adresse.
-    gleich(NB_LINKS_NACH_AUSSEN, [Ansicht::NTFY_SEITE, Ansicht::NTFY_GOOGLE_PLAY, Ansicht::NTFY_APP_STORE], 'Die Links im Code sind genau die feste Liste');
-    $erlaubt = array_merge(NB_LINKS_NACH_AUSSEN, ['https://ntfy.example.org']); // dazu nur das Beispiel im Feld der Technik
+    gleich(NB_LINKS_NACH_AUSSEN, [Ansicht::NTFY_SEITE, Ansicht::NTFY_GOOGLE_PLAY, Ansicht::NTFY_APP_STORE, Ansicht::QUELLCODE], 'Die Links im Code sind genau die feste Liste');
+    // Dazu nur das Beispiel im Feld der Technik (die Adresse des Quelltexts ist Ansicht::QUELLCODE, auch im Text von Ansicht::LIZENZ_SATZ).
+    $erlaubt = array_merge(NB_LINKS_NACH_AUSSEN, ['https://ntfy.example.org']);
     $adressen = [];
     foreach (['src', 'bin', 'public'] as $ordner) {
         $dateien = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($wurzel . '/' . $ordner, FilesystemIterator::SKIP_DOTS));
@@ -1025,11 +1057,15 @@ test('Kein Aufruf nach außen im Code der App (src/, bin/, public/) außer je ei
     }
     // Die Prüfung der Seiten: nur <a href> auf die Liste, mit rel="noopener noreferrer"; alles andere fällt auf.
     gleich([], fremdeVerweise(Ansicht::linkNachAussen(Ansicht::NTFY_GOOGLE_PLAY, 'Google Play') . Ansicht::linkNachAussen(Ansicht::NTFY_APP_STORE, 'App Store')
-        . Ansicht::linkNachAussen(Ansicht::NTFY_SEITE, 'ntfy.sh') . '<a href="/datenschutz">Datenschutz</a><img src="/logo.png">'), 'Die drei Links und eigene Adressen');
+        . Ansicht::linkNachAussen(Ansicht::NTFY_SEITE, 'ntfy.sh') . Ansicht::linkNachAussen(Ansicht::QUELLCODE, 'Quellcode auf GitHub')
+        . '<a href="/datenschutz">Datenschutz</a><img src="/logo.png">'), 'Die vier Links und eigene Adressen');
     foreach ([
         '<a href="https://example.org/" rel="noopener noreferrer">x</a>',
         '<a href="https://ntfy.sh">ohne rel</a>',
         '<a href="https://ntfy.sh/thema" rel="noopener noreferrer">anderer Pfad</a>',
+        '<a href="https://github.com/Gegenschuss/kita-ampel/issues" rel="noopener noreferrer">anderer Pfad</a>',
+        '<a href="https://github.com/" rel="noopener noreferrer">anderer Pfad</a>',
+        '<a href="https://github.com/Gegenschuss/kita-ampel">ohne rel</a>',
         '<a href="//ntfy.sh" rel="noopener noreferrer">ohne https</a>',
         '<img src="https://ntfy.sh">',
         '<link rel="stylesheet" href="https://ntfy.sh">',
@@ -1054,7 +1090,7 @@ test('/impressum ohne Seitenaufruf: leer der Satz VERANTWORTLICH_LEER, sonst das
     enthaelt('<header class="kopf"><h1>Impressum</h1></header>', $leer);
     enthaelt('<section class="karte datenschutz"><h2>Verantwortlich und Kontakt</h2><p>' . e(Ansicht::VERANTWORTLICH_LEER) . '</p></section>', $leer, 'Leer: Verweis auf die Leitung');
     enthaelt('<p class="seiten-fuss"><a href="/">Zur Startseite</a></p></main>', $leer, 'Zurück zur Startseite');
-    enthaelt('</main><footer class="seiten-fuss"><a href="/datenschutz">Datenschutz</a></footer>', $leer, 'Unten nur der Link „Datenschutz“');
+    enthaelt('</main><footer class="seiten-fuss"><a href="/datenschutz">Datenschutz</a>' . DS_ERSTELLER_FUSS . '</footer>', $leer, 'Unten nur der Link „Datenschutz“');
     enthaeltNicht('href="/impressum"', $leer, 'Kein Link auf sich selbst');
     enthaeltNicht('<form', $leer, 'Kein Formular');
     gleich([], fremdeVerweise($leer), 'Nichts nach außen');
@@ -1063,7 +1099,7 @@ test('/impressum ohne Seitenaufruf: leer der Satz VERANTWORTLICH_LEER, sonst das
     // Mit Kindern, einem Tag, einem Kommentar und weiteren Hinweisen: dieselbe Seite wie leer.
     $voll = neueApp();
     beispielKinder($voll, 4, 4, 6);
-    $jetzt = nb_jetzt();
+    $jetzt = nb_jetzt()->setTime(10, 0); // vor der Schließzeit, auch wenn der Test abends läuft
     $voll->ausloesen($jetzt->format('Y-m-d'), 'U3', 3, $jetzt);
     $voll->kommentarAnlegen($jetzt->format('Y-m-d'), 'Eltern von E01', 'Bis gleich', $jetzt);
     $voll->setzeDatenschutz('', 'Nur auf der Seite Datenschutz');
@@ -1146,8 +1182,8 @@ test('Impressum: der Link steht unten auf jeder Seite neben „Datenschutz“; d
     dsFussLinks($app->anfrage('g', 'GET', '/')['text'], 'Offene Ampel');
     dsFussLinks($app->anfrage('g', 'GET', '/l/ABCD-EFGH')['text'], 'Gesperrte Seite');
     dsFussLinks($app->anfrage('g', 'GET', '/gibt-es-nicht')['text'], 'Seite, die es nicht gibt');
-    enthaelt('<footer class="seiten-fuss"><a href="/impressum">Impressum</a></footer>', $app->anfrage('g', 'GET', '/datenschutz')['text'], 'Datenschutz: nur der Link „Impressum“');
-    enthaelt('<footer class="seiten-fuss"><a href="/datenschutz">Datenschutz</a></footer>', $app->anfrage('g', 'GET', '/impressum')['text'], 'Impressum: nur der Link „Datenschutz“');
+    enthaelt('<footer class="seiten-fuss"><a href="/impressum">Impressum</a>' . DS_ERSTELLER_FUSS . '</footer>', $app->anfrage('g', 'GET', '/datenschutz')['text'], 'Datenschutz: nur der Link „Impressum“');
+    enthaelt('<footer class="seiten-fuss"><a href="/datenschutz">Datenschutz</a>' . DS_ERSTELLER_FUSS . '</footer>', $app->anfrage('g', 'GET', '/impressum')['text'], 'Impressum: nur der Link „Datenschutz“');
     // Eltern mit Zugang.
     $app->mitZugang = true;
     dsFussLinks($app->anfrage('e', 'GET', '/?tag=' . seitenDatum())['text'], 'Eltern-Seite mit Zugang');
@@ -1166,4 +1202,51 @@ test('Impressum: der Link steht unten auf jeder Seite neben „Datenschutz“; d
     dsFussLinks($einst, 'Leitung, Einstellungen');
     enthaeltNicht('name="kontakt"', $einst, 'Kein Feld bei der Leitung');
     gleich('', $nb->datenschutzKontakt(), 'Nichts gespeichert');
+});
+
+test('Lizenz und Quelltext ganz unten (nur Text, kein Link); Link und Cookie gelten für die rote Strecke; nb_g auch auf den Anmelde-Seiten', function (): void {
+    dsHilfen();
+    $html = dsSeite(neueApp());
+    $text = dsText($html);
+    enthaelt('<p class="leise">Die App ist freie Software unter der Lizenz EUPL-1.2. Den Quelltext findest du unter https://github.com/Gegenschuss/kita-ampel.</p>', $html);
+    enthaeltNicht('href="https://github.com', dsOhneFuss($html), 'Im Text kein Link nach außen (der einzige steht im Fuß)');
+    enthaelt('Ein Link gilt für seinen Tag, der für morgen schon ab dem Vorabend; sind mehrere Tage hintereinander rot, auch über ein Wochenende, gilt er bis zum letzten davon.', $text);
+    enthaeltNicht('Jeder Link gilt nur für seinen Tag', $text, 'Der alte Satz');
+    enthaelt('Bis 24 Uhr am letzten Tag, für den der Link gilt.', $text);
+    enthaelt('der Zugang über den Link um 24 Uhr am letzten Tag, für den der Link gilt,', $text);
+    enthaeltNicht('Bis 24 Uhr an diesem Tag', $text, 'Der alte Satz');
+    enthaelt('Den Schutz der Formulare setzen auch die Anmelde-Seiten von Leitung und Technik, bei jedem, der sie öffnet.', $text);
+    enthaelt('Bei jedem Besuch wieder ' . Web::KEKS_TAGE . ' Tage.', $text);
+});
+
+test('Ersteller und Quellcode: fest unten auf jeder Seite (Eltern, Leitung, Aushang, Team, Technik, Fehler, Datenschutz, Impressum), je genau einmal, nur als Link', function (): void {
+    dsHilfen();
+    gleich('Entwickelt von ' . NB_GEBAUT_VON, Ansicht::ERSTELLER, 'Der Wortlaut, fest im Code');
+    gleich('https://github.com/Gegenschuss/kita-ampel', Ansicht::QUELLCODE, 'Die Adresse des Quellcodes');
+    // Jede Seite kommt aus Ansicht::rahmen: nur dort beginnt ein HTML-Dokument.
+    gleich(1, substr_count((string) file_get_contents(nb_wurzel() . '/src/Ansicht.php'), '<!doctype html>'), 'Ein Rahmen für alle Seiten');
+    $nb = neueApp();
+    beispielKinder($nb, 4, 4, 6);
+    $jetzt = nb_jetzt();
+    $heute = $jetzt->format('Y-m-d');
+    $ansicht = new Ansicht($nb, $jetzt, str_repeat('a', 64));
+    $seiten = [
+        'Eltern' => $ansicht->eltern('/', $heute, $heute, [], [], null),
+        'Eltern-Passwort' => $ansicht->elternPasswort('/', null),
+        'Leitung, Tag' => $ansicht->adminTag($heute, $heute, null, 'http://notbetreuung.test'),
+        'Aushang' => $ansicht->adminAushang('http://notbetreuung.test/'),
+        'Aushang ohne Adresse' => $ansicht->adminAushang(''),
+        'Team' => $ansicht->team(),
+        'Fehlerseite' => Ansicht::schlicht('Das hat nicht geklappt', 'Es ist ein Fehler aufgetreten.'),
+        'Datenschutz' => $ansicht->datenschutz(),
+        'Impressum' => $ansicht->impressum(),
+    ];
+    foreach ($seiten as $was => $html) {
+        dsErsteller($html, $was);
+        gleich([], fremdeVerweise($html), $was . ': nach außen nur die feste Liste, als Link');
+    }
+    // Beim Drucken (Aushang) fällt der Fuß weg, das Blatt bleibt, wie es war.
+    $css = (string) file_get_contents(nb_wurzel() . '/public/app.css');
+    $druck = strpos($css, '@media print {');
+    wahr($druck !== false && strpos($css, '.nicht-drucken, .seiten-fuss, .haus-fuss { display: none !important; }', (int) $druck) !== false, 'Der Fuß kommt nicht aufs Papier');
 });

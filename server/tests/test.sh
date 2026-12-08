@@ -65,7 +65,10 @@ printf 'apt-get %s\n' "\$*" >>"$PROTOKOLL"
 EOF
 # apt-cache policy wie auf Ubuntu: die Kandidaten-Version aus main (neuere Fassung in -updates und -security),
 # eine ältere Version aus universe, die nicht zählt. ATTRAPPE_OHNE_PAKET=NAME: das Paket fehlt;
-# ATTRAPPE_UNIVERSE=NAME: der Kandidat kommt aus universe; ATTRAPPE_INSTALLIERT=1: mit ***.
+# ATTRAPPE_UNIVERSE="NAME ...": der Kandidat dieser Pakete kommt aus universe, ATTRAPPE_MULTIVERSE="NAME ...":
+# aus multiverse; ATTRAPPE_INSTALLIERT=1: mit ***.
+# ATTRAPPE_VIEL=1: danach noch viele ältere Versionen (mehr als ein Pipe-Puffer), wie auf dem echten Server:
+# Wer die Ausgabe nicht ganz liest, lässt apt-cache an SIGPIPE enden.
 cat >"$ATTRAPPEN/apt-cache" <<'EOF'
 #!/usr/bin/env bash
 if [ "$2" = "${ATTRAPPE_OHNE_PAKET:-}" ]; then
@@ -73,7 +76,8 @@ if [ "$2" = "${ATTRAPPE_OHNE_PAKET:-}" ]; then
   exit 0
 fi
 bereich=main
-[ "$2" = "${ATTRAPPE_UNIVERSE:-}" ] && bereich=universe
+[[ " ${ATTRAPPE_UNIVERSE:-} " == *" $2 "* ]] && bereich=universe
+[[ " ${ATTRAPPE_MULTIVERSE:-} " == *" $2 "* ]] && bereich=multiverse
 stern="    "
 [ "${ATTRAPPE_INSTALLIERT:-0}" = 1 ] && stern=" ***"
 printf '%s:\n  Installed: (none)\n  Candidate: 1.2.3-1ubuntu1.2\n  Version table:\n' "$2"
@@ -83,6 +87,10 @@ printf '        500 http://security.ubuntu.com/ubuntu resolute-security/%s amd64
 [ "${ATTRAPPE_INSTALLIERT:-0}" = 1 ] && printf '        100 /var/lib/dpkg/status\n'
 printf '     1.2.3-1 500\n'
 printf '        500 http://archive.ubuntu.com/ubuntu resolute/universe amd64 Packages\n'
+if [ "${ATTRAPPE_VIEL:-0}" = 1 ]; then
+  # shellcheck disable=SC2046  # je Zahl eine Version
+  printf '     0.%s-1 100\n        100 http://archive.ubuntu.com/ubuntu resolute/universe amd64 Packages\n' $(seq 1 3000)
+fi
 EOF
 chmod +x "$ATTRAPPEN/apt-get" "$ATTRAPPEN/apt-cache"
 
@@ -109,6 +117,11 @@ mkdir -p "$REPO/public" "$REPO/server" "$REPO/privat"
   chmod 755 bin/lauf.sh
   echo 'intern' >LIESMICH.md
   echo 'skript' >server/irgendwas.sh
+  # Gehört nicht auf den Server:
+  mkdir -p tests docs kita-beispiel
+  echo '<?php' >tests/test_x.php
+  echo '<html>' >docs/index.html
+  echo 'NAME=Beispiel' >kita-beispiel/kita.txt
   printf 'privat/\n' >.gitignore
   git add -A
   git commit -q -m "Vorlage"
@@ -268,6 +281,20 @@ ENDE
   if [ -z "$unlesbar" ]; then ok "echtes rsync: nichts darin ist für andere unlesbar"; else fehl "echtes rsync: nichts darin ist für andere unlesbar" "$unlesbar"; fi
   pruefe "echtes rsync: server/ und *.md bleiben draußen" [ ! -e "$app_ordner/server" -a ! -e "$app_ordner/LIESMICH.md" ]
   pruefe "echtes rsync: die Fassung steht in VERSION" [ -s "$app_ordner/VERSION" ]
+  pruefe "echtes rsync: tests/, docs/ und kita-beispiel/ bleiben draußen" \
+    [ ! -e "$app_ordner/tests" -a ! -e "$app_ordner/docs" -a ! -e "$app_ordner/kita-beispiel" ]
+  # Zweiter Lauf auf einen Server, auf dem noch Reste liegen: von früher übertragene Doku und
+  # eine Datei, die es im Zweig nicht mehr gibt.
+  mkdir -p "$app_ordner/docs"
+  echo alt >"$app_ordner/docs/alt.html"
+  echo alt >"$app_ordner/weg.php"
+  leeren
+  (umask 077 && PATH="$ECHT/attrappen:$PATH" einspielen) >"$aus" 2>&1
+  pruefe "echtes rsync: zweiter Lauf läuft durch" [ $? -eq 0 ]
+  pruefe "echtes rsync: alte Dateien und alte Doku sind weg" [ ! -e "$app_ordner/weg.php" -a ! -e "$app_ordner/docs" ]
+  pruefe "echtes rsync: der Code ist noch da" [ -f "$app_ordner/public/index.php" ]
+  pruefe "echtes rsync: kein Zwischen-Ordner von --delay-updates bleibt liegen" [ -z "$(find "$app_ordner" -name '.~tmp~')" ]
+  pruefe "echtes rsync: in einem Zug (--delay-updates, --delete-after)" enthaelt "$PROTOKOLL" '^rsync .*--delay-updates --delete-after '
 else
   echo "  übersprungen: kein rsync für den Test der Rechte"
 fi
@@ -279,6 +306,15 @@ for boese in 'APP=../etc' 'APP=a b' 'SERVER=root@host;rm' 'DOMAIN=x.org/$(id)' '
   leeren
   REPO_ORDNER="$REPO" bash "$SERVER_ORDNER/einspielen.sh" --ziel "$schlecht_ziel" >"$aus" 2>&1 </dev/null
   pruefe "lehnt ab: $boese" [ $? -ne 0 ] && pruefe "  ohne etwas zu starten" [ ! -s "$PROTOKOLL" ]
+done
+
+pruefe "Dateirechte: .gitignore und die Beispiel-Zieldatei sind nicht ausführbar" \
+  [ ! -x "$SERVER_ORDNER/../.gitignore" -a ! -x "$SERVER_ORDNER/ziel.beispiel.env" ]
+
+for skript in einrichten.sh einspielen.sh; do
+  bash "$SERVER_ORDNER/$skript" --help >"$aus" 2>&1
+  pruefe "$skript --help: endet ohne Fehler" [ $? -eq 0 ] && pruefe "  und nennt --probe" enthaelt "$aus" '^  server/.* --probe '
+  pruefe "$skript --help: nur die Hilfe, kein Code" enthaelt_nicht "$aus" 'set -euo|^#!'
 done
 
 # ---------------------------------------------------------------------------
@@ -324,7 +360,8 @@ pruefe "Pfad des Schlüssels gilt ab dem Ordner der Ziel-Datei" enthaelt "$PROTO
 pruefe "nimmt die eigene Liste der bekannten Server" enthaelt "$PROTOKOLL" "^ssh .*UserKnownHostsFile=$Z2/ssh/bekannt "
 pruefe "lehnt unbekannte Server ab" enthaelt "$PROTOKOLL" '^ssh .*StrictHostKeyChecking=yes '
 pruefe "lässt die eigenen SSH-Einstellungen außen vor" enthaelt "$PROTOKOLL" '^ssh -F /dev/null '
-pruefe "andere können die Schlüssel-Datei danach nicht lesen" [ -z "$(find "$ARBEIT/ziel2/ssh/schluessel" -perm +077)" ]
+# Rechte aus ls -l statt find -perm +077 (nur BSD) oder -perm /077 (nur GNU): läuft auf macOS und Linux.
+pruefe "andere können die Schlüssel-Datei danach nicht lesen" [ "$(ls -l "$ARBEIT/ziel2/ssh/schluessel" | cut -c5-10)" = ------ ]
 
 leeren
 REPO_ORDNER="$REPO" bash "$SERVER_ORDNER/einspielen.sh" --ziel "$ZIEL2" >"$aus" 2>&1
@@ -353,32 +390,263 @@ OS_RELEASE_DATEI="$OS" ROOT_SCHLUESSEL_DATEI="$ARBEIT/leer" \
 pruefe "server-einrichten: Probelauf läuft durch" [ $? -eq 0 ]
 pruefe "server-einrichten: Probelauf ändert nichts" enthaelt_nicht "$PROTOKOLL" '^(apt-get|systemctl|ufw|useradd|timedatectl set|a2en|a2dis|apache2ctl)'
 pruefe "server-einrichten: zeigt die Firewall-Schritte" enthaelt "$aus" 'würde ausführen: ufw allow 443/tcp'
+pruefe "Firewall: Freigaben, dann Vorgabe eingehend zu und ausgehend frei, dann einschalten" \
+  bash -c '[ "$(grep "würde ausführen: ufw " "$1" | sed "s/.*würde ausführen: //" | tr "\n" ";")" = "ufw allow 22/tcp;ufw allow 80/tcp;ufw allow 443/tcp;ufw default deny incoming;ufw default allow outgoing;ufw --force enable;" ]' _ "$aus"
+pruefe "Firewall: kein UDP offen (Apache bietet kein HTTP/3)" enthaelt_nicht "$aus" 'ufw allow .*udp'
 pruefe "server-einrichten: sperrt das Passwort nicht ohne hinterlegten Schlüssel" enthaelt_nicht "$aus" '10-apps.conf'
 pruefe "server-einrichten: begrenzt das Protokoll des Servers" enthaelt "$aus" 'würde schreiben: /etc/systemd/journald\.conf\.d/50-apps\.conf$'
 pruefe "server-einrichten: schreibt die Einstellung für alle Apps (Apache)" enthaelt "$aus" 'würde schreiben: /etc/apache2/conf-available/apps\.conf$'
 pruefe "server-einrichten: zeigt die Pakete aus main" enthaelt "$aus" '^  apache2: 1\.2\.3-1ubuntu1\.2 \(main\)$'
-pruefe "server-einrichten: php-fpm aus main" enthaelt "$aus" '^  php-fpm: 1\.2\.3-1ubuntu1\.2 \(main\)$'
+pruefe "server-einrichten: php8.5-fpm aus main" enthaelt "$aus" '^  php8\.5-fpm: 1\.2\.3-1ubuntu1\.2 \(main\)$'
+cp "$aus" "$ARBEIT/aus-einrichten"
+EINRICHTEN="$SERVER_ORDNER/remote/server-einrichten.sh"
+
+# Auf dem echten Server (Ubuntu 26.04) ist die Ausgabe von apt-cache policy länger als ein Pipe-Puffer.
+# Liest das Skript sie nicht ganz, endet apt-cache an SIGPIPE, und mit pipefail bricht es ohne Meldung ab.
+ATTRAPPE_VIEL=1 OS_RELEASE_DATEI="$OS" ROOT_SCHLUESSEL_DATEI="$ARBEIT/leer" \
+  bash "$EINRICHTEN" --probe >"$aus" 2>&1
+pruefe "server-einrichten: Probelauf läuft auch bei langer Ausgabe von apt-cache durch" [ $? -eq 0 ]
+pruefe "  und zeigt alle Pakete aus main" \
+  [ "$(grep -c '^  [a-z0-9.+-]*: 1\.2\.3-1ubuntu1\.2 (main)$' "$aus")" -eq "$(sed -n 's/^PAKETE="\(.*\)"$/\1/p' "$EINRICHTEN" | wc -w)" ]
+for skript in server-einrichten.sh app-anlegen.sh; do
+  pruefe "$skript: keine Leitung, deren Leser früh endet (awk mit exit, head, grep -q)" \
+    enthaelt_nicht "$SERVER_ORDNER/remote/$skript" '\|[[:space:]]*(awk[^|]*[{;[:space:]]exit[[:space:]}]|head([[:space:]]|$)|grep[[:space:]]+-[[:alpha:]]*[qm])'
+done
+# Die Prüfungen unten lesen die Ausgabe des ersten Probelaufs.
+cp "$ARBEIT/aus-einrichten" "$aus"
+
+# Die Skripte kommen über die Verbindung (bash -s). Kommt nur ein Teil an, läuft nichts davon.
+aus_stdin="$ARBEIT/aus-stdin"
+for skript in server-einrichten.sh app-anlegen.sh; do
+  datei="$SERVER_ORDNER/remote/$skript"
+  angaben=(--probe)
+  [ "$skript" = app-anlegen.sh ] && angaben=(--probe --name beispiel-app --domain app.example.org)
+  pruefe "$skript: letzte Zeile startet haupt()" [ "$(tail -1 "$datei")" = 'haupt "$@"' ]
+  leeren
+  OS_RELEASE_DATEI="$OS" ROOT_SCHLUESSEL_DATEI="$ARBEIT/leer" bash -s -- "${angaben[@]}" <"$datei" >"$aus_stdin" 2>&1
+  pruefe "$skript: läuft über stdin (bash -s) ganz durch" [ $? -eq 0 ]
+  for teil in 2 3 4; do
+    zeilen=$(($(wc -l <"$datei") * (teil - 1) / teil))
+    leeren
+    head -n "$zeilen" "$datei" |
+      OS_RELEASE_DATEI="$OS" ROOT_SCHLUESSEL_DATEI="$ARBEIT/leer" bash -s -- "${angaben[@]}" >"$aus_stdin" 2>&1
+    pruefe "$skript: nur $zeilen Zeilen angekommen: läuft nicht, führt nichts aus" \
+      [ $? -ne 0 -a ! -s "$PROTOKOLL" ] && pruefe "  und zeigt keinen Schritt" enthaelt_nicht "$aus_stdin" '^(== |PROBELAUF|  würde)'
+  done
+done
+APACHE_MODULE="$(sed -n 's/^APACHE_MODULE="\(.*\)"$/\1/p' "$EINRICHTEN")"
 pruefe "server-einrichten: Module für mpm_event, PHP über FPM, mod_md, TLS, Kopfzeilen, Umschreiben" \
-  enthaelt "$aus" 'würde ausführen: a2enmod -q mpm_event proxy_fcgi md ssl headers rewrite reqtimeout$'
+  enthaelt "$aus" 'würde ausführen: a2enmod -q mpm_event( [a-z_]+)* proxy_fcgi( [a-z_]+)*$'
+pruefe "server-einrichten: schaltet genau die Liste APACHE_MODULE ein" enthaelt "$aus" "würde ausführen: a2enmod -q $APACHE_MODULE\$"
+pruefe "server-einrichten: APACHE_MODULE enthält alles, was apps.conf und die Seiten der Apps brauchen" \
+  bash -c 'for m in mpm_event authz_core dir alias headers rewrite ssl proxy proxy_fcgi reqtimeout socache_shmcb md mime setenvif; do [[ " $1 " == *" $m "* ]] || exit 1; done' _ "$APACHE_MODULE"
+pruefe "server-einrichten: ohne Ordner mods-enabled schaltet es nichts aus" enthaelt_nicht "$aus" 'a2dismod'
+# Wie früher die Admin-Schnittstelle von Caddy: Apache verrät nichts über
+# sich, solange status und info aus sind und keine Seite sie aufruft.
+pruefe "Apache: status und info bleiben aus (kein /server-status, kein /server-info)" \
+  bash -c '[[ " $1 " != *" status "* && " $1 " != *" info "* ]]' _ "$APACHE_MODULE"
+pruefe "Apache: keine Skript-Zeile nennt server-status oder server-info" \
+  bash -c '! grep -Eq "server-(status|info)" "$1" "$2"' _ "$EINRICHTEN" "$SERVER_ORDNER/remote/app-anlegen.sh"
+pruefe "Apache: kein HTTP/3 und kein Alt-Svc angeboten" \
+  bash -c '! grep -Eqi "alt-svc|quic|^[[:space:]]*Protocols" "$1" "$2"' _ "$EINRICHTEN" "$SERVER_ORDNER/remote/app-anlegen.sh"
+
 pruefe "server-einrichten: kein gemeinsames Zugriffsprotokoll" enthaelt "$aus" 'würde ausführen: a2disconf -q other-vhosts-access-log$'
 pruefe "server-einrichten: keine Standard-Seite" enthaelt "$aus" 'würde ausführen: a2dissite -q 000-default$'
 pruefe "server-einrichten: Timer zum nächtlichen Neuladen" enthaelt "$aus" 'würde schreiben: /etc/systemd/system/apps-apache-neuladen\.timer$'
 PAKETE_ZEILE="$(grep '^PAKETE=' "$SERVER_ORDNER/remote/server-einrichten.sh")"
-pruefe "server-einrichten: installiert apache2 und php-fpm" enthaelt "$SERVER_ORDNER/remote/server-einrichten.sh" '^PAKETE="apache2 php-fpm '
+pruefe "server-einrichten: installiert apache2 und php8.5-fpm" enthaelt "$SERVER_ORDNER/remote/server-einrichten.sh" '^PAKETE="apache2 php8\.5-fpm '
+pruefe "server-einrichten: php8.5-intl für die NFC-Angleichung der Namen" enthaelt "$SERVER_ORDNER/remote/server-einrichten.sh" '^PAKETE=".* php8\.5-intl( |")'
+pruefe "server-einrichten: php8.5-mbstring" enthaelt "$SERVER_ORDNER/remote/server-einrichten.sh" '^PAKETE=".* php8\.5-mbstring( |")'
+PAKETE_WOERTER="$(tr -d '"' <<<"${PAKETE_ZEILE#PAKETE=}")"
+pruefe "server-einrichten: php-cli und php-sqlite3 bleiben" \
+  bash -c '[[ " $1 " == *" php-cli "* && " $1 " == *" php-sqlite3 "* ]]' _ "$PAKETE_WOERTER"
+pruefe "server-einrichten: keine Metapakete php-fpm, php-mbstring, php-intl mehr (sie liegen in universe)" \
+  bash -c '[[ " $1 " != *" php-fpm "* && " $1 " != *" php-mbstring "* && " $1 " != *" php-intl "* ]]' _ "$PAKETE_WOERTER"
 pruefe "server-einrichten: kein Certbot, kein mod_php, kein Caddy" \
   bash -c '[[ "$1" != *certbot* && "$1" != *libapache2-mod-php* && "$1" != *caddy* ]]' _ "$PAKETE_ZEILE"
+
+# Ein Apache wie von Ubuntu: neben den gebrauchten Modulen sind status, autoindex und andere an,
+# dazu mod_php mit mpm_prefork (wie nach einem früheren libapache2-mod-php).
+MODS="$ARBEIT/mods-enabled"
+mkdir -p "$MODS"
+for m in $APACHE_MODULE access_compat auth_basic authn_core authn_file authz_host authz_user autoindex deflate env filter negotiation status php8.4 mpm_prefork; do
+  [ "$m" = mpm_event ] || touch "$MODS/$m.load"
+done
+touch "$MODS/status.conf" "$MODS/autoindex.conf"
+leeren
+MODULE_AN="$MODS" OS_RELEASE_DATEI="$OS" ROOT_SCHLUESSEL_DATEI="$ARBEIT/leer" \
+  bash "$EINRICHTEN" --probe >"$aus" 2>&1
+pruefe "Module: Probelauf läuft durch" [ $? -eq 0 ]
+pruefe "Module: Probelauf ändert nichts" enthaelt_nicht "$PROTOKOLL" '^(a2en|a2dis)'
+for m in status autoindex negotiation auth_basic authn_core authn_file authz_host authz_user access_compat env deflate filter; do
+  pruefe "Module: schaltet $m aus" enthaelt "$aus" "würde ausführen: a2dismod -q -f $m\$"
+done
+pruefe "Module: schaltet mod_php und mpm_prefork aus" \
+  bash -c 'grep -q "a2dismod -q php8\.4$" "$1" && grep -q "a2dismod -q mpm_prefork$" "$1"' _ "$aus"
+for m in $APACHE_MODULE; do
+  pruefe "Module: lässt $m an" enthaelt_nicht "$aus" "a2dismod -q( -f)? $m\$"
+done
+pruefe "Module: schaltet jedes nur einmal aus" [ -z "$(grep 'a2dismod' "$aus" | sort | uniq -d)" ]
+zeile_mpm="$(grep -n 'a2dismod -q mpm_prefork$' "$aus" | cut -d: -f1)"
+zeile_an="$(grep -n 'würde ausführen: a2enmod ' "$aus" | cut -d: -f1)"
+zeile_status="$(grep -n 'a2dismod -q -f status$' "$aus" | cut -d: -f1)"
+pruefe "Module: nie ohne MPM (prefork aus, gleich danach mpm_event an, erst dann die übrigen aus)" \
+  bash -c '[ -n "$1" ] && [ -n "$2" ] && [ -n "$3" ] && [ $(($1 + 1)) -eq "$2" ] && [ "$2" -lt "$3" ]' _ "$zeile_mpm" "$zeile_an" "$zeile_status"
+
+# Ein Modul, an dem ein anderes hängt, lehnt a2dismod zuerst ab; das Skript versucht es in einer
+# zweiten Runde (echter Lauf, nur mit Attrappen: läuft nicht als root, deshalb als Ausschnitt).
+AUS_TEIL="$ARBEIT/module-aus.sh"
+{
+  printf 'set -euo pipefail\nPROBE=0\nAPACHE_MODULE="%s"\nMODULE_AN="%s"\n' "$APACHE_MODULE" "$MODS"
+  printf 'sag() { printf "%%s\\n" "$*"; }\nabbruch() { printf "ABBRUCH: %%s\\n" "$*" >&2; exit 1; }\ntu() { "$@"; }\n'
+  awk '/^aus_liste=\(\)$/ {an=1} an {print} an && /^done$/ {exit}' "$EINRICHTEN"
+} >"$AUS_TEIL"
+attrappe a2dismod 'if [ "${!#}" = authn_core ] && [ ! -e "'"$ARBEIT"'/authn-weg" ]; then touch "'"$ARBEIT"'/authn-weg"; exit 1; fi'
+leeren
+PATH="$ATTRAPPEN:$PATH" bash "$AUS_TEIL" >"$aus" 2>&1
+pruefe "Module: zweite Runde für ein abgelehntes Modul läuft durch" [ $? -eq 0 ]
+pruefe "Module: authn_core zweimal versucht, status einmal" \
+  [ "$(grep -c '^a2dismod -q -f authn_core$' "$PROTOKOLL")" -eq 2 -a "$(grep -c '^a2dismod -q -f status$' "$PROTOKOLL")" -eq 1 ]
+attrappe a2dismod 'case "${!#}" in env) exit 1 ;; esac'
+leeren
+PATH="$ATTRAPPEN:$PATH" bash "$AUS_TEIL" >"$aus" 2>&1
+pruefe "Module: bricht ab, wenn eines nie ausgeht" [ $? -ne 0 ]
+pruefe "  und nennt es" enthaelt "$aus" '^ABBRUCH: .*: env \(a2dismod'
+# Wie Ubuntu: ein „wichtiges“ Modul (env) schaltet a2dismod nur mit -f aus; ohne -f fragt es nach
+# und lehnt ohne Eingabe ab.
+attrappe a2dismod 'case " $* " in *" -f "*) ;; *) [ "${!#}" = env ] && exit 1 ;; esac'
+leeren
+PATH="$ATTRAPPEN:$PATH" bash "$AUS_TEIL" >"$aus" 2>&1
+pruefe "Module: schaltet ein „wichtiges“ Modul (env) mit -f aus und läuft durch" [ $? -eq 0 ]
+pruefe "  und ruft a2dismod für env mit -f" enthaelt "$PROTOKOLL" '^a2dismod -q -f env$'
+attrappe a2dismod
+
+# SSH: der echte Lauf des Abschnitts (als Ausschnitt, mit eigenem Ordner statt /etc/ssh/sshd_config.d).
+# sshd -t endet mit ATTRAPPE_SSHD_T; sshd -T zeigt die Werte aus ATTRAPPE_SSHD_PW (Vorgabe no).
+SSH_TEIL="$ARBEIT/ssh-teil.sh"
+{
+  printf 'set -euo pipefail\nPROBE=0\nSSHD_ORDNER="%s"\nROOT_SCHLUESSEL_DATEI="%s"\n' "$ARBEIT/sshd.d" "$ARBEIT/schluessel-root"
+  awk '/^sag\(\)/ {print} /^abbruch\(\) \{$/,/^}$/ {print} /^schreibe\(\) \{$/,/^}$/ {print}' "$EINRICHTEN"
+  awk '/^ssh_datei=/ {an=1} an {print} an && /^fi$/ {exit}' "$EINRICHTEN"
+} >"$SSH_TEIL"
+printf 'ssh-ed25519 AAAABEISPIEL test\n' >"$ARBEIT/schluessel-root"
+attrappe sshd 'case "$1" in
+  -t) exit "${ATTRAPPE_SSHD_T:-0}" ;;
+  -T) printf "port 22\npasswordauthentication %s\nkbdinteractiveauthentication no\npermitrootlogin without-password\n" "${ATTRAPPE_SSHD_PW:-no}"
+      if [ "${ATTRAPPE_SSHD_VIEL:-0}" = 1 ]; then printf "subsystem sftp-%s /usr/lib/openssh/sftp-server\n" $(seq 1 6000); fi ;;
+esac'
+ssh_lauf() { PATH="$ATTRAPPEN:$PATH" bash "$SSH_TEIL" >"$aus" 2>&1; }
+SSHD_D="$ARBEIT/sshd.d"
+
+mkdir -p "$SSHD_D"
+leeren
+ssh_lauf
+pruefe "SSH: läuft durch, wenn sshd -T die Werte zeigt" [ $? -eq 0 ]
+pruefe "SSH: schreibt die Datei" enthaelt "$SSHD_D/10-apps.conf" '^PasswordAuthentication no$'
+pruefe "SSH: lädt neu und prüft danach mit sshd -T" \
+  bash -c 'r=$(grep -n "^systemctl try-reload-or-restart ssh" "$1" | head -1 | cut -d: -f1); t=$(grep -n "^sshd -T" "$1" | tail -1 | cut -d: -f1); [ -n "$r" ] && [ -n "$t" ] && [ "$r" -lt "$t" ]' _ "$PROTOKOLL"
+pruefe "SSH: meldet die wirksame Einstellung" enthaelt "$aus" 'wirksam \(sshd -T\)'
+
+# Die Prüfung von sshd -T darf nicht an der Länge der Ausgabe scheitern (grep -q endet beim ersten Treffer).
+leeren
+ATTRAPPE_SSHD_VIEL=1 ssh_lauf
+pruefe "SSH: läuft auch bei langer Ausgabe von sshd -T durch" [ $? -eq 0 ]
+pruefe "  ohne Abbruch" enthaelt_nicht "$aus" '^ABBRUCH'
+pruefe "SSH: keine Sicherungs-Datei bleibt liegen" [ -z "$(ls -A "$SSHD_D" | grep -v '^10-apps\.conf$')" ]
+
+printf '# alte Fassung\nPasswordAuthentication no\n' >"$SSHD_D/10-apps.conf"
+leeren
+ATTRAPPE_SSHD_PW=yes ssh_lauf
+pruefe "SSH: bricht ab, wenn nach dem Neuladen doch Passwörter gelten" [ $? -ne 0 ]
+pruefe "  und nennt die Einstellung" enthaelt "$aus" '^ABBRUCH: .*PasswordAuthentication'
+pruefe "  und legt die alte Datei zurück" enthaelt "$SSHD_D/10-apps.conf" '^# alte Fassung$'
+pruefe "  und lädt damit neu" [ "$(grep -c '^systemctl try-reload-or-restart ssh' "$PROTOKOLL")" -eq 2 ]
+pruefe "  und lässt keine Sicherungs-Datei liegen" [ -z "$(ls -A "$SSHD_D" | grep -v '^10-apps\.conf$')" ]
+
+rm -f "$SSHD_D/10-apps.conf"
+leeren
+ATTRAPPE_SSHD_PW=yes ssh_lauf
+pruefe "SSH: ohne alte Datei wird die neue bei Fehler entfernt" [ $? -ne 0 -a ! -e "$SSHD_D/10-apps.conf" ]
+
+printf '# alte Fassung\n' >"$SSHD_D/10-apps.conf"
+leeren
+ATTRAPPE_SSHD_T=1 ssh_lauf
+pruefe "SSH: bricht ab, wenn sshd -t die Datei ablehnt" [ $? -ne 0 ]
+pruefe "  und lädt dann nicht neu" enthaelt_nicht "$PROTOKOLL" '^systemctl '
+pruefe "  und legt die alte Datei zurück" enthaelt "$SSHD_D/10-apps.conf" '^# alte Fassung$'
+attrappe sshd
+
+# Sicherheits-Updates von selbst (unattended-upgrades), Neustart um NEUSTART_UM.
+apt_text() {
+  # apt_text DATEI: der Text, den das Skript in /etc/apt/apt.conf.d/DATEI schreibt
+  local text
+  text="$(awk -v m="/etc/apt/apt.conf.d/$1 644" 'index($0, m) {an=1; next} an && /^EOF$/ {exit} an {print}' "$EINRICHTEN")"
+  NEUSTART_UM="$(sed -n 's/^NEUSTART_UM="\(.*\)"$/\1/p' "$EINRICHTEN")" bash -c 'eval "cat <<EOF
+$1
+EOF"' _ "$text"
+}
+AUTO="$ARBEIT/20auto-upgrades"
+WARTUNG="$ARBEIT/52apps-wartung"
+apt_text 20auto-upgrades >"$AUTO"
+apt_text 52apps-wartung >"$WARTUNG"
+NEUSTART_EINRICHTEN="$(sed -n 's/^NEUSTART_UM="\(.*\)"$/\1/p' "$EINRICHTEN")"
+pruefe "Updates: unattended-upgrades steht in der Paketliste" enthaelt "$EINRICHTEN" '^PAKETE=".* unattended-upgrades( |")'
+pruefe "Updates: Probelauf schreibt 20auto-upgrades und 52apps-wartung" \
+  bash -c 'grep -q "würde schreiben: /etc/apt/apt.conf.d/20auto-upgrades$" "$1" && grep -q "würde schreiben: /etc/apt/apt.conf.d/52apps-wartung$" "$1"' _ "$ARBEIT/aus-einrichten"
+pruefe "Updates: Paketlisten täglich auffrischen" enthaelt "$AUTO" '^APT::Periodic::Update-Package-Lists "1";$'
+pruefe "Updates: unattended-upgrades läuft täglich" enthaelt "$AUTO" '^APT::Periodic::Unattended-Upgrade "1";$'
+# Die Vorgabe von Ubuntu (50unattended-upgrades) nimmt -security aus allen Bereichen, also auch die
+# Ausnahmen aus universe. Das Skript darf die Herkunft nicht einschränken.
+pruefe "Updates: das Skript schränkt die Herkunft der Updates nicht ein (kein Allowed-Origins, Origins-Pattern)" \
+  enthaelt_nicht "$EINRICHTEN" 'Allowed-Origins|Origins-Pattern|Package-Blacklist|Package-Whitelist'
+pruefe "Updates: Neustart, wenn nötig" enthaelt "$WARTUNG" '^Unattended-Upgrade::Automatic-Reboot "true";$'
+pruefe "Updates: Neustart um NEUSTART_UM ($NEUSTART_EINRICHTEN)" \
+  enthaelt "$WARTUNG" "^Unattended-Upgrade::Automatic-Reboot-Time \"$NEUSTART_EINRICHTEN\";\$"
+pruefe "Updates: NEUSTART_UM ist eine Uhrzeit" bash -c '[[ "$1" =~ ^[0-2][0-9]:[0-5][0-9]$ ]]' _ "$NEUSTART_EINRICHTEN"
+pruefe "server/README.md: nennt die Uhrzeit des Neustarts" enthaelt "$SERVER_ORDNER/README.md" "nachts um $NEUSTART_EINRICHTEN neu"
 
 leeren
 ATTRAPPE_INSTALLIERT=1 OS_RELEASE_DATEI="$OS" ROOT_SCHLUESSEL_DATEI="$ARBEIT/leer" \
   bash "$SERVER_ORDNER/remote/server-einrichten.sh" --probe >"$aus" 2>&1
 pruefe "server-einrichten: installierte Fassung (***, dpkg/status) zählt als main" [ $? -eq 0 ]
 
-for paket in apache2 php-fpm sqlite3; do
+# Nur die feste Ausnahmeliste darf aus universe kommen; jedes andere Paket nicht, auch keines von PHP.
+for paket in apache2 php8.5-mbstring php-cli php-sqlite3 sqlite3; do
   leeren
   ATTRAPPE_UNIVERSE="$paket" OS_RELEASE_DATEI="$OS" ROOT_SCHLUESSEL_DATEI="$ARBEIT/leer" \
     bash "$SERVER_ORDNER/remote/server-einrichten.sh" --probe >"$aus" 2>&1
   pruefe "server-einrichten: bricht ab, wenn $paket aus universe käme (auch im Probelauf)" [ $? -ne 0 ]
   pruefe "  und nennt Paket und Bereich" enthaelt "$aus" "^ABBRUCH: .* $paket \\(universe\\)"
+  pruefe "  und richtet nichts ein" enthaelt_nicht "$aus" 'apt-get install|a2enmod'
+done
+
+# php8.5-fpm und php8.5-intl gibt es auf Ubuntu 26.04 nur in universe (gleiches Quellpaket php8.5 wie
+# php8.5-cli aus main). Sie sind als Ausnahme zugelassen, die Ausgabe nennt das.
+leeren
+ATTRAPPE_UNIVERSE="php8.5-fpm php8.5-intl" OS_RELEASE_DATEI="$OS" ROOT_SCHLUESSEL_DATEI="$ARBEIT/leer" \
+  bash "$SERVER_ORDNER/remote/server-einrichten.sh" --probe >"$aus" 2>&1
+pruefe "server-einrichten: php8.5-fpm und php8.5-intl aus universe sind zugelassen (Probelauf läuft durch)" [ $? -eq 0 ]
+pruefe "  ohne Abbruch" enthaelt_nicht "$aus" '^ABBRUCH'
+for paket in php8.5-fpm php8.5-intl; do
+  pruefe "  und nennt die Ausnahme für $paket" enthaelt "$aus" "^  $paket: 1\\.2\\.3-1ubuntu1\\.2 \\(universe, zugelassen: .*\\)\$"
+done
+pruefe "  und installiert weiter" enthaelt "$aus" 'würde ausführen: env DEBIAN_FRONTEND=noninteractive apt-get install -y -q apache2 php8\.5-fpm '
+pruefe "  die übrigen Pakete stehen als main da" enthaelt "$aus" '^  php8\.5-mbstring: 1\.2\.3-1ubuntu1\.2 \(main\)$'
+
+leeren
+ATTRAPPE_UNIVERSE="php8.5-fpm php8.5-intl apache2" OS_RELEASE_DATEI="$OS" ROOT_SCHLUESSEL_DATEI="$ARBEIT/leer" \
+  bash "$SERVER_ORDNER/remote/server-einrichten.sh" --probe >"$aus" 2>&1
+pruefe "server-einrichten: Ausnahme plus ein anderes Paket aus universe bricht ab" [ $? -ne 0 ]
+pruefe "  und nennt nur das andere Paket" \
+  bash -c 'grep -Eq "^ABBRUCH: .* apache2 \(universe\)" "$1" && ! grep -Eq "^ABBRUCH: .*php8\.5-(fpm|intl)" "$1"' _ "$aus"
+pruefe "  und richtet nichts ein" enthaelt_nicht "$aus" 'apt-get install|a2enmod'
+
+for paket in php8.5-fpm php8.5-intl; do
+  leeren
+  ATTRAPPE_MULTIVERSE="$paket" OS_RELEASE_DATEI="$OS" ROOT_SCHLUESSEL_DATEI="$ARBEIT/leer" \
+    bash "$SERVER_ORDNER/remote/server-einrichten.sh" --probe >"$aus" 2>&1
+  pruefe "server-einrichten: bricht ab, wenn $paket aus multiverse käme (die Ausnahme gilt nur für universe)" [ $? -ne 0 ]
+  pruefe "  und nennt Paket und Bereich" enthaelt "$aus" "^ABBRUCH: .* $paket \\(multiverse\\)"
   pruefe "  und richtet nichts ein" enthaelt_nicht "$aus" 'apt-get install|a2enmod'
 done
 
@@ -504,6 +772,8 @@ pruefe "Apache: zwei Seiten, beide mit dem Namen der Adresse" [ "$(grep -c '^	Se
 pruefe "Apache: TLS an" enthaelt "$SEITE" '^	SSLEngine on$'
 pruefe "Apache: kein eigenes Zertifikat (mod_md, kein Certbot)" enthaelt_nicht "$SEITE" 'SSLCertificate|letsencrypt/live|certbot'
 pruefe "Apache: HSTS" enthaelt "$SEITE" '^	Header always set Strict-Transport-Security "max-age=[0-9]{8,}"$'
+pruefe "Apache: HSTS nur einmal (die der App wird ersetzt, nicht ergänzt)" \
+  bash -c '[ "$(grep -c "Strict-Transport-Security" "$1")" -eq 2 ] && grep -q "^	Header onsuccess unset Strict-Transport-Security$" "$1" && ! grep -Eq "Header (always )?(add|append|merge) Strict" "$1"' _ "$SEITE"
 pruefe "Apache: im Netz nur public/" enthaelt "$SEITE" '^	DocumentRoot /srv/apps/beispiel-app/app/public$'
 pruefe "Apache: Rechte nur für public/" [ "$(grep -c 'Require all granted' "$SEITE")" = 1 ]
 pruefe "Apache: der Ordner-Abschnitt ist public/" enthaelt "$SEITE" '^	<Directory /srv/apps/beispiel-app/app/public>$'
@@ -536,8 +806,13 @@ pruefe "Apache für alle Apps: mit MAIL die Kontakt-Adresse" enthaelt "$APPS_CON
 pruefe "Apache für alle Apps: Fristen für Handschlag, Kopfzeilen und Inhalt" enthaelt "$APPS_CONF" '^RequestReadTimeout handshake=10 header=10 body=30$'
 pruefe "Apache für alle Apps: auf eine Antwort höchstens 2 min" enthaelt "$APPS_CONF" '^Timeout 120$'
 pruefe "Apache für alle Apps: kein Zugriffsprotokoll" enthaelt_nicht "$APPS_CONF" 'CustomLog|TransferLog'
-pruefe "Apache für alle Apps: Zertifikate dort, wo app-anlegen.sh wartet" \
-  bash -c 'grep -q "^MDStoreDir /etc/apache2/md$" "$1" && grep -q "md/domains/\$DOMAIN/pubcert.pem" "$2"' _ "$APPS_CONF" "$ANLEGEN"
+# Ubuntu startet Apache mit ProtectSystem=full: /etc ist für Apache schreibgeschützt, mod_md braucht
+# einen beschreibbaren Speicher, sonst startet Apache nicht (configtest meldet trotzdem Syntax OK).
+MD_SPEICHER="$(sed -n 's/^MDStoreDir \(.*\)$/\1/p' "$APPS_CONF")"
+pruefe "Apache für alle Apps: Zertifikatsspeicher von mod_md nicht unter /etc ($MD_SPEICHER)" \
+  bash -c '[[ "$1" == /* && "$1" != /etc && "$1" != /etc/* ]]' _ "$MD_SPEICHER"
+pruefe "Apache für alle Apps: app-anlegen.sh wartet im selben Zertifikatsspeicher wie apps.conf" \
+  bash -c 'grep -qxF "MD_ORDNER=\"\${MD_ORDNER:-$1}\"" "$2" && grep -qF "zertifikat=\"\$MD_ORDNER/domains/\$DOMAIN/pubcert.pem\"" "$2" && grep -qF "\$MD_ORDNER/staging/\$DOMAIN/pubcert.pem" "$2" && ! grep -q "APACHE_ORDNER/md/" "$2"' _ "$MD_SPEICHER" "$ANLEGEN"
 NEULADEN_UM="$(sed -n 's/^NEULADEN_UM="\(.*\)"$/\1/p' "$EINRICHTEN")"
 pruefe "Neuladen von Apache: nach dem täglichen Lauf der Apps ($TAEGLICH_UM)" \
   bash -c '[[ -n "$1" && "$1" > "$2" ]]' _ "$NEULADEN_UM" "$TAEGLICH_UM"
@@ -557,13 +832,17 @@ if [ -n "$HTTPD" ] && [ -n "$MODULE" ] && command -v openssl >/dev/null 2>&1; th
     -keyout "$CT/key.pem" -out "$CT/cert.pem" >/dev/null 2>&1
   {
     printf 'ServerRoot "%s"\nListen 127.0.0.1:18080\nListen 127.0.0.1:18443\nPidFile "%s/httpd.pid"\nErrorLog "%s/error.log"\n' "$CT" "$CT" "$CT"
-    for m in mpm_event authz_core unixd dir alias headers rewrite ssl proxy proxy_fcgi reqtimeout socache_shmcb; do
-      [ -f "$MODULE/mod_$m.so" ] && printf 'LoadModule %s_module "%s/mod_%s.so"\n' "$m" "$MODULE" "$m"
+    # Nur die Module, die server-einrichten.sh anlässt (APACHE_MODULE), dazu die bei Ubuntu fest eingebauten.
+    for m in unixd watchdog $APACHE_MODULE; do
+      if [ -f "$MODULE/mod_$m.so" ]; then
+        printf 'LoadModule %s_module "%s/mod_%s.so"\n' "$m" "$MODULE" "$m"
+      else
+        printf '%s ' "$m" >>"$CT/fehlende-module"
+      fi
     done
-    if [ -f "$MODULE/mod_md.so" ]; then printf 'LoadModule md_module "%s/mod_md.so"\n' "$MODULE"; fi
     printf 'SSLCertificateFile "%s/cert.pem"\nSSLCertificateKeyFile "%s/key.pem"\n' "$CT" "$CT"
     if [ -f "$MODULE/mod_md.so" ]; then
-      sed "s|/etc/apache2/md|$CT/md|" "$APPS_CONF"
+      sed "s|^MDStoreDir .*|MDStoreDir $CT/md|" "$APPS_CONF"
     else
       grep -v '^MD' "$APPS_CONF"
     fi
@@ -574,6 +853,9 @@ if [ -n "$HTTPD" ] && [ -n "$MODULE" ] && command -v openssl >/dev/null 2>&1; th
   ergebnis=$?
   pruefe "Apache auf diesem Rechner: configtest der Datei der App ($HTTPD)" [ "$ergebnis" -eq 0 ]
   [ "$ergebnis" -eq 0 ] || sed 's/^/         /' "$CT/aus"
+  if [ -s "$CT/fehlende-module" ]; then
+    echo "  Hinweis: auf diesem Rechner fehlen die Module: $(cat "$CT/fehlende-module")"
+  fi
   if [ ! -f "$MODULE/mod_md.so" ]; then
     echo "  Hinweis: ohne mod_md geprüft (die MD-Zeilen prüft erst apache2ctl configtest am Server)"
   fi

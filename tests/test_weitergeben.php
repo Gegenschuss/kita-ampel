@@ -246,7 +246,7 @@ test('Zurücknehmen an einem gesperrten, gezählten Tag: die Zählung wird sofor
 test('Eltern-Seite: „Platz direkt weitergeben an …“ neben „Platz abgeben“, nur erlaubte Kinder zur Auswahl, der Server prüft selbst', function (): void {
     $cgi = weiterCgi();
     if ($cgi === null) {
-        echo "        (übersprungen: php-cgi fehlt)\n";
+        uebersprungen('php-cgi fehlt');
         return;
     }
     $app = new SeitenApp($cgi);
@@ -335,7 +335,7 @@ test('Eltern-Seite: „Platz direkt weitergeben an …“ neben „Platz abgeben
 test('Seiten: nach dem Weitergeben „Freien Platz nehmen“ wie alle anderen, kein „Platz doch wieder nehmen“; nach dem Abgeben der Knopf', function (): void {
     $cgi = weiterCgi();
     if ($cgi === null) {
-        echo "        (übersprungen: php-cgi fehlt)\n";
+        uebersprungen('php-cgi fehlt');
         return;
     }
     $app = new SeitenApp($cgi);
@@ -385,7 +385,7 @@ test('Seiten: nach dem Weitergeben „Freien Platz nehmen“ wie alle anderen, k
 test('Namen versteckt: keine Auswahlliste, Vorname + Gruppe eintippen, „nicht gefunden“ und Bremse', function (): void {
     $cgi = weiterCgi();
     if ($cgi === null) {
-        echo "        (übersprungen: php-cgi fehlt)\n";
+        uebersprungen('php-cgi fehlt');
         return;
     }
     $app = new SeitenApp($cgi);

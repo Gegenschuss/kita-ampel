@@ -207,7 +207,7 @@ test('Ntfy: unter dem Text der Leitung je Bereich „Abholung bis …“; ohne A
     gleich(Ntfy::TEXT_VORGABE, $gesendet[2], 'Probe ohne Abholzeit');
 });
 
-test('Mail: die Abholzeiten unter dem Link oder bei {abholung}; ohne Abholzeit die Mail wie bisher', function (): void {
+test('Mail: die Abholzeiten unter dem Text (vor dem Link) oder bei {abholung}; ohne Abholzeit die Mail wie bisher', function (): void {
     $nb = abApp();
     $link = 'https://notbetreuung.test/l/beispiel';
     $ohne = $nb->mailEntwurf('2026-12-02', $link);
@@ -218,21 +218,25 @@ test('Mail: die Abholzeiten unter dem Link oder bei {abholung}; ohne Abholzeit d
     $nb->abholzeitAendern($u3, '14:00');
     $ue3 = $nb->ausloesen('2026-12-02', 'UE3', 3, zeit('2026-12-02 07:05'), null, true, '15:30');
     $mail = $nb->mailEntwurf('2026-12-02', $link);
-    enthaelt("\n\n" . $link . "\n\nU3: Abholung bis 14:00\nÜ3: Abholung bis 15:30\n\nGib ihn bitte nicht weiter.", $mail['text'], 'unter dem Link');
+    enthaelt("Gib ihn bitte nicht weiter.\n\nU3: Abholung bis 14:00\nÜ3: Abholung bis 15:30\n\n" . $link . "\n\nViele Grüße", $mail['text'], 'unter dem Text, vor dem Link');
+    enthaelt('<p>U3: Abholung bis 14:00<br>' . "\n" . 'Ü3: Abholung bis 15:30</p>', $mail['html'], 'auch im HTML-Teil');
     foreach (Mail::PLATZHALTER as $p) {
         enthaeltNicht($p, implode(' ', $mail), 'Kein Platzhalter bleibt stehen: ' . $p);
     }
 
-    // Eigene Vorlage mit {abholung}, auch im Betreff (dort in einer Zeile).
+    // Eigener Text mit {abholung}: an dieser Stelle, nicht noch einmal; der Betreff bleibt fest.
     $nb->setzeMailServer('smtp.example.org', '587', 'starttls', 'leitung@example.org', 'pw_beispiel_erfunden_4711', false, zeit('2026-12-01 09:00'));
-    $nb->setzeMailLeitung('', 'leitung@example.org', 'eltern-verteiler@example.org', '', 'Rot am {datum} ({abholung})', "Hallo,\n{abholung}\n\n{link}", zeit('2026-12-01 09:01'));
+    $nb->setzeMailLeitung('', 'leitung@example.org', 'eltern-verteiler@example.org', '', "Hallo,\n{abholung}", 'Grüße', zeit('2026-12-01 09:01'));
     $mail = $nb->mailEntwurf('2026-12-02', $link);
-    gleich('Rot am Mittwoch, 2. Dezember 2026 (U3: Abholung bis 14:00, Ü3: Abholung bis 15:30)', $mail['betreff']);
-    gleich("Hallo,\nU3: Abholung bis 14:00\nÜ3: Abholung bis 15:30\n\n" . $link, $mail['text'], 'an der Stelle der Vorlage, nicht noch einmal unter dem Link');
-    // Ohne Abholzeit fällt {abholung} weg.
+    gleich('Notbetreuung 02.12.2026', $mail['betreff']);
+    gleich("Hallo,\nU3: Abholung bis 14:00\nÜ3: Abholung bis 15:30\n\n" . $link . "\n\nGrüße", $mail['text'], 'an der Stelle im Text, nicht noch einmal');
+    // {abholung} im Abbinder geht auch.
+    $nb->setzeMailLeitung('', 'leitung@example.org', 'eltern-verteiler@example.org', '', 'Hallo', "{abholung}\n\nGrüße", zeit('2026-12-01 09:02'));
+    gleich("Hallo\n\n" . $link . "\n\nU3: Abholung bis 14:00\nÜ3: Abholung bis 15:30\n\nGrüße", $nb->mailEntwurf('2026-12-02', $link)['text'], 'im Abbinder');
+    // Ohne Abholzeit fällt {abholung} samt Leerzeile davor weg.
     $nb->abholzeitAendern($u3, '');
     $nb->abholzeitAendern($ue3, '');
-    $nb->setzeMailLeitung('', 'leitung@example.org', 'eltern-verteiler@example.org', '', 'Rot', "Hallo,\n\n{link}\n\n{abholung}\n\nGrüße", zeit('2026-12-01 09:02'));
+    $nb->setzeMailLeitung('', 'leitung@example.org', 'eltern-verteiler@example.org', '', "Hallo,\n\n{abholung}", 'Grüße', zeit('2026-12-01 09:03'));
     gleich("Hallo,\n\n" . $link . "\n\nGrüße", $nb->mailEntwurf('2026-12-02', $link)['text'], 'samt Leerzeile');
 });
 
@@ -284,7 +288,7 @@ test('Durch die Seiten: die Leitung trägt die Abholzeit beim Auslösen und am T
     abHilfen();
     $cgi = seitenCgi();
     if ($cgi === null) {
-        echo "        (übersprungen: php-cgi fehlt)\n";
+        uebersprungen('php-cgi fehlt');
         return;
     }
     $app = new SeitenApp($cgi);

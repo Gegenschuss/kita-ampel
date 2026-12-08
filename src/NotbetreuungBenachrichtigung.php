@@ -1,0 +1,801 @@
+<?php
+// Benachrichtigung bei Rot (Ntfy und Mail): ein Teil der Klasse Notbetreuung, als Trait eingebunden (use NotbetreuungBenachrichtigung).
+// Die Konstanten dazu stehen in der Klasse (src/Notbetreuung.php).
+
+declare(strict_types=1);
+
+trait NotbetreuungBenachrichtigung
+{
+    // ------------------------------------------------------ Ntfy
+    //
+    // Springt ein Tag auf Rot (ausloesen), schickt die App einmal je Datum den
+    // Text der Leitung über Ntfy (Ntfy::senden). Das Thema, wahlweise einen
+    // eigenen Server und den Zugangs-Schlüssel trägt die Technik ein, Ein / Aus
+    // und den Text die Leitung. Ohne eigenen Server gilt Ntfy::SERVER_VORGABE
+    // (ntfy.sh). Alles als Zeilen bei den Einstellungen, kein Umbau:
+    // ntfy_adresse ('' = ntfy.sh), ntfy_thema, ntfy_schluessel (nie angezeigt, nicht in der
+    // Sicherung), ntfy_an, ntfy_text, ntfy_gesendet (Datum => Zeit und Ergebnis),
+    // ntfy_fehler (Zeit und Art des letzten Fehlers, ohne Schlüssel).
+
+    /** Der Server, an den gesendet wird: der eigene der Technik, sonst ntfy.sh. */
+    public function ntfyAdresse(): string
+    {
+        $eigene = $this->ntfyEigenerServer();
+        return $eigene === '' ? Ntfy::SERVER_VORGABE : $eigene;
+    }
+
+    /** Der eigene Server der Technik, '' = keiner (dann gilt ntfy.sh). */
+    public function ntfyEigenerServer(): string
+    {
+        $adresse = $this->einstellung('ntfy_adresse');
+        return Ntfy::istVorgabe($adresse) ? '' : $adresse;
+    }
+
+    public function ntfyThema(): string
+    {
+        return $this->einstellung('ntfy_thema');
+    }
+
+    public function ntfySchluesselGesetzt(): bool
+    {
+        return $this->einstellung('ntfy_schluessel') !== '';
+    }
+
+    /** Hat die Technik ein Thema eingetragen? Der Server ist ohne Eintrag ntfy.sh. */
+    public function ntfyEingerichtet(): bool
+    {
+        return $this->ntfyThema() !== '';
+    }
+
+    /** Sendet die App bei Rot? Nur mit Thema und wenn die Leitung es eingeschaltet hat. */
+    public function ntfyAn(): bool
+    {
+        return $this->ntfyEingerichtet() && $this->einstellung('ntfy_an') === '1';
+    }
+
+    /** Der Text der Leitung, ohne eigenen Text die Vorgabe. */
+    public function ntfyText(): string
+    {
+        $text = $this->einstellung('ntfy_text');
+        return $text === '' ? Ntfy::TEXT_VORGABE : $text;
+    }
+
+    /**
+     * Die Technik trägt das Thema ein, wahlweise einen eigenen Server
+     * ('' oder ntfy.sh = die Vorgabe ntfy.sh, gespeichert als '') und einen
+     * neuen Zugangs-Schlüssel ('' = der bisherige bleibt) oder nimmt ihn heraus.
+     * Adresse und Thema leer: Ntfy ausgetragen (mit Schlüssel und Ein / Aus).
+     */
+    public function setzeNtfyServer(string $adresse, string $thema, string $schluessel, bool $schluesselEntfernen, DateTimeImmutable $jetzt): void
+    {
+        if (trim($adresse) === '' && trim($thema) === '') {
+            $this->schreiben(function () use ($jetzt): void {
+                if (!$this->ntfyEingerichtet() && !$this->ntfySchluesselGesetzt()) {
+                    return;
+                }
+                foreach (['ntfy_adresse', 'ntfy_thema', 'ntfy_schluessel', 'ntfy_an'] as $name) {
+                    $this->setze($name, '');
+                }
+                $this->technikVermerken('ntfy_entfernt', $jetzt);
+            });
+            return;
+        }
+        $adresse = trim($adresse) === '' ? '' : Ntfy::adressePruefen($adresse);
+        if (Ntfy::istVorgabe($adresse)) {
+            $adresse = '';
+        }
+        $thema = Ntfy::themaPruefen($thema);
+        $schluessel = trim($schluessel) === '' ? '' : Ntfy::schluesselPruefen($schluessel);
+        if ($schluessel !== '' && $schluesselEntfernen) {
+            throw new Hinweis('Trag bitte entweder einen neuen Schlüssel ein oder nimm ihn heraus, nicht beides.');
+        }
+        $this->schreiben(function () use ($adresse, $thema, $schluessel, $schluesselEntfernen, $jetzt): void {
+            if ($adresse !== $this->einstellung('ntfy_adresse') || $thema !== $this->ntfyThema()) {
+                $this->setze('ntfy_adresse', $adresse);
+                $this->setze('ntfy_thema', $thema);
+                $this->technikVermerken('ntfy_server', $jetzt);
+            }
+            if ($schluessel !== '') {
+                $this->setze('ntfy_schluessel', $schluessel);
+                $this->technikVermerken('ntfy_schluessel_gesetzt', $jetzt);
+            } elseif ($schluesselEntfernen && $this->ntfySchluesselGesetzt()) {
+                $this->setze('ntfy_schluessel', '');
+                $this->technikVermerken('ntfy_schluessel_entfernt', $jetzt);
+            }
+        });
+    }
+
+    /** Die Leitung schaltet die Mitteilung ein oder aus und setzt den Text. */
+    public function setzeNtfyLeitung(bool $an, string $text, DateTimeImmutable $jetzt): void
+    {
+        if (!$this->ntfyEingerichtet()) {
+            throw new Hinweis('Ntfy ist noch nicht eingerichtet. Das macht die Person, die die Technik betreut.');
+        }
+        $text = Ntfy::textPruefen($text);
+        $this->schreiben(function () use ($an, $text, $jetzt): void {
+            $warAn = $this->einstellung('ntfy_an') === '1';
+            if ($an !== $warAn) {
+                $this->setze('ntfy_an', $an ? '1' : '');
+                $this->technikVermerken($an ? 'ntfy_an' : 'ntfy_aus', $jetzt);
+            }
+            if ($text !== $this->ntfyText()) {
+                $this->setze('ntfy_text', $text);
+                $this->technikVermerken('ntfy_text', $jetzt);
+            }
+        });
+    }
+
+    /**
+     * Schickt den Text einmal über den Sender. Gibt null zurück, wenn es
+     * geklappt hat, sonst die kurze Art des Fehlers (die auch als letzter
+     * Fehler bei der Technik steht). Nie mit Schlüssel.
+     */
+    private function ntfySenden(DateTimeImmutable $jetzt, ?string $datum = null): ?string
+    {
+        // Bei Rot stehen unter dem Text der Leitung die Abholzeiten des Tages (je Bereich eine Zeile).
+        $text = $this->ntfyText();
+        $abholen = $datum === null ? [] : self::abholZeilen($this->tageAm($datum));
+        if ($abholen !== []) {
+            $text .= "\n" . implode("\n", $abholen);
+        }
+        $art = null;
+        try {
+            ($this->ntfySender)($this->ntfyAdresse(), $this->ntfyThema(), $this->einstellung('ntfy_schluessel'), $text);
+        } catch (NtfyFehler $e) {
+            $art = $e->getMessage();
+        } catch (Throwable $e) {
+            $art = 'Fehler beim Senden';
+        }
+        if ($art !== null) {
+            $this->setze('ntfy_fehler', (string) json_encode(['zeit' => $jetzt->format('Y-m-d H:i:s'), 'art' => $art], JSON_UNESCAPED_UNICODE));
+        }
+        return $art;
+    }
+
+    /** Probe der Technik: schickt den Text der Leitung (oder die Vorgabe) einmal. */
+    public function ntfyProbe(DateTimeImmutable $jetzt): void
+    {
+        if (!$this->ntfyEingerichtet()) {
+            throw new Hinweis('Trag bitte zuerst den Namen des Themas ein.');
+        }
+        $this->technikVermerken('ntfy_probe', $jetzt);
+        $art = $this->ntfySenden($jetzt);
+        if ($art !== null) {
+            throw new Hinweis('Die Probe ist nicht gesendet: ' . $art . '.');
+        }
+    }
+
+    /** @return array<string,array{zeit:string,stand:string}> Datum => wann und Ergebnis ('sendet', 'gesendet', 'fehler') */
+    private function ntfyGesendetRoh(): array
+    {
+        $daten = json_decode($this->einstellung('ntfy_gesendet', '{}'), true);
+        $liste = [];
+        foreach (is_array($daten) ? $daten : [] as $datum => $eintrag) {
+            if (nb_datum_gueltig((string) $datum) && is_array($eintrag) && is_string($eintrag['zeit'] ?? null)
+                && in_array($eintrag['stand'] ?? null, ['sendet', 'gesendet', 'fehler'], true)) {
+                $liste[(string) $datum] = ['zeit' => $eintrag['zeit'], 'stand' => $eintrag['stand']];
+            }
+        }
+        ksort($liste);
+        return $liste;
+    }
+
+    private function ntfyGesendetMerken(string $datum, string $stand, DateTimeImmutable $jetzt): void
+    {
+        $liste = $this->ntfyGesendetRoh();
+        $liste[$datum] = ['zeit' => $jetzt->format('Y-m-d H:i:s'), 'stand' => $stand];
+        ksort($liste);
+        $this->setze('ntfy_gesendet', (string) json_encode((object) array_slice($liste, -self::NTFY_DATEN_MAX, null, true)));
+    }
+
+    /** @return array{zeit:string,stand:string}|null ob und wann für dieses Datum gesendet wurde */
+    public function ntfyStandAm(string $datum): ?array
+    {
+        return $this->ntfyGesendetRoh()[$datum] ?? null;
+    }
+
+    /** @return array{zeit:string,art:string}|null der letzte Fehler beim Senden */
+    public function ntfyLetzterFehler(): ?array
+    {
+        $daten = json_decode($this->einstellung('ntfy_fehler', ''), true);
+        if (!is_array($daten) || !is_string($daten['zeit'] ?? null) || !is_string($daten['art'] ?? null)) {
+            return null;
+        }
+        return ['zeit' => $daten['zeit'], 'art' => $daten['art']];
+    }
+
+    /**
+     * Ein Tag ist auf Rot gesprungen: einmal je Datum die Mitteilung (nicht je
+     * Bereich). Ist sie für das Datum schon gesendet oder läuft sie gerade,
+     * passiert nichts; ist sie gescheitert, versucht es das nächste Auslösen
+     * an diesem Datum noch einmal. Gesendet wird außerhalb der Schreibsperre.
+     *
+     * @return bool|null null = nichts zu senden, true = gesendet, false = nicht gesendet
+     */
+    public function ntfyBeiRot(string $datum, DateTimeImmutable $jetzt): ?bool
+    {
+        if (!$this->ntfyAn() || $this->ampel($datum) !== 'rot') {
+            return null;
+        }
+        $los = (bool) $this->schreiben(function () use ($datum, $jetzt): bool {
+            $stand = $this->ntfyStandAm($datum);
+            if ($stand !== null && ($stand['stand'] === 'gesendet'
+                || ($stand['stand'] === 'sendet' && $stand['zeit'] > $jetzt->modify('-' . self::NTFY_LAEUFT_SEKUNDEN . ' seconds')->format('Y-m-d H:i:s')))) {
+                return false;
+            }
+            $this->ntfyGesendetMerken($datum, 'sendet', $jetzt);
+            return true;
+        });
+        if (!$los) {
+            return null;
+        }
+        $art = $this->ntfySenden($jetzt, $datum);
+        $this->schreiben(function () use ($datum, $art, $jetzt): void {
+            $this->ntfyGesendetMerken($datum, $art === null ? 'gesendet' : 'fehler', $jetzt);
+        });
+        return $art === null;
+    }
+
+    // ------------------------------------------------------ Mail
+    //
+    // Springt ein Tag auf Rot, schickt die App von selbst eine Mail mit dem
+    // Link für die Eltern an den Verteiler der Eltern und an den des Teams
+    // (mailBeiRot, gebaut wie ntfyBeiRot): je Verteiler eine eigene, beide
+    // gleich, einmal je Datum, bei einem Zeitraum einmal für die Strecke. Den
+    // Link gibt es erst ab dem Vortag (heute und morgen); liegt der rote Tag
+    // weiter weg, wartet die Mail und geht am Vortag raus (mailNachholen, beim
+    // nächsten Aufruf oder spätestens mit dem täglichen Lauf). Der Betreff ist
+    // fest (Mail::BETREFF, bei einer Strecke erster bis letzter Tag), Text und Abbinder stellt die Leitung ein, den Link
+    // setzt die App. Auf der Seite „Tag“ steht, ob die Mail raus ist, und
+    // „Nochmal senden“ (mailNochmal).
+    //
+    // Den Server trägt die Technik ein, Absender, Verteiler, Text und Abbinder
+    // die Leitung. Alles als Zeilen bei den Einstellungen, kein Umbau:
+    // mail_server ('' = nicht eingerichtet), mail_port, mail_art, mail_benutzer,
+    // mail_passwort (nie angezeigt, nicht in der Sicherung), mail_name,
+    // mail_absender, mail_eltern, mail_team, mail_text ('' = Vorgabe),
+    // mail_abbinder (fehlt = Vorgabe), mail_gesendet (Datum => Stand je
+    // Verteiler), mail_adresse (Anfang der Adresse der App für den Link),
+    // mail_fehler (Zeit und Art des letzten Fehlers, ohne Passwort und Text).
+    // Aus älteren Ständen: mail_betreff (wird nicht mehr benutzt, bleibt
+    // stehen), mail_text_alt (die alte Vorlage mit {link}, siehe nb_mail_vorlage_umziehen).
+    // Gesendete Mails stehen im Verlauf der Technik: wann und an welchen
+    // Verteiler, nie der Text.
+
+    /** Hat die Technik einen Server eingetragen? */
+    public function mailEingerichtet(): bool
+    {
+        return $this->mailServer() !== '';
+    }
+
+    public function mailServer(): string
+    {
+        return $this->einstellung('mail_server');
+    }
+
+    public function mailPort(): int
+    {
+        $port = (int) $this->einstellung('mail_port');
+        return $port >= 1 && $port <= 65535 ? $port : Mail::PORT_VORGABE;
+    }
+
+    public function mailArt(): string
+    {
+        $art = $this->einstellung('mail_art');
+        return isset(Mail::ARTEN[$art]) ? $art : 'starttls';
+    }
+
+    public function mailBenutzer(): string
+    {
+        return $this->einstellung('mail_benutzer');
+    }
+
+    public function mailPasswortGesetzt(): bool
+    {
+        return $this->einstellung('mail_passwort') !== '';
+    }
+
+    /**
+     * Die Technik trägt den Server ein (Port leer = 587) und wahlweise ein
+     * neues Passwort ('' = das bisherige bleibt) oder nimmt es heraus. Server
+     * leer: Mail ausgetragen, mit Benutzer und Passwort.
+     */
+    public function setzeMailServer(string $server, string $port, string $art, string $benutzer, string $passwort, bool $passwortEntfernen, DateTimeImmutable $jetzt): void
+    {
+        if (trim($server) === '') {
+            $this->schreiben(function () use ($jetzt): void {
+                if (!$this->mailEingerichtet() && !$this->mailPasswortGesetzt() && $this->mailBenutzer() === '') {
+                    return;
+                }
+                foreach (['mail_server', 'mail_port', 'mail_art', 'mail_benutzer', 'mail_passwort'] as $name) {
+                    $this->setze($name, '');
+                }
+                $this->technikVermerken('mail_entfernt', $jetzt);
+            });
+            return;
+        }
+        $server = Mail::serverPruefen($server);
+        $port = Mail::portPruefen($port);
+        $art = Mail::artPruefen($art);
+        $benutzer = Mail::benutzerPruefen($benutzer);
+        $passwort = $passwort === '' ? '' : Mail::passwortPruefen($passwort);
+        if ($passwort !== '' && $passwortEntfernen) {
+            throw new Hinweis('Trag bitte entweder ein neues Passwort ein oder nimm es heraus, nicht beides.');
+        }
+        $this->schreiben(function () use ($server, $port, $art, $benutzer, $passwort, $passwortEntfernen, $jetzt): void {
+            if ($server !== $this->mailServer() || $port !== $this->mailPort() || $art !== $this->mailArt() || $benutzer !== $this->mailBenutzer()
+                || $this->einstellung('mail_port') === '' || $this->einstellung('mail_art') === '') {
+                $this->setze('mail_server', $server);
+                $this->setze('mail_port', (string) $port);
+                $this->setze('mail_art', $art);
+                $this->setze('mail_benutzer', $benutzer);
+                $this->technikVermerken('mail_server', $jetzt);
+            }
+            if ($passwort !== '') {
+                $this->setze('mail_passwort', $passwort);
+                $this->technikVermerken('mail_passwort_gesetzt', $jetzt);
+            } elseif ($passwortEntfernen && $this->mailPasswortGesetzt()) {
+                $this->setze('mail_passwort', '');
+                $this->technikVermerken('mail_passwort_entfernt', $jetzt);
+            }
+        });
+    }
+
+    public function mailName(): string
+    {
+        return $this->einstellung('mail_name');
+    }
+
+    public function mailAbsender(): string
+    {
+        return $this->einstellung('mail_absender');
+    }
+
+    /** Die Adresse eines Verteilers ('eltern' oder 'team'), '' = keine. */
+    public function mailVerteiler(string $an): string
+    {
+        if (!isset(Mail::VERTEILER[$an])) {
+            throw new Hinweis('Diesen Verteiler gibt es nicht.');
+        }
+        return $this->einstellung('mail_' . $an);
+    }
+
+    /** Der Text der Leitung (vor dem Link), ohne eigenen Text die Vorgabe. */
+    public function mailText(): string
+    {
+        $text = $this->einstellung('mail_text');
+        return $text === '' ? Mail::TEXT_VORGABE : $text;
+    }
+
+    /** Der Abbinder (unter dem Link); fehlt die Zeile, die Vorgabe. Leer = kein Abbinder. */
+    public function mailAbbinder(): string
+    {
+        $abbinder = $this->wert('SELECT wert FROM einstellungen WHERE name = ?', ['mail_abbinder']);
+        return $abbinder === null ? Mail::ABBINDER_VORGABE : (string) $abbinder;
+    }
+
+    /** Die Leitung trägt Absender, die zwei Verteiler (je darf leer sein), Text und Abbinder ein. Den Betreff setzt die App. */
+    public function setzeMailLeitung(string $name, string $absender, string $eltern, string $team, string $text, string $abbinder, DateTimeImmutable $jetzt): void
+    {
+        if (!$this->mailEingerichtet()) {
+            throw new Hinweis('Mail ist noch nicht eingerichtet. Das macht die Person, die die Technik betreut.');
+        }
+        $name = Mail::namePruefen($name);
+        $absender = Mail::adressePruefen($absender, 'Die Absender-Adresse');
+        if ($absender === '') {
+            throw new Hinweis('Trag bitte die Adresse ein, von der die Mail kommt.');
+        }
+        $eltern = Mail::adressePruefen($eltern, 'Der Verteiler der Eltern');
+        $team = Mail::adressePruefen($team, 'Der Verteiler des Teams');
+        $text = Mail::vorlageTextPruefen($text);
+        $abbinder = Mail::abbinderPruefen($abbinder);
+        $neu = ['mail_name' => $name, 'mail_absender' => $absender, 'mail_eltern' => $eltern, 'mail_team' => $team,
+            'mail_text' => $text === Mail::TEXT_VORGABE ? '' : $text];
+        $this->schreiben(function () use ($neu, $abbinder, $jetzt): void {
+            $geaendert = false;
+            foreach ($neu as $schluessel => $wert) {
+                if ($this->einstellung($schluessel) !== $wert) {
+                    $this->setze($schluessel, $wert);
+                    $geaendert = true;
+                }
+            }
+            // Die Zeile immer schreiben, auch mit der Vorgabe: ohne sie hielte nb_mail_vorlage_umziehen den Text für eine alte Vorlage.
+            if ($this->mailAbbinder() !== $abbinder || $this->wert('SELECT wert FROM einstellungen WHERE name = ?', ['mail_abbinder']) === null) {
+                $this->setze('mail_abbinder', $abbinder);
+                $geaendert = true;
+            }
+            if ($geaendert) {
+                $this->technikVermerken('mail_leitung', $jetzt);
+            }
+        });
+    }
+
+    /** Geht an diesen Verteiler eine Mail? Server, Absender und Adresse des Verteilers sind eingetragen. */
+    public function mailBereit(string $an): bool
+    {
+        return $this->mailEingerichtet() && $this->mailAbsender() !== '' && $this->mailVerteiler($an) !== '';
+    }
+
+    /** @return array<int,string> die Verteiler, an die eine Mail geht ('eltern', 'team') */
+    public function mailVerteilerBereit(): array
+    {
+        return array_values(array_filter(array_keys(Mail::VERTEILER), [$this, 'mailBereit']));
+    }
+
+    /**
+     * Die fertige Mail für die roten Tage $von bis $bis (null = nur $von) mit
+     * dem Link $link: fester Betreff mit $von (und $bis), der Text der Leitung mit Datum,
+     * Bereich (die in der Zeit roten Bereiche, sonst alle) und den
+     * Abholzeiten von $von (abholZeilen), dann der Link, dann der Abbinder.
+     *
+     * @return array{betreff:string,text:string,html:string}
+     */
+    public function mailEntwurf(string $von, string $link, ?string $bis = null): array
+    {
+        $bis = $bis === null || $bis < $von ? $von : $bis;
+        $rot = [];
+        foreach ($this->alle('SELECT DISTINCT bereich FROM tage WHERE datum >= ? AND datum <= ?', [$von, $bis]) as $zeile) {
+            $rot[(string) $zeile['bereich']] = true;
+        }
+        $namen = [];
+        foreach (array_keys(NB_BEREICHE) as $bereich) {
+            if ($rot === [] || isset($rot[$bereich])) {
+                $namen[] = nb_bereich_name($bereich);
+            }
+        }
+        $bereich = count($namen) > 1 ? implode(', ', array_slice($namen, 0, -1)) . ' und ' . $namen[count($namen) - 1] : (string) ($namen[0] ?? '');
+        return Mail::ausfuellen($this->mailText(), $this->mailAbbinder(), [
+            'datum' => $bis === $von ? nb_datum_lang($von) : nb_datum_lang($von) . ' bis ' . nb_datum_lang($bis),
+            'bereich' => $bereich,
+            'link' => $link,
+            'abholung' => self::abholZeilen($this->tageAm($von)),
+            'betreff_datum' => $von,
+            'betreff_bis' => $bis,
+        ]);
+    }
+
+    /** @return array{server:string,port:int,art:string,benutzer:string,passwort:string} */
+    private function mailSmtp(): array
+    {
+        return ['server' => $this->mailServer(), 'port' => $this->mailPort(), 'art' => $this->mailArt(),
+            'benutzer' => $this->mailBenutzer(), 'passwort' => $this->einstellung('mail_passwort')];
+    }
+
+    /**
+     * Schickt eine Mail über den Sender. Gibt null zurück, wenn es geklappt
+     * hat, sonst die kurze Art des Fehlers (die auch als letzter Fehler bei
+     * der Technik steht). Nie mit Passwort oder Text.
+     */
+    private function mailSendenRoh(string $an, string $betreff, string $text, DateTimeImmutable $jetzt, ?string $html = null): ?string
+    {
+        $art = null;
+        try {
+            ($this->mailSender)($this->mailSmtp(), $this->mailName(), $this->mailAbsender(), $an, $betreff, $text, $html);
+        } catch (MailFehler $e) {
+            $art = $e->getMessage();
+        } catch (Hinweis $e) {
+            $art = 'Angaben ungültig: ' . $e->getMessage();
+        } catch (Throwable $e) {
+            $art = 'Fehler beim Senden';
+        }
+        if ($art !== null) {
+            $this->mailFehlerMerken($art, $jetzt);
+        }
+        return $art;
+    }
+
+    private function mailFehlerMerken(string $art, DateTimeImmutable $jetzt): void
+    {
+        $this->setze('mail_fehler', (string) json_encode(['zeit' => $jetzt->format('Y-m-d H:i:s'), 'art' => $art], JSON_UNESCAPED_UNICODE));
+    }
+
+    /**
+     * @return array<string,array{zeit:string,bis:string,an:array<string,string>,fehler:string}> Datum des ersten
+     *         roten Tages => wann, bis wann die Strecke ging, Stand je Verteiler ('wartet', 'sendet', 'gesendet',
+     *         'fehler') und die Art des letzten Fehlers ('' = keiner)
+     */
+    private function mailGesendetRoh(): array
+    {
+        $daten = json_decode($this->einstellung('mail_gesendet', '{}'), true);
+        $liste = [];
+        foreach (is_array($daten) ? $daten : [] as $datum => $eintrag) {
+            if (!nb_datum_gueltig((string) $datum) || !is_array($eintrag) || !is_string($eintrag['zeit'] ?? null)
+                || !nb_datum_gueltig((string) ($eintrag['bis'] ?? '')) || !is_array($eintrag['an'] ?? null)) {
+                continue;
+            }
+            $an = [];
+            foreach ($eintrag['an'] as $wer => $stand) {
+                if (isset(Mail::VERTEILER[$wer]) && in_array($stand, ['wartet', 'sendet', 'gesendet', 'fehler'], true)) {
+                    $an[(string) $wer] = (string) $stand;
+                }
+            }
+            $liste[(string) $datum] = ['zeit' => $eintrag['zeit'], 'bis' => (string) $eintrag['bis'], 'an' => $an,
+                'fehler' => is_string($eintrag['fehler'] ?? null) ? $eintrag['fehler'] : ''];
+        }
+        ksort($liste);
+        return $liste;
+    }
+
+    /** @param array{zeit:string,bis:string,an:array<string,string>,fehler:string} $eintrag */
+    private function mailGesendetMerken(string $datum, array $eintrag): void
+    {
+        $liste = $this->mailGesendetRoh();
+        $liste[$datum] = $eintrag;
+        ksort($liste);
+        $this->setze('mail_gesendet', (string) json_encode((object) array_slice($liste, -self::MAIL_DATEN_MAX, null, true), JSON_UNESCAPED_UNICODE));
+    }
+
+    /**
+     * Der Stand der Mail, zu der $datum gehört (ihr erster Tag bis zu ihrem
+     * letzten): wann, an wen mit welchem Ergebnis, der letzte Fehler.
+     *
+     * @return array{datum:string,zeit:string,bis:string,an:array<string,string>,fehler:string}|null
+     */
+    public function mailStandAm(string $datum): ?array
+    {
+        $gefunden = null;
+        foreach ($this->mailGesendetRoh() as $von => $eintrag) {
+            if ($von <= $datum && $datum <= $eintrag['bis']) {
+                $gefunden = ['datum' => $von] + $eintrag; // der neueste Anfang gewinnt
+            }
+        }
+        return $gefunden;
+    }
+
+    /**
+     * Ist für dieses Datum (oder die Strecke, zu der es gehört) schon eine Mail
+     * gesendet, wartet sie oder läuft sie gerade (mailBeiRot schickt dann keine)?
+     */
+    public function mailSchonAm(string $datum): bool
+    {
+        $eintrag = $this->mailStandAm($datum);
+        if ($eintrag === null || $eintrag['an'] === []) {
+            return false;
+        }
+        return !in_array('fehler', $eintrag['an'], true);
+    }
+
+    /**
+     * Ein Tag ist auf Rot gesprungen: einmal je Datum die Mail an beide
+     * Verteiler (nicht je Bereich), bei einem Zeitraum für $von bis $bis.
+     * Ist sie für das Datum (oder die Strecke einer früheren Mail, zu der es
+     * gehört) schon gesendet, wartet sie oder läuft sie gerade, passiert
+     * nichts; ist sie an einen Verteiler gescheitert, versucht es das nächste
+     * Auslösen an diesem Datum für ihn noch einmal (dieselbe Mail). Liegt $von weiter
+     * weg als morgen, gibt es noch keinen Link: die Mail wartet (mailNachholen).
+     * Gesendet wird außerhalb der Schreibsperre; ein Fehler wirft nicht.
+     *
+     * @return bool|null null = nichts zu senden (oder wartet), true = an alle gesendet, false = nicht an alle
+     */
+    public function mailBeiRot(string $von, DateTimeImmutable $jetzt, ?string $bis = null): ?bool
+    {
+        $verteiler = $this->mailVerteilerBereit();
+        if ($verteiler === [] || $this->ampel($von) !== 'rot') {
+            return null;
+        }
+        $bis = $bis === null || $bis < $von ? $von : $bis;
+        [, $morgen] = self::heuteMorgen($jetzt);
+        $warten = $von > $morgen;
+        $schluessel = $von;
+        $an = (array) $this->schreiben(function () use ($von, $bis, $verteiler, $warten, $jetzt, &$schluessel): array {
+            if ($this->adresse !== '' && $this->einstellung('mail_adresse') !== $this->adresse) {
+                $this->setze('mail_adresse', $this->adresse);
+            }
+            // Gehört das Datum zur Strecke einer früheren Mail, gilt deren Stand.
+            $schluessel = $this->mailStandAm($von)['datum'] ?? $von;
+            $eintrag = $this->mailGesendetRoh()[$schluessel] ?? ['zeit' => '', 'bis' => $bis, 'an' => [], 'fehler' => ''];
+            $los = [];
+            foreach ($verteiler as $wer) {
+                $stand = $eintrag['an'][$wer] ?? null;
+                if ($stand === 'gesendet' || $stand === 'wartet'
+                    || ($stand === 'sendet' && $eintrag['zeit'] > $jetzt->modify('-' . self::MAIL_LAEUFT_SEKUNDEN . ' seconds')->format('Y-m-d H:i:s'))) {
+                    continue;
+                }
+                $los[] = $wer;
+                $eintrag['an'][$wer] = $warten ? 'wartet' : 'sendet';
+            }
+            if ($los === []) {
+                return [];
+            }
+            $eintrag['zeit'] = $jetzt->format('Y-m-d H:i:s');
+            $eintrag['bis'] = max($eintrag['bis'], $bis);
+            $this->mailGesendetMerken($schluessel, $eintrag);
+            return $los;
+        });
+        if ($an === [] || $warten) {
+            return null;
+        }
+        return $this->mailRaus($schluessel, $von, array_map('strval', $an), $jetzt);
+    }
+
+    /**
+     * mailBeiRot nach dem Auslösen: auch ein unerwarteter Fehler (etwa der
+     * Datenbank) hält das Auslösen nicht auf, der Tag ist schon gespeichert.
+     */
+    private function mailBeiRotSicher(string $von, DateTimeImmutable $jetzt, ?string $bis = null): void
+    {
+        try {
+            $this->mailBeiRot($von, $jetzt, $bis);
+        } catch (Throwable $e) {
+            error_log('Notbetreuung: Mail bei Rot: ' . get_class($e));
+        }
+    }
+
+    /**
+     * Mails, die auf den Link gewartet haben: ist ihr erster Tag jetzt heute
+     * oder morgen, gehen sie raus (Teil von schliessen, also bei jedem Aufruf
+     * und mit dem täglichen Lauf). Ist der Tag nicht mehr rot, entfällt sie.
+     */
+    public function mailNachholen(DateTimeImmutable $jetzt): void
+    {
+        [$heute, $morgen] = self::heuteMorgen($jetzt);
+        $faellig = [];
+        foreach ($this->mailGesendetRoh() as $von => $eintrag) {
+            if ($von <= $morgen && in_array('wartet', $eintrag['an'], true)) {
+                $faellig[] = $von;
+            }
+        }
+        if ($faellig === []) {
+            return;
+        }
+        foreach ($faellig as $von) {
+            $an = (array) $this->schreiben(function () use ($von, $heute, $jetzt): array {
+                $eintrag = $this->mailGesendetRoh()[$von] ?? null;
+                if ($eintrag === null) {
+                    return [];
+                }
+                $los = [];
+                foreach ($eintrag['an'] as $wer => $stand) {
+                    if ($stand === 'wartet') {
+                        $los[] = $wer;
+                        $eintrag['an'][$wer] = 'sendet';
+                    }
+                }
+                if ($los === []) {
+                    return [];
+                }
+                if ($von < $heute || $this->ampel($von) !== 'rot') {
+                    // Zu spät oder nicht mehr rot: diese Mail entfällt.
+                    foreach ($los as $wer) {
+                        unset($eintrag['an'][$wer]);
+                    }
+                    $los = [];
+                }
+                $eintrag['zeit'] = $jetzt->format('Y-m-d H:i:s');
+                $this->mailGesendetMerken($von, $eintrag);
+                return $los;
+            });
+            if ($an !== []) {
+                $this->mailRaus($von, $von, array_map('strval', $an), $jetzt);
+            }
+        }
+    }
+
+    /**
+     * Die Leitung drückt auf der Seite „Tag“ beim Link für $datum (heute oder
+     * morgen) „Nochmal senden“: dieselbe feste Mail noch einmal. Ist sie an
+     * einen Verteiler gescheitert, nur an den (die anderen haben sie schon),
+     * sonst an alle. Scheitert es, wirft es einen Hinweis.
+     */
+    public function mailNochmal(string $datum, DateTimeImmutable $jetzt): void
+    {
+        [$heute, $morgen] = self::heuteMorgen($jetzt);
+        if ($datum !== $heute && $datum !== $morgen) {
+            throw new Hinweis('Dieser Link gilt nicht mehr. Lade die Seite bitte neu.');
+        }
+        $verteiler = $this->mailVerteilerBereit();
+        if ($verteiler === []) {
+            throw new Hinweis('Es ist kein Verteiler eingetragen. Das machst du unter Einstellungen, Karte „Mail“.');
+        }
+        if ($this->ampel($datum) !== 'rot') {
+            throw new Hinweis('An diesem Tag ist keine Notbetreuung ausgelöst. Die Mail geht nur bei Rot raus.');
+        }
+        $stand = $this->mailStandAm($datum);
+        $von = $stand['datum'] ?? $datum;
+        $an = (array) $this->schreiben(function () use ($von, $datum, $verteiler, $jetzt): array {
+            $strecke = $this->rotStrecke($datum);
+            $eintrag = $this->mailGesendetRoh()[$von]
+                ?? ['zeit' => '', 'bis' => (string) ($strecke[count($strecke) - 1] ?? $datum), 'an' => [], 'fehler' => ''];
+            $offen = array_values(array_filter($verteiler, static function (string $wer) use ($eintrag): bool {
+                return in_array($eintrag['an'][$wer] ?? '', ['fehler', 'wartet'], true);
+            }));
+            $los = $offen !== [] ? $offen : $verteiler;
+            foreach ($los as $wer) {
+                $eintrag['an'][$wer] = 'sendet';
+            }
+            $eintrag['zeit'] = $jetzt->format('Y-m-d H:i:s');
+            $this->mailGesendetMerken($von, $eintrag);
+            $this->technikVermerken('mail_nochmal', $jetzt);
+            return $los;
+        });
+        if ($this->mailRaus($von, $datum, array_map('strval', $an), $jetzt) !== true) {
+            throw new Hinweis('Die Mail ist nicht an alle gesendet. Den Fehler siehst du oben bei der Mail. Versuch es später noch einmal oder schick den Link selbst.');
+        }
+    }
+
+    /**
+     * Schickt die Mail für den Eintrag $von an die Verteiler $an, mit dem Link
+     * für $linkDatum (heute oder morgen), und merkt sich je Verteiler das
+     * Ergebnis. Den Anfang der Adresse nimmt sie aus mail_adresse.
+     *
+     * @param array<int,string> $an
+     * @return bool true = an alle gesendet
+     */
+    private function mailRaus(string $von, string $linkDatum, array $an, DateTimeImmutable $jetzt): bool
+    {
+        $eintrag = $this->mailGesendetRoh()[$von] ?? ['zeit' => '', 'bis' => $von, 'an' => [], 'fehler' => ''];
+        $adresse = $this->einstellung('mail_adresse');
+        $mail = null;
+        $fehler = null;
+        if (preg_match('#^https?://[^/\s]+$#', $adresse) !== 1) {
+            $fehler = 'Adresse der App unbekannt';
+            $this->mailFehlerMerken($fehler, $jetzt);
+        } else {
+            try {
+                $link = $adresse . '/l/' . self::linkAnzeige($this->elternLink($linkDatum, $jetzt));
+                $mail = $this->mailEntwurf($von, $link, $eintrag['bis']);
+            } catch (Throwable $e) {
+                $fehler = 'Mail ließ sich nicht bauen';
+                $this->mailFehlerMerken($fehler, $jetzt);
+            }
+        }
+        $ergebnis = [];
+        foreach ($an as $wer) {
+            $art = $mail === null ? $fehler : $this->mailSendenRoh($this->mailVerteiler($wer), $mail['betreff'], $mail['text'], $jetzt, $mail['html']);
+            $ergebnis[$wer] = $art;
+            $this->technikVermerken($art === null ? 'mail_' . $wer : 'mail_' . $wer . '_fehler', $jetzt);
+        }
+        $this->schreiben(function () use ($von, $ergebnis, $jetzt): void {
+            $eintrag = $this->mailGesendetRoh()[$von] ?? ['zeit' => '', 'bis' => $von, 'an' => [], 'fehler' => ''];
+            $eintrag['zeit'] = $jetzt->format('Y-m-d H:i:s');
+            $eintrag['fehler'] = '';
+            foreach ($ergebnis as $wer => $art) {
+                $eintrag['an'][$wer] = $art === null ? 'gesendet' : 'fehler';
+                if ($art !== null) {
+                    $eintrag['fehler'] = $art;
+                }
+            }
+            if (in_array('fehler', $eintrag['an'], true) && $eintrag['fehler'] === '') {
+                $eintrag['fehler'] = (string) ($this->mailLetzterFehler()['art'] ?? 'Fehler beim Senden');
+            }
+            $this->mailGesendetMerken($von, $eintrag);
+        });
+        return !in_array(false, array_map('is_null', $ergebnis), true);
+    }
+
+    /** Probe der Technik: eine kurze Mail an die Absender-Adresse der Leitung. */
+    public function mailProbe(DateTimeImmutable $jetzt): void
+    {
+        if (!$this->mailEingerichtet()) {
+            throw new Hinweis('Trag bitte zuerst den Server ein.');
+        }
+        if ($this->mailAbsender() === '') {
+            throw new Hinweis('Die Probe geht an die Absender-Adresse der Leitung. Die hat sie noch nicht eingetragen.');
+        }
+        $art = $this->mailSendenRoh($this->mailAbsender(), 'Probe der Notbetreuung',
+            "Diese Mail ist eine Probe aus dem Bereich der Technik.\n\nKommt sie an, klappt das Senden an die Verteiler.", $jetzt);
+        if ($art !== null) {
+            throw new Hinweis('Die Probe ist nicht gesendet: ' . $art . '.');
+        }
+        $this->technikVermerken('mail_probe', $jetzt);
+    }
+
+    /** @return array{zeit:string,art:string}|null der letzte Fehler beim Senden */
+    public function mailLetzterFehler(): ?array
+    {
+        $daten = json_decode($this->einstellung('mail_fehler', ''), true);
+        if (!is_array($daten) || !is_string($daten['zeit'] ?? null) || !is_string($daten['art'] ?? null)) {
+            return null;
+        }
+        return ['zeit' => $daten['zeit'], 'art' => $daten['art']];
+    }
+
+    /** @return array<int,array{zeit:string,was:string}> die letzten Mails an die Verteiler, neueste zuerst */
+    public function mailVerlauf(int $hoechstens = 3): array
+    {
+        $liste = array_values(array_filter($this->technikVerlauf(self::TECHNIK_VERLAUF_MAX), static function (array $eintrag): bool {
+            return in_array($eintrag['was'], ['mail_eltern', 'mail_team', 'mail_eltern_fehler', 'mail_team_fehler'], true);
+        }));
+        return array_slice($liste, 0, $hoechstens);
+    }
+}

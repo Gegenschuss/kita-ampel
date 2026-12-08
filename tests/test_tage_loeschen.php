@@ -27,7 +27,7 @@ if (!class_exists('SeitenApp', false)) {
 
 const LOE_IP_A = '203.0.113.21';
 const LOE_IP_B = '198.51.100.22';
-const LOE_TECHNIK_PASSWORT = 'erfunden-technik-9254';
+const LOE_TECHNIK_PASSWORT = 'erfunden-technik-loeschen';
 
 function loeDb(Notbetreuung $nb): PDO
 {
@@ -50,7 +50,7 @@ function loeAnzahl(Notbetreuung $nb, string $sql, array $werte = []): int
 /** Ein Los mit festem Startwert: zwei Datenbanken losen genau gleich. */
 function loeZufall(): callable
 {
-    $x = 9254;
+    $x = 5381;
     return static function (int $min, int $max) use (&$x): int {
         $x = ($x * 1103515245 + 12345) % 2147483648;
         return $min + ($x % ($max - $min + 1));
@@ -926,7 +926,9 @@ test('Gelöschtes steht nicht mehr lesbar in der Datei (secure_delete): alte Tag
 
 $cgi = seitenCgi();
 if ($cgi === null) {
-    echo "\nHinweis: php-cgi fehlt, die Seitentests von test_tage_loeschen werden übersprungen.\n";
+    test('Die Seitentests von test_tage_loeschen', static function (): void {
+        uebersprungen('php-cgi fehlt');
+    });
     return;
 }
 

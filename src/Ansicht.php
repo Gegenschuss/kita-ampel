@@ -37,9 +37,16 @@ final class Ansicht
     /** Die Links unten auf jeder Seite: Adresse => Text. */
     public const FUSS_LINKS = ['/datenschutz' => 'Datenschutz', '/impressum' => 'Impressum'];
 
+    /** Wer die App entwickelt hat: fest unten auf jeder Seite, keine Einstellung. */
+    public const ERSTELLER = 'Entwickelt von Moritz Grund';
+
+    /** Der Quellcode der App: ein Link nach außen, unten auf jeder Seite (nur ein Link, nichts wird geladen). */
+    public const QUELLCODE = 'https://github.com/Gegenschuss/kita-ampel';
+
     /**
      * Unten auf jeder Seite (auch der gesperrten) die Links „Datenschutz“ und
-     * „Impressum“. $hier: die Adresse der Seite selbst (/datenschutz oder
+     * „Impressum“, dahinter fest, wer die App entwickelt hat, und der Link zum
+     * Quellcode. $hier: die Adresse der Seite selbst (/datenschutz oder
      * /impressum); auf sich selbst verlinkt sie nicht.
      */
     private static function rahmen(string $titel, string $inhalt, string $klasse = '', string $skript = '', string $hier = '', bool $leitungApp = false): string
@@ -50,6 +57,8 @@ final class Ansicht
                 $fuss[] = '<a href="' . $adresse . '">' . $text . '</a>';
             }
         }
+        $fuss[] = e(self::ERSTELLER);
+        $fuss[] = self::linkNachAussen(self::QUELLCODE, 'Quellcode auf GitHub');
         return '<!doctype html>' . "\n"
             . '<html lang="de"><head><meta charset="utf-8">'
             . '<meta name="viewport" content="width=device-width, initial-scale=1">'
@@ -779,12 +788,12 @@ final class Ansicht
             }
         }
 
-        // Ganz unten nach den Fragen und Antworten, bei jeder Farbe (vor dem Fuß): wie man die Mitteilung bei Rot einrichtet.
+        // Ganz unten: „So geht's“, die Fragen und Antworten und, bei jeder Farbe (vor dem Fuß), wie man die Mitteilung bei Rot einrichtet.
         $ntfy = self::ntfyKarte($nb->ntfyAn(), $nb->ntfyAdresse(), $nb->ntfyThema());
 
         // Nur bei Rot gibt es etwas zu tun.
         if ($farbe !== 'rot') {
-            return self::rahmen('Notbetreuung', $inhalt . $this->faq($versteckt, $arten, $plaetzeAmTag, $sicherAmTag) . $ntfy, 'ampel-' . $farbe);
+            return self::rahmen('Notbetreuung', $inhalt . $this->soGehts('eltern', $versteckt, $arten) . $this->faq($versteckt, $arten, $plaetzeAmTag, $sicherAmTag) . $ntfy, 'ampel-' . $farbe);
         }
 
         // Übersichten je Bereich
@@ -839,7 +848,7 @@ final class Ansicht
                         'inline'
                     );
                 }
-                $inhalt .= '<details class="wechsel"><summary>Auswahl ändern</summary>'
+                $inhalt .= '<details class="wechsel"><summary>Kind neu auswählen</summary>'
                     . '<p>Bei Geschwistern: noch ein Kind eingeben.</p>' . $this->eingabeForm($basis, $felder)
                     . '<div>' . $entfernen . '</div></details>';
             }
@@ -853,7 +862,7 @@ final class Ansicht
             foreach ($gewaehlt as $kind) {
                 $inhalt .= $this->meinKind($basis, $felder, $kind, $tage, $uebersichten, $standJeKind);
             }
-            $inhalt .= '<details class="wechsel"><summary>Auswahl ändern</summary>'
+            $inhalt .= '<details class="wechsel"><summary>Kind neu auswählen</summary>'
                 . $this->auswahlForm($basis, $felder, $alleKinder, $auswahl) . '</details>';
         }
         $inhalt .= '</section>';
@@ -896,6 +905,7 @@ final class Ansicht
         $inhalt .= '</section>';
 
         $inhalt .= '</div>';
+        $inhalt .= $this->soGehts('eltern', $versteckt, $arten); // „So geht's“ vor den Fragen und Antworten
         $inhalt .= $this->faq($versteckt, $arten, $plaetzeAmTag, $sicherAmTag);
         $inhalt .= $ntfy;
         $inhalt .= '<footer class="fuss"><p>Die Leitung sieht alle Änderungen. Deine Auswahl „Mein Kind“ wird nur auf diesem Gerät gespeichert.</p></footer>';
@@ -904,7 +914,8 @@ final class Ansicht
 
     /**
      * Die einzigen Links nach außen: die Seite von ntfy und die App in
-     * den beiden Läden. Nur Links (<a href>), nichts wird geladen. Die feste Liste
+     * den beiden Läden, dazu der Quellcode unten auf jeder Seite (QUELLCODE).
+     * Nur Links (<a href>), nichts wird geladen. Die feste Liste
      * steht auch in tests/run.php (NB_LINKS_NACH_AUSSEN).
      */
     public const NTFY_SEITE = 'https://ntfy.sh';
@@ -957,9 +968,10 @@ final class Ansicht
         if ($eigener) {
             $schritte[] = self::NTFY_AKKU_SATZ;
         }
-        return '<section class="karte ntfy-anleitung"><h2>Mitteilung aufs Handy bei Rot</h2>'
+        // Die ganze Karte ist zu: eine Zeile, darin gleich der Satz und die Schritte.
+        return '<section class="karte ntfy-anleitung"><details class="klappe" id="' . self::NTFY_ANKER . '"><summary><h2>Mitteilung aufs Handy bei Rot</h2></summary>'
             . '<p class="leise">' . self::ntfyVerlinkt('Freiwillig: Mit der App Ntfy bekommst du eine kurze Mitteilung aufs Handy, sobald die Ampel auf Rot springt.') . '</p>'
-            . '<details class="zeile"><summary>So richtest du es ein</summary><ol><li>' . implode('</li><li>', $schritte) . '</li></ol>'
+            . '<ol><li>' . implode('</li><li>', $schritte) . '</li></ol>'
             . '<p>In der Mitteilung steht nur ein kurzer Text der Leitung, kein Name und kein Link. Die Plätze siehst du weiter nur hier.</p>'
             . '<p>Ntfy ist ein eigener Dienst und gehört nicht zu dieser Seite. Dein Handy verbindet sich dafür mit dem Server von Ntfy; '
             . 'diese Seite erfährt nicht, wer das Thema abonniert hat. Zum Abbestellen löschst du das Thema in der App.</p>'
@@ -1071,9 +1083,18 @@ final class Ansicht
             'Wer kann was ändern?' =>
                 'Du änderst nur dein eigenes Kind (beim Weitergeben bekommt ein anderes Kind seinen Platz), und nur solange der Tag offen ist. Danach und für alles andere ist die Leitung da. '
                 . 'Wer wann was geändert hat, sieht nur die Leitung.',
+        ];
+        // Die Frage zur Mail nur, wenn die Mail an die Eltern eingerichtet ist.
+        if ($nb->mailBereit('eltern')) {
+            $fragen['Wie bekomme ich die Mail bei Rot?'] =
+                'Springt die Ampel auf Rot, schickt die App von selbst eine Mail mit dem Link an den Verteiler der Eltern, über den du auch sonst Mails der Kita bekommst. '
+                . 'Der Betreff ist immer gleich: ' . e(self::MAIL_BETREFF_SATZ) . ' '
+                . 'Damit kannst du in deinem Mailprogramm eine Filterregel anlegen, zum Beispiel damit die Mail oben steht oder dein Handy Bescheid gibt.';
+        }
+        $fragen += [
             'Was merkt sich die Seite?' =>
-                'Es gibt keine Konten, und deine E-Mail-Adresse kennt die Seite nicht. Von selbst schreibt sie dir nichts. '
-                . 'Die Leitung kann von hier aus eine Mail mit dem Link des Tages an den Verteiler der Eltern schicken; die App kennt dafür nur die Adresse des Verteilers. '
+                'Es gibt keine Konten, und deine E-Mail-Adresse kennt die Seite nicht. Dir persönlich schreibt sie nie. '
+                . 'Springt die Ampel auf Rot, kann die App eine Mail mit dem Link des Tages an den Verteiler der Eltern schicken; sie kennt dafür nur die Adresse des Verteilers. '
                 . 'Bei Rot kann die Seite außerdem eine kurze Mitteilung über '
                 . self::linkNachAussen(self::NTFY_SEITE, 'Ntfy') . ' senden, wenn die Leitung das eingeschaltet hat. '
                 . 'Auf deinem Gerät merkt sie sich ein Jahr lang in einem Cookie, welches Kind du ausgewählt hast. '
@@ -1097,12 +1118,13 @@ final class Ansicht
                 . 'Du siehst nur die Zahlen. Gib den Vornamen deines Kindes ein und wähl seine Gruppe, dann siehst du seinen Stand. '
                 . 'Nach mehreren falschen Versuchen ist eine Viertelstunde Pause. Wer einen Kommentar schreibt, zeigt damit den Vornamen seines Kindes.';
         }
-        $html = '<section class="karte faq"><h2>Fragen und Antworten</h2>'
-            . '<p class="leise">So werden die Plätze bei einer Notbetreuung vergeben.</p>';
+        // Die ganze Karte ist zu: eine Zeile mit der Zahl der Fragen, darin jede Frage für sich.
+        $html = '<section class="karte faq"><details class="klappe"><summary><h2>Fragen und Antworten (' . count($fragen) . ')</h2></summary>'
+            . '<p class="leise">So werden die Plätze bei einer Notbetreuung vergeben.</p><div class="fragen">';
         foreach ($fragen as $frage => $antwort) {
             $html .= '<details class="zeile"><summary>' . e($frage) . '</summary><p>' . $antwort . '</p></details>';
         }
-        return $html . '</section>';
+        return $html . '</div></details></section>';
     }
 
     /**
@@ -1122,8 +1144,11 @@ final class Ansicht
                 $text = 'Wer zuerst kommt, bekommt ihn: bei „Mein Kind“ mit „Freien Platz nehmen“. ';
             } else {
                 $text = 'Nach dem Auslösen nimmt ihn niemand sofort. Bis zu einer Uhrzeit meldest du dein Kind bei „Mein Kind“ dafür an; '
-                    . 'die Uhrzeit steht oben auf der Seite (die Leitung legt sie beim Auslösen fest, üblich sind '
-                    . $this->nb->anmeldenMinuten() . ' Minuten danach). Dann werden die freien Plätze vergeben. '
+                    . 'die Uhrzeit steht oben auf der Seite (die Leitung legt sie beim Auslösen fest, '
+                    . ($this->nb->anmeldenArt() === 'uhrzeit'
+                        ? 'üblich ist ' . $this->nb->anmeldenUhrzeit() . ' Uhr'
+                        : 'üblich sind ' . $this->nb->anmeldenMinuten() . ' Minuten danach')
+                    . '). Dann werden die freien Plätze vergeben. '
                     . 'Löst die Leitung mehrere Tage auf einmal aus, endet das Anmelden für alle diese Tage zur selben Zeit; '
                     . 'auf der Seite eines späteren Tages steht dann das Datum dabei. '
                     . 'Gibt es gleich viele oder weniger Anmeldungen als freie Plätze, bekommen alle Angemeldeten einen Platz. ';
@@ -1229,7 +1254,7 @@ final class Ansicht
                 $html .= '<strong>' . e($name) . ':</strong> ' . e($text);
             }
         }
-        return '<p class="hinweis strecke">' . $html . 'Mehr dazu unten bei „' . e(self::STRECKE_FRAGE) . '“</p>';
+        return '<p class="hinweis strecke">' . $html . 'Mehr dazu unten unter „Fragen und Antworten“ bei „' . e(self::STRECKE_FRAGE) . '“</p>';
     }
 
     /**
@@ -1623,11 +1648,12 @@ final class Ansicht
             }
         }
         if (count($abgegeben) > 0) {
-            $html .= '<h3>Platz abgegeben</h3><ul class="liste">';
+            // Zugeklappt wie „Ohne Platz“: nur eine Zeile mit der Zahl.
+            $html .= '<details><summary>Platz abgegeben (' . count($abgegeben) . ')</summary><ul class="liste">';
             foreach ($abgegeben as $kind) {
                 $html .= '<li><span>' . e((string) $kind['name']) . ' <span class="leise">' . e((string) $kind['gruppe']) . '</span></span></li>';
             }
-            $html .= '</ul>';
+            $html .= '</ul></details>';
         }
         if (count($ohne) > 0) {
             $namen = [];
@@ -1656,7 +1682,7 @@ final class Ansicht
      *   Kopie älter als KOPIE_TAGE Tage ist, löscht sie, also spätestens nach
      *   KOPIE_TAGE + 1 Tagen. Ändert sich die eine Zahl, ändert sich die andere mit.
      *   tests/test_datenschutz.php vergleicht beide.
-     * - Die 7 Tage sind das Backup des Anbieters (Hetzner: täglich, 7 Sicherungen),
+     * - Die 7 Tage sind das Backup beim Anbieter des Servers (täglich, 7 Sicherungen),
      *   das der Auftraggeber für den ganzen Server von Hand einschaltet;
      *   kein Skript stellt die Zahl ein oder prüft sie.
      */
@@ -1676,7 +1702,11 @@ final class Ansicht
      * es tests/test_datenschutz.php („Kein Aufruf nach außen“): kommt im Code von src/,
      * bin/ oder public/ ein weiterer dazu, wird er rot.
      */
-    public const KI_SATZ = 'Beim Programmieren der App hat eine KI geholfen. Die App selbst nutzt keine KI. Nach außen schickt sie nur zweierlei: bei Rot eine kurze Mitteilung über Ntfy, wenn die Leitung das eingeschaltet hat, und eine Mail mit dem Link des Tages an die Verteiler der Kita, wenn die Leitung sie abschickt. Darin stehen nur der Text der Leitung und der Link, nichts von dem, was du hier eingibst. An einen KI-Anbieter geht nichts.';
+    /** Der feste Betreff der Mail bei Rot in Worten, für FAQ und Einstellungen. */
+    public const MAIL_BETREFF_SATZ = '„Notbetreuung“ und das Datum des roten Tages, zum Beispiel „Notbetreuung 08.12.2026“. '
+        . 'Sind mehrere Tage auf einmal rot, steht der erste bis letzte Tag darin, zum Beispiel „Notbetreuung 08.12. bis 10.12.2026“.';
+
+    public const KI_SATZ = 'Beim Programmieren der App hat eine KI geholfen. Die App selbst nutzt keine KI. Nach außen schickt sie nur zweierlei: bei Rot eine kurze Mitteilung über Ntfy, wenn die Leitung das eingeschaltet hat, und eine Mail mit dem Link des Tages an die Verteiler der Kita, wenn die Leitung sie eingetragen hat. Darin stehen nur der Text der Leitung und der Link, nichts von dem, was du hier eingibst. An einen KI-Anbieter geht nichts.';
 
 
     /**
@@ -1765,6 +1795,12 @@ final class Ansicht
             . 'Hat sich auf einem Gerät ' . Notbetreuung::GERAETE_TAGE . ' Tage niemand angemeldet, löscht die App es.';
     }
 
+    /**
+     * Lizenz und Quelltext: die EUPL zählt das Bereitstellen über das Netz als Weitergabe; so
+     * findet jede Person, die die App nutzt, den Quelltext. Nur Text, kein Link nach außen.
+     */
+    public const LIZENZ_SATZ = 'Die App ist freie Software unter der Lizenz EUPL-1.2. Den Quelltext findest du unter ' . self::QUELLCODE . '.';
+
     public function datenschutz(): string
     {
         $ipTage = Notbetreuung::IP_TAGE;
@@ -1808,9 +1844,10 @@ final class Ansicht
         ]);
 
         $inhalt .= self::abschnitt('Der Link des Tages', [
-            'Die Eltern-Seite öffnet sich nur mit dem geheimen Link, den die Leitung verschickt. Jeder Link gilt nur für seinen Tag.',
-            'Die Leitung kann den Link auch direkt aus der App per Mail an den Verteiler der Eltern schicken, aber nur auf ihren Knopfdruck, nie von selbst. '
-            . 'Die App kennt dafür nur die Adresse des Verteilers, nicht deine. In der Mail stehen der Text der Leitung und der Link, sonst nichts.',
+            'Die Eltern-Seite öffnet sich nur mit dem geheimen Link, den die Leitung verschickt. Ein Link gilt für seinen Tag, der für morgen schon ab dem Vorabend; '
+            . 'sind mehrere Tage hintereinander rot, auch über ein Wochenende, gilt er bis zum letzten davon.',
+            'Springt die Ampel auf Rot, schickt die App den Link per Mail an den Verteiler der Eltern und an den des Teams, wenn die Leitung sie eingetragen hat. '
+            . 'Die App kennt dafür nur die Adressen der Verteiler, nicht deine. In der Mail stehen der Text der Leitung, das Datum und der Link, sonst nichts.',
             'Ohne Link zeigt die Adresse nur die Ampel: die Farbe für heute und für die nächsten Tage, die die Leitung schon gesetzt hat, und ihren Hinweis bei Gelb. '
             . 'Die Farbe sieht jeder, der die Adresse kennt. Namen, Kinder, Plätze und Kommentare stehen dort nicht, und diese Seite setzt kein Cookie.',
             'Hat die Leitung ein Eltern-Passwort eingeschaltet, fragt die Seite nach dem Link zusätzlich danach. Die Ampel ohne Link zeigt sie dann nur einem Gerät, '
@@ -1839,10 +1876,11 @@ final class Ansicht
 
         $inhalt .= self::abschnitt('Cookies', [
             'Cookies sind kleine Notizen, die dein Browser (das Programm, mit dem du Seiten im Internet öffnest) für diese Seite aufhebt. '
-            . 'Die Ampel ohne Link, die gesperrte Seite und diese Seite setzen keine. Erst wenn du den Link öffnest, kommen diese dazu:',
+            . 'Die Ampel ohne Link, die gesperrte Seite und diese Seite setzen keine. Erst wenn du den Link öffnest, kommen diese dazu. '
+            . 'Den Schutz der Formulare setzen auch die Anmelde-Seiten von Leitung und Technik, bei jedem, der sie öffnet.',
             [
-            'Zugang über den Link: damit du am selben Tag auch ohne den Link wieder hereinkommst. Bis 24 Uhr an diesem Tag.',
-            'Schutz der Formulare: eine zufällige Nummer, damit keine fremde Seite etwas in deinem Namen abschickt. ' . $keksTage . ' Tage.',
+            'Zugang über den Link: damit du auch ohne den Link wieder hereinkommst, solange er gilt. Bis 24 Uhr am letzten Tag, für den der Link gilt.',
+            'Schutz der Formulare: eine zufällige Nummer, damit keine fremde Seite etwas in deinem Namen abschickt. Bei jedem Besuch wieder ' . $keksTage . ' Tage.',
             'Dein Kind: welches Kind du ausgewählt hast, damit du es nicht jedes Mal neu suchen musst. ' . $keksTage . ' Tage.',
             'Eltern-Passwort: nur, wenn die Leitung eines eingeschaltet hat; damit du es nicht jedes Mal eingeben musst. ' . $keksTage . ' Tage.',
             'Kurze Meldung: zeigt nach einem Schritt einmal, ob er geklappt hat, und ist danach weg.',
@@ -1865,7 +1903,7 @@ final class Ansicht
                 'falsche Versuche, die älter als ' . $versuche . ' Stunden sind, einmal am Tag,',
                 'ein gemerktes Gerät von Leitung oder Technik ' . Notbetreuung::GERAETE_TAGE . ' Tage nach seiner letzten Anmeldung,',
                 'ein Angebot zum Tauschen, sobald es angenommen, abgelehnt oder zurückgezogen ist oder nicht mehr gilt,',
-                'der Zugang über den Link um 24 Uhr,',
+                'der Zugang über den Link um 24 Uhr am letzten Tag, für den der Link gilt,',
                 'die Anmeldung der Leitung nach ' . $leitungStunden . ' Stunden, die der Technik nach ' . $technikStunden . ' Stunden.',
             ],
             'Durch die Leitung:',
@@ -1902,6 +1940,7 @@ final class Ansicht
             $inhalt .= '<p class="leise">' . e($satz) . '</p>';
         }
         $inhalt .= '<p class="leise">' . self::ntfyVerlinkt(e(self::KI_SATZ)) . '</p>';
+        $inhalt .= '<p class="leise">' . e(self::LIZENZ_SATZ) . '</p>';
 
         $inhalt .= '<p class="seiten-fuss"><a href="/">Zur Startseite</a></p>';
         return self::rahmen('Datenschutz · Notbetreuung', $inhalt, '', '', '/datenschutz');
@@ -1982,16 +2021,6 @@ final class Ansicht
         }
         $vorgaben = implode(' und ', $plaetze);
         $art = $nb->vergabeArt();
-        // Die Knöpfe für die Mail beim Link nennt der Text nur, wenn sie dastehen.
-        $mailKnoepfe = [];
-        foreach (Mail::VERTEILER as $an => $wen) {
-            if ($nb->mailBereit($an)) {
-                $mailKnoepfe[] = '„Mail an ' . $wen . '“';
-            }
-        }
-        $mailOeffnet = count($mailKnoepfe) === 1 ? ' öffnet' : ' öffnen';
-        $mailKnoepfe = implode(' und ', $mailKnoepfe);
-
         return [
             // Seite „Tag“
             'datum' => ['Tag wählen', [
@@ -2066,10 +2095,10 @@ final class Ansicht
 
             // Die Zeile „Mail an die Verteiler“ auf derselben Karte, nur mit eingetragenem Verteiler
             'mail_tag' => ['Mail an die Verteiler', [
-                ($mailKnoepfe === '' ? 'Die Knöpfe für die Mail' : $mailKnoepfe) . $mailOeffnet . ' beim Link eine fertige Mail an den Verteiler, mit dem Link darin.',
-                'Betreff und Text kannst du dort noch ändern; erst „Senden“ schickt die Mail ab, von selbst geht nichts raus.',
-                'Absender, Verteiler und die Vorlage stellst du unter Einstellungen bei „Mail“ ein.',
-                'Wann und an welchen Verteiler gesendet wurde, steht unten auf dieser Karte, den Text merkt sich die App nicht.',
+                'Springt ein Tag auf Rot, geht die Mail mit dem Link von selbst an die Eltern und das Team; beim Link steht, wann sie raus ist oder was schiefging.',
+                'Liegt der rote Tag weiter weg als morgen, wartet sie und geht am Tag davor raus, weil es den Link erst dann gibt.',
+                'Der Knopf darunter schickt dieselbe Mail noch einmal, nach einem Fehler nur an den Verteiler, bei dem es nicht geklappt hat.',
+                'Text, Abbinder und Verteiler stellst du unter Einstellungen bei „Mail“ ein.',
             ]],
 
             // Seite „Kinder“
@@ -2131,8 +2160,12 @@ final class Ansicht
             'vergabe' => ['So werden freie Plätze vergeben', [
                 'Freie Plätze sind die Notplätze und die Plätze, die abgegeben werden; die sicheren Plätze gehen immer nach dem Zähler.',
                 'Bei „Sofort“ bekommt einen freien Platz, wer zuerst kommt.',
-                'Bei „Losen“ und „Der Reihe nach“ melden die Eltern ihr Kind nach dem Auslösen an, zurzeit ' . $dauer . ' lang; danach wird vergeben.',
-                'Die Einstellung gilt ab dem nächsten Auslösen, ein schon ausgelöster Tag bleibt, wie er ist.',
+                $nb->anmeldenArt() === 'uhrzeit'
+                    ? 'Bei „Losen“ und „Der Reihe nach“ melden die Eltern ihr Kind nach dem Auslösen an, zurzeit bis ' . $nb->anmeldenUhrzeit()
+                        . ' Uhr am roten Tag (ist sie schon vorbei: ' . $dauer . '); danach wird vergeben.'
+                    : 'Bei „Losen“ und „Der Reihe nach“ melden die Eltern ihr Kind nach dem Auslösen an, zurzeit ' . $dauer . ' lang; danach wird vergeben.',
+                'Bei „Anmelden bis“ wählst du, ob das Formular zum Auslösen Minuten danach oder eine feste Uhrzeit vorschlägt (beim Auslösen kannst du sie noch ändern); '
+                . 'beides gilt ab dem nächsten Auslösen, ein schon ausgelöster Tag bleibt, wie er ist.',
             ]],
             'eltern_passwort' => ['Eltern-Passwort', [
                 'Eingeschaltet fragt die Eltern-Seite nach dem Link des Tages auch nach diesem Passwort; ohne Passwort sieht dann niemand etwas.',
@@ -2163,9 +2196,9 @@ final class Ansicht
             ]],
             'mail' => ['Mail', [
                 'Hier trägst du ein, von welcher Adresse die Mail kommt und an welche Verteiler sie geht: einen für die Eltern, einen für das Team.',
-                'Auf der Seite „Tag“ stehen dann beim Link die Knöpfe „Mail an die Eltern“ und „Mail an das Team“, aber nur für Verteiler, die hier eingetragen sind.',
-                'Datum, Bereich und Link setzt die App in Betreff und Text ein; vor dem Senden kannst du beides noch ändern.',
-                'Gesendet wird nur, wenn du dort auf „Senden“ drückst, nie von selbst.',
+                'Springt ein Tag auf Rot, schickt die App dieselbe Mail von selbst an beide Verteiler, die hier eingetragen sind.',
+                'Den Text und den Abbinder schreibst du selbst; den Betreff und den Link dazwischen setzt die App, die kannst du nicht ändern.',
+                'So können Eltern und Team im Mailprogramm eine Filterregel für den Betreff anlegen.',
             ]],
             'datenschutz' => ['Datenschutz', [
                 'Die Seite „Datenschutz“ erklärt den Eltern in einfachen Worten, was die App speichert, wer es sieht und wann es gelöscht wird; mit „Seite ansehen“ siehst du sie selbst.',
@@ -2182,7 +2215,7 @@ final class Ansicht
             ]],
             'technik_verlauf' => ['Schritte der Technik', [
                 'Hier steht, wann die Person, die die Technik betreut, eine Datensicherung heruntergeladen, dein Passwort neu gesetzt oder Logo, Favicon, Farben, die Texte zum Datenschutz, Ntfy oder Mail geändert hat.',
-                'Auch wann Ntfy ein- oder ausgeschaltet oder sein Text geändert wurde, wann eine Mail an einen Verteiler rausging (ohne den Text) und wann sehr viele falsche Passwörter die Anmeldung gebremst haben, steht hier.',
+                'Auch wann Ntfy ein- oder ausgeschaltet oder sein Text geändert wurde, wann eine Mail an einen Verteiler rausging oder nicht (ohne den Text) und wann sehr viele falsche Passwörter die Anmeldung gebremst haben, steht hier.',
                 'Eine Datensicherung enthält die Namen der Kinder.',
                 'Kommt dir ein Eintrag fremd vor, sprich bitte mit ihr.',
             ]],
@@ -2191,6 +2224,142 @@ final class Ansicht
                 'Ohne Abmelden bleibst du höchstens ' . Notbetreuung::SITZUNG_STUNDEN . ' Stunden angemeldet; an einem Gerät, das andere mitbenutzen, meld dich bitte immer ab.',
             ]],
         ];
+    }
+
+    // ------------------------------------------------------- So geht's
+    //
+    // Je Rolle eine zugeklappte Zeile „So geht's“ mit kurzen, nummerierten
+    // Schritten: Eltern (unten auf ihrer Seite, vor „Fragen und Antworten“),
+    // Leitung (Seite „Tag“, unter dem Satz zum Zweck) und Technik (oben).
+    // Wie bei hilfeTexte kommen Zahlen und Uhrzeiten aus den Einstellungen,
+    // die Namen der Knöpfe und Reiter stehen genau wie in der App.
+
+    /** Überschrift der Zeile „So geht's“ auf allen drei Seiten. */
+    public const SO_GEHTS = 'So geht’s';
+
+    /** id der Anleitung „Mitteilung aufs Handy bei Rot“: dorthin springt der letzte Schritt der Eltern. */
+    public const NTFY_ANKER = 'ntfy';
+
+    /**
+     * Die Anleitungen je Rolle: Rolle => [Teil => Schritte, …] und ein Satz zum
+     * Schluss. Ein Teil ohne Namen ('') hat keine Zwischenüberschrift. Ein
+     * Schritt mit dem Schlüssel '#anker' verlinkt seinen ersten Namen in „…“
+     * auf diese Stelle der Seite.
+     *
+     * @param bool $versteckt Namen auf der Eltern-Seite versteckt
+     * @param array<string,string> $arten Art der Vergabe je Bereich wie bei faq(); leer = die eingestellte
+     * @return array<string,array{teile:array<string,array<int|string,string>>,schluss:string}>
+     */
+    public function soGehtsTexte(bool $versteckt = false, array $arten = []): array
+    {
+        $nb = $this->nb;
+        $schluss = $nb->schliesszeit();
+        $plaetze = [];
+        $knoepfe = [];
+        foreach (NB_BEREICHE as $schluessel => $name) {
+            $plaetze[] = $nb->vorgabePlaetze($schluessel) . ' für ' . $name;
+            $knoepfe[] = '„' . $name . ' auslösen“';
+        }
+        if (count($arten) === 0) {
+            $arten = ['' => $nb->vergabeArt()];
+        }
+        $sofort = in_array('sofort', $arten, true);
+        $anmelden = count(array_diff(array_values($arten), ['sofort'])) > 0;
+        $bis = $nb->anmeldenArt() === 'uhrzeit'
+            ? 'üblich bis ' . $nb->anmeldenUhrzeit() . ' Uhr'
+            : 'üblich ' . ($nb->anmeldenMinuten() === 1 ? '1 Minute' : $nb->anmeldenMinuten() . ' Minuten') . ' lang nach dem Auslösen';
+        $ohnePlatz = [];
+        if ($sofort) {
+            $ohnePlatz[] = 'Ist ein Platz frei, tipp auf „Freien Platz nehmen“: wer zuerst kommt, bekommt ihn.';
+        }
+        if ($anmelden) {
+            $ohnePlatz[] = 'Melde es mit „Für einen freien Platz anmelden“ an, ' . $bis . '; die genaue Zeit steht bei „Mein Kind“. Danach werden die freien Plätze vergeben.';
+        }
+        $eltern = [
+            'Grün heißt: alles läuft normal, du musst nichts tun. Gelb heißt: die Leitung warnt vor, es kann eine Notbetreuung geben. Rot heißt: Notbetreuung, schau nach deinem Kind.',
+            ($nb->mailBereit('eltern') ? 'Bei Rot kommt der Link des Tages per Mail.' : 'Bei Rot schickt dir die Leitung den Link des Tages.')
+            . ' Er öffnet diese Seite mit der Liste der Plätze.',
+            $versteckt
+                ? 'Gib bei „Mein Kind“ den Vornamen deines Kindes ein und wähl seine Gruppe. Dann siehst du, ob es einen Platz hat.'
+                : 'Wähl bei „Mein Kind“ dein Kind aus, bei Geschwistern mehrere. Dann siehst du, ob es einen Platz hat.',
+            'Hat dein Kind einen Platz und ihr braucht ihn nicht? Tipp auf „Platz abgeben“. Mit „Platz tauschen …“ tauschst du ihn gegen einen anderen roten Tag, '
+            . 'mit „Platz direkt weitergeben an …“ geht er an ein bestimmtes Kind.',
+            'Hat dein Kind keinen Platz? ' . implode(' ', $ohnePlatz),
+        ];
+        if ($nb->ntfyAn() && $nb->ntfyThema() !== '') {
+            // Nur, wenn es die Anleitung unten auf der Seite gibt (sonst kann bei Eltern nichts ankommen).
+            $eltern['#' . self::NTFY_ANKER] = 'Damit du Rot nicht verpasst: Richte dir unter „Mitteilung aufs Handy bei Rot“ die Mitteilung ein.';
+        }
+        return [
+            'eltern' => [
+                'teile' => ['' => $eltern],
+                'schluss' => 'Mehr dazu steht in den Fragen und Antworten.',
+            ],
+            'leitung' => [
+                'teile' => [
+                    'Einmal einrichten' => [
+                        'Unter „Kinder“ legst du die Gruppen an und trägst die Kinder ein, viele auf einmal mit „Kinderliste importieren“.',
+                        'Unter „Einstellungen“ legst du fest, wie viele Plätze üblich sind (zurzeit ' . implode(' und ', $plaetze) . '), '
+                        . 'wann der Tag schließt (zurzeit ' . $schluss . ' Uhr) und wie freie Plätze vergeben werden.',
+                        'Dort setzt du bei „Eltern-Passwort“ auf Wunsch ein Passwort, das du den Eltern mit dem Link gibst.',
+                        'Ebenfalls dort legst du mit „Team-Link anlegen“ den Link für dein Team an und gibst ihn weiter. So sieht dein Team, wer kommt.',
+                    ],
+                    'Im Alltag' => [
+                        'Ist ein Kind krank oder im Urlaub, trag es unter „Abwesend“ ein. Beim Auslösen wird es übersprungen.',
+                        'Wird es knapp, tipp hier auf „Ampel auf Gelb schalten“, gern mit einem Hinweis. Die Eltern sind dann vorgewarnt.',
+                        'Fehlt Personal, tipp auf ' . implode(' oder ', $knoepfe) . '. Die sicheren Plätze werden sofort vergeben, '
+                        . ($nb->mailBereit('eltern') ? 'und die Mail mit dem Link geht von selbst raus.' : 'und du schickst den Eltern den Link.'),
+                        'Fällt noch mehr Personal aus, senkst du bei „Plätze“ die Zahl. War es ein Versehen, nimmst du mit „Rot aufheben“ alles zurück.',
+                        'Am Ende des Tages tipp auf „Tag sperren und zählen“. Sonst schließt und zählt der Tag um ' . $schluss . ' Uhr von selbst.',
+                    ],
+                ],
+                'schluss' => 'Das ? an jeder Karte erklärt sie genauer.',
+            ],
+            'technik' => [
+                'teile' => [
+                    'Einrichten in 5 Schritten' => [
+                        'Gib der Leitung die Adresse aus „Adresse für die Eltern“. Den Link des Tages schickt sie den Eltern selbst.',
+                        'Trag bei „Mail (SMTP)“ den Mail-Server ein. Absender und Verteiler trägt die Leitung in ihren Einstellungen ein.',
+                        'Trag bei „Ntfy“ ein geschütztes Thema ein, wenn die Eltern bei Rot eine Mitteilung aufs Handy bekommen sollen.',
+                        'Lade bei „Logo“ das Logo der Kita hoch und wähl bei „Farben“ eure Farben.',
+                        'Lade ab und zu eine Datensicherung herunter und bewahr sie sicher auf: sie enthält die Namen der Kinder.',
+                    ],
+                ],
+                'schluss' => 'Hat die Leitung ihr Passwort vergessen, setzt du es hier neu, gleich darunter bei „Passwort der Leitung neu setzen“.',
+            ],
+        ];
+    }
+
+    /**
+     * Die Zeile „So geht's“ einer Rolle: zugeklappt (<details>), ohne Skript.
+     * Eltern im Stil von „Fragen und Antworten“ (eine Karte), Leitung und
+     * Technik als eigene Zeile (keine Karte: Karten der Leitung haben ein „?“).
+     *
+     * @param array<string,string> $arten siehe soGehtsTexte
+     */
+    private function soGehts(string $rolle, bool $versteckt = false, array $arten = []): string
+    {
+        $text = $this->soGehtsTexte($versteckt, $arten)[$rolle];
+        $innen = '';
+        foreach ($text['teile'] as $teil => $schritte) {
+            if ($teil !== '') {
+                $innen .= '<h3>' . e($teil) . '</h3>';
+            }
+            $innen .= '<ol>';
+            foreach ($schritte as $schluessel => $schritt) {
+                $html = e($schritt);
+                if (is_string($schluessel) && $schluessel[0] === '#') {
+                    // Der erste Name in „…“ wird ein Sprung zu dieser Stelle der Seite.
+                    $html = (string) preg_replace('/„[^“]+“/u', '<a href="' . e($schluessel) . '">$0</a>', $html, 1);
+                }
+                $innen .= '<li>' . $html . '</li>';
+            }
+            $innen .= '</ol>';
+        }
+        $innen .= '<p class="leise">' . e($text['schluss']) . '</p>';
+        $klasse = $rolle === 'eltern' ? 'karte so-gehts' : 'so-gehts';
+        return '<section class="' . $klasse . '"><details class="klappe"><summary><h2>' . e(self::SO_GEHTS) . '</h2></summary>'
+            . $innen . '</details></section>';
     }
 
     /**
@@ -2254,6 +2423,9 @@ final class Ansicht
         $klasse = trim('seite-' . $aktiv . ' ' . $klasse); // Gestaltung je Seite auf breiten Bildschirmen
         $kopf = '<header class="kopf"><h1>Notbetreuung · Leitung</h1></header>';
         $zweck = '<p class="seite-zweck">' . e(self::seitenZweck()[$aktiv] ?? '') . '</p>'; // der Satz oben je Seite
+        if ($aktiv === 'tag') {
+            $zweck .= $this->soGehts('leitung'); // darunter, zugeklappt: die kurze Anleitung
+        }
         return self::rahmen('Leitung · Notbetreuung', $kopf . $nav . $zweck . self::meldung($meldung) . $inhalt, trim('leitung ' . $klasse), $skript, '', true);
     }
 
@@ -2386,12 +2558,12 @@ final class Ansicht
                     $nb->abwesendAm($datum),
                     array_column($nb->kinder($bereich), 'id', 'id')
                 ));
-                // Bei „Losen“ und „Der Reihe nach“ das Ende des Anmeldens, vorbelegt mit jetzt + den eingestellten Minuten.
+                // Bei „Losen“ und „Der Reihe nach“ das Ende des Anmeldens, vorbelegt wie eingestellt (Minuten oder feste Uhrzeit).
                 $art = $nb->vergabeArt();
                 $bisFelder = '';
                 $bisText = '';
                 if ($art !== 'sofort') {
-                    $vorschlag = $nb->anmeldenBisVorschlag($this->jetzt);
+                    $vorschlag = $nb->anmeldenBisVorschlag($this->jetzt, $datum);
                     $bisFelder = '<label>Anmelden bis <input type="date" name="bis_datum" value="' . e($vorher['bis_datum'] ?? substr($vorschlag, 0, 10)) . '" required></label>'
                         . '<label>um <input type="time" name="bis_zeit" value="' . e($vorher['bis_zeit'] ?? substr($vorschlag, 11, 5)) . '" required></label>';
                     $bisText = '<p class="leise">Freie Plätze: <strong>' . e(self::artName($art)) . '</strong> (ändern kannst du das unter Einstellungen). '
@@ -2516,7 +2688,7 @@ final class Ansicht
                 . '<div class="link-feld"><input type="text" class="link" id="' . $id . '" readonly value="' . e($link) . '" aria-label="Link für ' . $wann . '">'
                 . '<button type="button" class="knopf zweit kopieren" data-kopieren="' . $id . '" hidden>Kopieren</button></div>'
                 . '<p class="leise">' . e($gilt) . '</p>'
-                . $this->mailFenster($tag, $wann, $link, $felder)
+                . $this->mailKasten($tag, $felder)
                 . '<details><summary>Link erneuern</summary>'
                 . '<p>Ist der Link in falsche Hände geraten, erzeugst du hier einen neuen. Der alte gilt dann sofort nicht mehr, '
                 . ($altBis > $tag ? 'auch nicht für die roten Tage bis ' . e(self::tagKurz($altBis)) . ', und ' : 'auch ')
@@ -2532,7 +2704,7 @@ final class Ansicht
                 . '</details></div>';
         }
         $html .= '</div>';
-        if ($this->nb->mailBereit('eltern') || $this->nb->mailBereit('team')) {
+        if ($this->nb->mailVerteilerBereit() !== []) {
             $html .= $this->hilfe('mail_tag', [], 'zeile');
         }
         $verlauf = $this->nb->elternLinkVerlauf(3);
@@ -2559,34 +2731,66 @@ final class Ansicht
     }
 
     /**
-     * Beim Link eines Tages je eingetragenem Verteiler ein Knopf „Mail an …“.
-     * Er klappt die fertige Mail auf (ohne Skript): Betreff und Text mit dem
-     * Link, beides lässt sich ändern. Erst „Senden“ schickt sie ab.
+     * Beim Link eines roten Tages (heute oder morgen) der Stand der Mail an die
+     * Verteiler und „Nochmal senden“ (nur mit eingetragenem Verteiler). Die
+     * Mail selbst ist fest; ändern lassen sich Text und Abbinder nur in den
+     * Einstellungen.
      *
      * @param array<string,string> $felder
      */
-    private function mailFenster(string $tag, string $wann, string $link, array $felder): string
+    private function mailKasten(string $tag, array $felder): string
     {
-        $html = '';
-        foreach (Mail::VERTEILER as $an => $wen) {
-            if (!$this->nb->mailBereit($an)) {
-                continue;
-            }
-            $entwurf = $this->nb->mailEntwurf($tag, $link);
-            $html .= '<details class="mail"><summary>Mail an ' . e($wen) . '</summary>'
-                . '<p class="leise">Geht an den Verteiler ' . e($this->nb->mailVerteiler($an)) . ', von ' . e($this->nb->mailAbsender()) . '. '
-                . 'Du kannst Betreff und Text noch ändern. Gesendet wird erst mit „Senden“.</p>'
-                . $this->form(
-                    '/admin',
-                    $felder + ['aktion' => 'mail_senden', 'an' => $an, 'link_datum' => $tag],
-                    '<label>Betreff <input type="text" name="betreff" maxlength="' . Mail::BETREFF_MAX . '" required value="' . e($entwurf['betreff']) . '"></label>'
-                    . '<label>Text <textarea name="text" rows="10" maxlength="' . Mail::TEXT_MAX . '" required>' . e($entwurf['text']) . '</textarea></label>'
-                    . self::knopf('Senden'),
-                    'stapel'
-                )
-                . '</details>';
+        $nb = $this->nb;
+        if ($nb->mailVerteilerBereit() === [] || $nb->ampel($tag) !== 'rot') {
+            return '';
         }
-        return $html;
+        $stand = $nb->mailStandAm($tag);
+        $fehler = $stand !== null && in_array('fehler', $stand['an'], true);
+        return '<div class="mail">'
+            . '<p class="' . ($fehler ? 'meldung fehler' : 'leise') . '">' . e($stand === null ? 'Für diesen Tag ist noch keine Mail an die Verteiler gesendet.' : self::mailStandSatz($stand, $this->jetzt)) . '</p>'
+            . $this->form(
+                '/admin',
+                $felder + ['aktion' => 'mail_nochmal', 'link_datum' => $tag],
+                self::knopf($stand === null ? 'Mail jetzt senden' : 'Nochmal senden', 'zweit klein'),
+                'inline'
+            )
+            . '</div>';
+    }
+
+    /**
+     * Der Stand einer Mail bei Rot in einem Satz: „Mail gesendet um 07:00 an
+     * die Eltern und das Team.“, was gescheitert ist (mit der Art des Fehlers)
+     * oder dass sie auf den Link wartet.
+     *
+     * @param array{datum:string,zeit:string,bis:string,an:array<string,string>,fehler:string} $stand Notbetreuung::mailStandAm
+     */
+    public static function mailStandSatz(array $stand, DateTimeImmutable $jetzt): string
+    {
+        $wann = substr($stand['zeit'], 0, 10) === $jetzt->format('Y-m-d')
+            ? 'um ' . nb_uhrzeit($stand['zeit'])
+            : 'am ' . nb_datum_kurz(substr($stand['zeit'], 0, 10)) . ' um ' . nb_uhrzeit($stand['zeit']);
+        $je = [];
+        foreach ($stand['an'] as $wer => $was) {
+            $je[$was][] = Mail::VERTEILER[$wer];
+        }
+        $wen = static function (array $namen): string {
+            return implode(' und ', $namen);
+        };
+        $saetze = [];
+        if (isset($je['gesendet'])) {
+            $saetze[] = 'Mail gesendet ' . $wann . ' Uhr an ' . $wen($je['gesendet']) . '.';
+        }
+        if (isset($je['fehler'])) {
+            $saetze[] = 'Mail an ' . $wen($je['fehler']) . ' nicht gesendet' . ($stand['fehler'] !== '' ? ': ' . $stand['fehler'] : '') . '.';
+        }
+        if (isset($je['sendet'])) {
+            $saetze[] = 'Mail an ' . $wen($je['sendet']) . ' wird gerade gesendet.';
+        }
+        if (isset($je['wartet'])) {
+            $saetze[] = 'Die Mail an ' . $wen($je['wartet']) . ' geht am ' . nb_datum_kurz(nb_tag_weiter($stand['datum'], -1))
+                . ' raus, sobald es den Link gibt.';
+        }
+        return $saetze === [] ? 'Für diesen Tag ist noch keine Mail an die Verteiler gesendet.' : implode(' ', $saetze);
     }
 
     /**
@@ -3157,6 +3361,19 @@ final class Ansicht
             foreach ($ausgetragen as $kind) {
                 $inhalt .= $this->kindZeile($kind, $gruppen, $felder);
             }
+            // Ausgetragene bleiben gespeichert, bis die Leitung sie löscht: ein Knopf für alle.
+            $zahl = count($ausgetragen);
+            $inhalt .= '<p class="leise">' . ($zahl === 1 ? '1 ausgetragenes Kind ist' : $zahl . ' ausgetragene Kinder sind')
+                . ' noch gespeichert, mit Zähler und allen Plätzen und Schritten. Kommt es nicht wieder, lösch es ganz.</p>'
+                . $this->form(
+                    '/admin',
+                    $felder + ['aktion' => 'ausgetragene_loeschen'],
+                    '<label class="haken"><input type="checkbox" name="sicher" value="1" required> '
+                    . ($zahl === 1 ? 'Das ausgetragene Kind' : 'Alle ' . $zahl . ' ausgetragenen Kinder')
+                    . ' ganz löschen. Das lässt sich nicht zurückholen.</label>'
+                    . self::knopf($zahl === 1 ? 'Ausgetragenes Kind löschen' : 'Alle ausgetragenen löschen', 'warn'),
+                    'stapel'
+                );
         }
         if (count($gruppen) > 0) {
             $inhalt .= '<h3>Neues Kind</h3>' . $this->form(
@@ -3175,7 +3392,7 @@ final class Ansicht
         $inhalt .= '<section class="karte">' . $this->hilfe('import') . '<details><summary>Kinderliste importieren</summary>'
             . '<p>Füge die Liste hier ein. Eine Überschrift je Gruppe mit dem Bereich in Klammern, darunter ein Kind je Zeile. '
             . 'Bei gleichem Vornamen kommt hinter ein Semikolon ein Zusatz.</p>'
-            . '<pre class="beispiel">## Eulen (U3)' . "\n" . '- Ahorn' . "\n" . '- Mohn; K.' . "\n" . '- Mohn; T.' . "\n\n" . '## Füchse (Ü3)' . "\n" . '- Buche</pre>'
+            . '<pre class="beispiel">## Eulen (U3)' . "\n" . '- Anna' . "\n" . '- Emma; K.' . "\n" . '- Emma; T.' . "\n\n" . '## Füchse (Ü3)' . "\n" . '- Emil</pre>'
             . '<p class="leise">Auch möglich, eine Zeile je Kind: <code>Bereich; Gruppe; Vorname; Zusatz</code> '
             . '(ab „Zusatz“ freiwillig). Kinder, die es schon gibt, bleiben unverändert. '
             . 'Jedes neue Kind startet mit dem Durchschnitt der Zähler seines Bereichs.</p>'
@@ -3265,7 +3482,7 @@ final class Ansicht
             }
             $klassen[$tag] = implode(' ', $klasse);
             $abholen = $da && $ausgeloest[$tag] !== [] ? ' · ' . implode(' · ', $ausgeloest[$tag]) : '';
-            $kopf2 .= '<th scope="col"' . ($klassen[$tag] !== '' ? ' class="' . $klassen[$tag] . '"' : '')
+            $kopf2 .= '<th scope="col"' . ($klassen[$tag] !== '' ? ' class="' . e($klassen[$tag]) . '"' : '')
                 . ' title="' . e(nb_datum_lang($tag) . ($da ? ' · Notbetreuung ist schon ausgelöst' . $abholen : '')) . '">'
                 . $kurz[$wochentag] . '<br>' . (int) substr($tag, 8, 2) . ($da ? '<span class="schon" aria-hidden="true">▲</span>' : '')
                 . '</th>';
@@ -3286,8 +3503,9 @@ final class Ansicht
             foreach ($tage as $tag) {
                 $art = $raster[$id][$tag] ?? '';
                 $klasse = trim($klassen[$tag] . ' ' . $art);
-                $zeilen .= '<td data-d="' . $tag . '"' . ($klasse !== '' ? ' class="' . $klasse . '"' : '') . '>'
-                    . ($art !== '' ? '<span class="nur-lesen">' . $art . '</span>' : '') . '</td>';
+                // Heute nur feste Wörter und Daten; e() trotzdem, falls einmal etwas anderes hineinkommt.
+                $zeilen .= '<td data-d="' . e($tag) . '"' . ($klasse !== '' ? ' class="' . e($klasse) . '"' : '') . '>'
+                    . ($art !== '' ? '<span class="nur-lesen">' . e($art) . '</span>' : '') . '</td>';
             }
             $zeilen .= '</tr>';
         }
@@ -3402,8 +3620,9 @@ final class Ansicht
             'stapel'
         ) . '</section>';
 
-        // Wie die freien Plätze vergeben werden
+        // Wie die freien Plätze vergeben werden, dazu der Vorschlag für „Anmelden bis“
         $art = $nb->vergabeArt();
+        $uhrzeitArt = $nb->anmeldenArt() === 'uhrzeit';
         $wahl = '';
         $erklaert = [
             'sofort' => 'Wer zuerst kommt, bekommt den Platz.',
@@ -3422,8 +3641,16 @@ final class Ansicht
                 '/admin',
                 $felder + ['aktion' => 'vergabe'],
                 '<fieldset class="wahl"><legend>Wähl aus, wie es läuft</legend>' . $wahl . '</fieldset>'
-                . '<label>Anmelden dauert nach dem Auslösen so viele Minuten (bei Losen und Der Reihe nach) '
+                . '<fieldset class="wahl"><legend>„Anmelden bis“ beim Auslösen (bei Losen und Der Reihe nach)</legend>'
+                . '<label class="haken"><input type="radio" name="anmelden_art" value="minuten"' . ($uhrzeitArt ? '' : ' checked') . ' required>'
+                . ' <span><strong>Minuten nach dem Auslösen:</strong> Das Anmelden dauert so lange, wie du unten einträgst.</span></label>'
+                . '<label class="haken"><input type="radio" name="anmelden_art" value="uhrzeit"' . ($uhrzeitArt ? ' checked' : '') . ' required>'
+                . ' <span><strong>Feste Uhrzeit:</strong> Das Anmelden endet am roten Tag um diese Uhrzeit. '
+                . 'Ist sie beim Auslösen schon vorbei, gelten die Minuten.</span></label>'
+                . '<label>Anmelden dauert nach dem Auslösen so viele Minuten '
                 . '<input type="number" name="minuten" min="1" max="1440" value="' . $nb->anmeldenMinuten() . '" required></label>'
+                . '<label>Feste Uhrzeit <input type="time" name="uhrzeit" value="' . e($nb->anmeldenUhrzeit()) . '" required></label>'
+                . '</fieldset>'
                 . self::knopf('Speichern'),
                 'stapel'
             )
@@ -3484,25 +3711,30 @@ final class Ansicht
         // Mail an die Verteiler: nur, wenn die Technik den Server eingetragen hat.
         if ($nb->mailEingerichtet()) {
             $inhalt .= '<section class="karte">' . $this->hilfe('mail') . '<h2>Mail</h2>'
-                . '<p>Auf der Seite „Tag“ schickst du den Link des Tages mit „Mail an die Eltern“ oder „Mail an das Team“ an einen Verteiler, '
-                . 'also an eine Adresse, die die Mail an alle weitergibt. Einzelne Adressen von Eltern kennt die App nicht.</p>'
+                . '<p>Springt ein Tag auf Rot, schickt die App den Link des Tages von selbst per Mail an den Verteiler der Eltern und an den des Teams, '
+                . 'also an Adressen, die die Mail an alle weitergeben. Einzelne Adressen von Eltern kennt die App nicht.</p>'
                 . $this->form(
                     '/admin',
                     $felder + ['aktion' => 'mail'],
                     '<label>Name als Absender (freiwillig, zum Beispiel der Name der Kita) <input type="text" name="name" maxlength="' . Mail::NAME_MAX . '" value="' . e($nb->mailName()) . '"></label>'
                     . '<label>Adresse als Absender <input type="email" name="absender" maxlength="' . Mail::ADRESSE_MAX . '" required autocomplete="off" value="' . e($nb->mailAbsender()) . '"></label>'
-                    . '<label>Verteiler der Eltern (leer = kein Knopf) <input type="email" name="eltern" maxlength="' . Mail::ADRESSE_MAX . '" autocomplete="off" value="' . e($nb->mailVerteiler('eltern')) . '"></label>'
-                    . '<label>Verteiler des Teams (leer = kein Knopf) <input type="email" name="team" maxlength="' . Mail::ADRESSE_MAX . '" autocomplete="off" value="' . e($nb->mailVerteiler('team')) . '"></label>'
-                    . '<label>Betreff <input type="text" name="betreff" maxlength="' . Mail::BETREFF_MAX . '" required value="' . e($nb->mailBetreff()) . '"></label>'
-                    . '<label>Text <textarea name="text" rows="9" maxlength="' . Mail::TEXT_MAX . '" required>' . e($nb->mailText()) . '</textarea></label>'
-                    . '<p class="leise">Die App setzt ein: {datum} den Tag, {bereich} die Bereiche, die an dem Tag rot sind (sonst alle), {link} den Link des Tages, '
-                    . '{abholung} die Abholzeiten des Tages (zum Beispiel „U3: ' . Notbetreuung::ABHOLEN_SATZ . '14:00“). '
-                    . 'Fehlt {link}, steht der Link unten in der Mail; fehlt {abholung}, stehen die Abholzeiten unter dem Link.</p>'
+                    . '<label>Verteiler der Eltern (leer = keine Mail an die Eltern) <input type="email" name="eltern" maxlength="' . Mail::ADRESSE_MAX . '" autocomplete="off" value="' . e($nb->mailVerteiler('eltern')) . '"></label>'
+                    . '<label>Verteiler des Teams (leer = keine Mail an das Team) <input type="email" name="team" maxlength="' . Mail::ADRESSE_MAX . '" autocomplete="off" value="' . e($nb->mailVerteiler('team')) . '"></label>'
+                    . '<p>Betreff (setzt die App, fest): „Notbetreuung“ und das Datum des roten Tages, zum Beispiel <strong>'
+                    . e(Mail::betreff(nb_tag_weiter($this->jetzt->format('Y-m-d'), 1))) . '</strong>; '
+                    . 'sind mehrere Tage auf einmal rot, der erste bis letzte Tag, zum Beispiel <strong>'
+                    . e(Mail::betreff(nb_tag_weiter($this->jetzt->format('Y-m-d'), 1), nb_tag_weiter($this->jetzt->format('Y-m-d'), 3))) . '</strong>. '
+                    . 'Damit kannst du im Mailprogramm eine Filterregel anlegen; Eltern und Team können das auch.</p>'
+                    . '<label>Text <textarea name="text" rows="6" maxlength="' . Mail::TEXT_MAX . '" required>' . e($nb->mailText()) . '</textarea></label>'
+                    . '<p class="leise">Unter dem Text setzt die App den Link des Tages, fett und auf eigener Zeile; den kannst du nicht ändern. '
+                    . 'Im Text und im Abbinder setzt sie ein: {datum} den Tag (bei mehreren Tagen auf einmal den ersten bis letzten), {bereich} die Bereiche, die rot sind, '
+                    . '{abholung} die Abholzeiten (zum Beispiel „U3: ' . Notbetreuung::ABHOLEN_SATZ . '14:00“). Fehlt {abholung}, stehen die Abholzeiten unter dem Text.</p>'
+                    . '<label>Abbinder (der Gruß unter dem Link) <textarea name="abbinder" rows="3" maxlength="' . Mail::ABBINDER_MAX . '">' . e($nb->mailAbbinder()) . '</textarea></label>'
                     . self::knopf('Speichern'),
                     'stapel'
                 )
-                . '<p class="leise">Gesendet wird nur, wenn du auf der Seite „Tag“ bei der Mail auf „Senden“ drückst, nie von selbst. '
-                . 'Im Verlauf unter „Schritte der Technik“ steht danach, wann und an welchen Verteiler, aber nicht der Text.</p>'
+                . '<p class="leise">Die Mail geht einmal je rotem Tag raus, bei mehreren Tagen auf einmal einmal für alle, je Verteiler eine eigene. '
+                . 'Ob sie raus ist, steht auf der Seite „Tag“ beim Link. Im Verlauf unter „Schritte der Technik“ steht, wann und an welchen Verteiler, aber nicht der Text.</p>'
                 . '</section>';
         }
 
@@ -3520,7 +3752,7 @@ final class Ansicht
             '/admin',
             $felder + ['aktion' => 'admin_passwort'],
             '<label>Bisheriges Passwort <input type="password" name="alt" required autocomplete="current-password"></label>'
-            . '<label>Neues Passwort (mindestens ' . Notbetreuung::ADMIN_PASSWORT_MIN . ' Zeichen) <input type="password" name="neu" required minlength="' . Notbetreuung::ADMIN_PASSWORT_MIN . '" autocomplete="new-password"></label>'
+            . '<label>Neues Passwort (mindestens ' . Notbetreuung::ADMIN_PASSWORT_MIN . ' Zeichen, nicht zu leicht zu erraten) <input type="password" name="neu" required minlength="' . Notbetreuung::ADMIN_PASSWORT_MIN . '" autocomplete="new-password"></label>'
             . '<label>Noch einmal <input type="password" name="neu2" required minlength="' . Notbetreuung::ADMIN_PASSWORT_MIN . '" autocomplete="new-password"></label>'
             . self::knopf('Ändern', 'zweit'),
             'stapel'
@@ -3608,9 +3840,10 @@ final class Ansicht
             'mail_passwort_gesetzt' => 'Mail: Passwort gesetzt durch die Technik',
             'mail_passwort_entfernt' => 'Mail: Passwort entfernt durch die Technik',
             'mail_probe' => 'Mail: Probe gesendet durch die Technik',
-            'mail_leitung' => 'Mail: Absender, Verteiler oder Vorlage geändert durch die Leitung',
-            'mail_eltern' => 'Mail an die Eltern gesendet durch die Leitung',
-            'mail_team' => 'Mail an das Team gesendet durch die Leitung',
+            'mail_leitung' => 'Mail: Absender, Verteiler, Text oder Abbinder geändert durch die Leitung',
+            'mail_nochmal' => 'Mail: „Nochmal senden“ gedrückt durch die Leitung',
+            'mail_eltern' => 'Mail an die Eltern gesendet',
+            'mail_team' => 'Mail an das Team gesendet',
             'mail_eltern_fehler' => 'Mail an die Eltern nicht gesendet, Fehler beim Senden',
             'mail_team_fehler' => 'Mail an das Team nicht gesendet, Fehler beim Senden',
             'team_link' => 'Team-Link neu erzeugt durch die Leitung',
@@ -3673,14 +3906,17 @@ final class Ansicht
         $nb = $this->nb;
         $min = Notbetreuung::ADMIN_PASSWORT_MIN;
 
+        // Oben, zugeklappt: Einrichten in 5 Schritten
+        $inhalt = $this->soGehts('technik');
+
         // 1. Passwort der Leitung neu setzen
-        $inhalt = '<section class="karte"><h2>Passwort der Leitung neu setzen</h2>'
+        $inhalt .= '<section class="karte"><h2>Passwort der Leitung neu setzen</h2>'
             . '<p>Hat die Leitung ihr Passwort vergessen, setzt du hier ein neues; das alte brauchst du dafür nicht. '
             . 'Danach gilt das alte nicht mehr, alle Geräte der Leitung sind abgemeldet, und der Schritt steht im Verlauf, den auch die Leitung sieht.</p>'
             . $this->form(
                 '/technik',
                 ['aktion' => 'leitung_passwort'],
-                '<label>Neues Passwort der Leitung (mindestens ' . $min . ' Zeichen) <input type="password" name="neu" required minlength="' . $min . '" maxlength="200" autocomplete="new-password"></label>'
+                '<label>Neues Passwort der Leitung (mindestens ' . $min . ' Zeichen, nicht zu leicht zu erraten) <input type="password" name="neu" required minlength="' . $min . '" maxlength="200" autocomplete="new-password"></label>'
                 . '<label>Noch einmal <input type="password" name="neu2" required minlength="' . $min . '" maxlength="200" autocomplete="new-password"></label>'
                 . self::knopf('Neu setzen'),
                 'stapel'
@@ -3909,8 +4145,8 @@ final class Ansicht
             $artWahl .= '<option value="' . e($wert) . '"' . ($nb->mailArt() === $wert ? ' selected' : '') . '>' . e($name) . '</option>';
         }
         $inhalt .= '<section class="karte"><h2>Mail (SMTP)</h2>'
-            . '<p>Über diesen Server schickt die Leitung auf der Seite „Tag“ den Link des Tages per Mail an den Verteiler der Eltern oder des Teams, '
-            . 'nur auf ihren Knopfdruck, nie von selbst. Absender und Verteiler trägt die Leitung in ihren Einstellungen ein. '
+            . '<p>Über diesen Server schickt die App bei Rot den Link des Tages per Mail an den Verteiler der Eltern und an den des Teams. '
+            . 'Absender, Verteiler und den Text trägt die Leitung in ihren Einstellungen ein. '
             . 'Gesendet wird immer verschlüsselt, mit STARTTLS oder TLS; das Zertifikat des Servers wird geprüft.</p>'
             . '<p class="leise">Viele Anbieter nehmen nur Mails an, deren Absender zum Benutzer passt. Trag dann als Benutzer die Absender-Adresse der Leitung ein.</p>'
             . '<p class="leise">Jetzt: ' . ($mailDa
@@ -3950,7 +4186,7 @@ final class Ansicht
                 '/technik',
                 ['aktion' => 'technik_passwort'],
                 '<label>Bisheriges Passwort <input type="password" name="alt" required maxlength="200" autocomplete="current-password"></label>'
-                . '<label>Neues Passwort (mindestens ' . $tmin . ' Zeichen) <input type="password" name="neu" required minlength="' . $tmin . '" maxlength="200" autocomplete="new-password"></label>'
+                . '<label>Neues Passwort (mindestens ' . $tmin . ' Zeichen, nicht zu leicht zu erraten) <input type="password" name="neu" required minlength="' . $tmin . '" maxlength="200" autocomplete="new-password"></label>'
                 . '<label>Noch einmal <input type="password" name="neu2" required minlength="' . $tmin . '" maxlength="200" autocomplete="new-password"></label>'
                 . self::knopf('Ändern', 'zweit'),
                 'stapel'

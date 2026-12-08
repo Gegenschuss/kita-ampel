@@ -60,10 +60,13 @@ test('Täglicher Lauf: alle Arten (Leitung, Technik, Eltern-Passwort, Namens-Suc
     gleich(['2001:db8::10', '2001:db8::11', '2001:db8::12', '2001:db8::13', '2001:db8::14', '2001:db8::15'], fvIps($nb), 'Die alten aller Arten weg, die jungen aller Arten da');
 
     // Die Arten, mit denen Web fehlversuch() ruft, sind genau diese sechs (kommt eine dazu, gehört sie hier hinein).
-    preg_match_all('/->fehlversuch\(([^,]+),/', (string) file_get_contents(nb_wurzel() . '/src/Web.php'), $m);
+    // Beim Ändern des eigenen Passworts zählt bisherigesPasswortPruefen() unter der Art, die es bekommt.
+    $webCode = (string) file_get_contents(nb_wurzel() . '/src/Web.php');
+    preg_match_all('/->fehlversuch\(([^,$]+),/', $webCode, $m);
+    preg_match_all('/->bisherigesPasswortPruefen\((\'[a-z]+\'),/', $webCode, $m2);
     $inWeb = array_unique(array_map(static function (string $art): string {
         return str_starts_with(trim($art), 'Notbetreuung::') ? constant(trim($art)) : trim($art, " '");
-    }, $m[1]));
+    }, array_merge($m[1], $m2[1])));
     sort($inWeb);
     $erwartet = FV_ARTEN;
     sort($erwartet);

@@ -301,7 +301,7 @@ test('Das Wandern ändert die Strecken nicht: Kommentare, freie Plätze und Taus
 test('Seiten: die Leitung hebt morgen auf, der Link für morgen bleibt, öffnet weiter und steht wieder auf der Karte', function (): void {
     $cgi = lwCgi();
     if ($cgi === null) {
-        echo "        (übersprungen: php-cgi fehlt)\n";
+        uebersprungen('php-cgi fehlt');
         return;
     }
     // php-cgi kennt keine gestellte Uhr: heute ist der echte Tag, die Erwartungen folgen aus ihm.

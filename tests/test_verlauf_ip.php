@@ -22,7 +22,7 @@ const IP_A = '203.0.113.7';
 const IP_B = '198.51.100.4';
 const IP_C = '192.0.2.9';
 const IP_V6 = '2001:db8:85a3::8a2e:370:7334';
-const IP_TECHNIK_PASSWORT = 'erfunden-technik-9241';
+const IP_TECHNIK_PASSWORT = 'erfunden-technik-verlauf';
 
 /** Der neueste, nicht zurückgenommene Schritt eines Kindes. */
 function ipLetzter(Notbetreuung $nb, int $tagId, int $kindId): int
@@ -621,7 +621,9 @@ test('Datenbank: der Code von main (Stand 3) schreibt und liest die ergänzte Da
 
 $ipCgi = ipCgi();
 if ($ipCgi === null) {
-    echo "\nHinweis: php-cgi fehlt, die Seitentests zur IP werden übersprungen.\n";
+    test('Die Seitentests zur IP', static function (): void {
+        uebersprungen('php-cgi fehlt');
+    });
     return;
 }
 

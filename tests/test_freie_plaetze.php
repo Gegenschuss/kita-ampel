@@ -655,6 +655,111 @@ test('Auslösen: Ende des Anmeldens vorbelegt (jetzt + Minuten), eigene Uhrzeit;
     }, 'Mehr als ein Tag');
 });
 
+test('Anmelden bis: feste Uhrzeit als Vorgabe; vorbei oder nach dem Schließen wie Minuten; mehrere Tage ein Ende', function (): void {
+    $nb = neueApp();
+    beispielKinder($nb, 8, 8, 4);
+    // Vorgabe: Minuten, an bestehenden Kitas ändert sich nichts
+    gleich('minuten', $nb->anmeldenArt(), 'Vorgabe Art');
+    gleich('08:00', $nb->anmeldenUhrzeit(), 'Vorgabe Uhrzeit');
+    $nb->setzeVergabe('losen', 45);
+    gleich('minuten', $nb->anmeldenArt(), 'Ohne Angabe bleibt die Art');
+    gleich('2026-12-02 07:45', $nb->anmeldenBisVorschlag(zeit('2026-12-02 07:00'), '2026-12-02'), 'Minuten');
+
+    // Feste Uhrzeit: am roten Tag, auch wenn am Abend vorher ausgelöst wird
+    $nb->setzeVergabe('losen', 45, 'uhrzeit', '08:15');
+    gleich('uhrzeit', $nb->anmeldenArt());
+    gleich('08:15', $nb->anmeldenUhrzeit());
+    gleich('2026-12-02 08:15', $nb->anmeldenBisVorschlag(zeit('2026-12-02 07:00'), '2026-12-02'), 'Uhrzeit heute');
+    gleich('2026-12-02 08:15', $nb->anmeldenBisVorschlag(zeit('2026-12-02 07:00')), 'Ohne Datum: heute');
+    gleich('2026-12-03 08:15', $nb->anmeldenBisVorschlag(zeit('2026-12-02 20:00'), '2026-12-03'), 'Uhrzeit am roten Tag');
+    // Schon vorbei: jetzt + Minuten
+    gleich('2026-12-02 09:45', $nb->anmeldenBisVorschlag(zeit('2026-12-02 09:00'), '2026-12-02'), 'Vorbei');
+    gleich('2026-12-02 09:00', $nb->anmeldenBisVorschlag(zeit('2026-12-02 08:15'), '2026-12-02'), 'Genau jetzt gilt als vorbei');
+
+    // Auslösen ohne Angabe nimmt den Vorschlag, „Morgen auch rot“ die Uhrzeit des nächsten Tages
+    $tag = $nb->ausloesen('2026-12-02', 'U3', 12, zeit('2026-12-02 07:00'));
+    gleich('2026-12-02 08:15:00', (string) $nb->tagNachId($tag)['anmelden_bis'], 'Auslösen ohne Angabe');
+    $morgen = $nb->morgenAuchRot($tag, zeit('2026-12-02 20:00'));
+    gleich('2026-12-03 08:15:00', (string) $nb->tagNachId($morgen)['anmelden_bis'], 'Morgen auch rot');
+    // Rot bis über mehrere Tage: ein Ende für alle Tage, die Uhrzeit des ersten
+    $nb->zeitraumAusloesen('2026-12-03', '2026-12-07', 'UE3', 6, zeit('2026-12-02 20:00'));
+    foreach (['2026-12-03', '2026-12-04', '2026-12-07'] as $datum) {
+        gleich('2026-12-03 08:15:00', (string) $nb->tag($datum, 'UE3')['anmelden_bis'], 'Zeitraum ' . $datum);
+    }
+    // Eine eigene Uhrzeit beim Auslösen geht weiter vor
+    $eigen = $nb->ausloesen('2026-12-08', 'U3', 12, zeit('2026-12-02 20:00'), '2026-12-08 09:30');
+    gleich('2026-12-08 09:30:00', (string) $nb->tagNachId($eigen)['anmelden_bis'], 'Eigene Uhrzeit');
+
+    // Nach dem Schließen (die Schließzeit wurde später früher gestellt): jetzt + Minuten
+    $nb->setzeSchliesszeit('08:15');
+    gleich('2026-12-09 07:45', $nb->anmeldenBisVorschlag(zeit('2026-12-09 07:00'), '2026-12-09'), 'Uhrzeit gleich Schließzeit');
+    $nb->setzeSchliesszeit('08:00');
+    gleich('2026-12-09 07:45', $nb->anmeldenBisVorschlag(zeit('2026-12-09 07:00'), '2026-12-09'), 'Uhrzeit nach dem Schließen');
+    fpHat('vor dem Schließen um 08:00 Uhr', wirft(function () use ($nb) {
+        $nb->setzeVergabe('losen', 45, 'uhrzeit', '');
+    }, 'Gespeicherte Uhrzeit nach dem Schließen'));
+    $nb->setzeSchliesszeit('18:00');
+
+    // Ungültig: nichts wird gespeichert
+    foreach (['25:00', '8:00', '08:60', 'acht', '08:00:00'] as $falsch) {
+        fpHat('zum Beispiel 08:00', wirft(function () use ($nb, $falsch) {
+            $nb->setzeVergabe('reihe', 30, 'uhrzeit', $falsch);
+        }, 'Uhrzeit ' . $falsch), 'Uhrzeit ' . $falsch);
+    }
+    fpHat('vor dem Schließen um 18:00 Uhr', wirft(function () use ($nb) {
+        $nb->setzeVergabe('reihe', 30, 'uhrzeit', '18:00');
+    }, 'Uhrzeit beim Schließen'));
+    wirft(function () use ($nb) {
+        $nb->setzeVergabe('reihe', 30, 'stunden', '08:00');
+    }, 'Unbekannte Art bei Anmelden bis');
+    gleich('losen', $nb->vergabeArt(), 'Nach einem Fehler bleibt die Vergabe');
+    gleich('08:15', $nb->anmeldenUhrzeit(), 'Nach einem Fehler bleibt die Uhrzeit');
+    gleich(45, $nb->anmeldenMinuten(), 'Nach einem Fehler bleiben die Minuten');
+
+    // Zurück auf Minuten: die Uhrzeit bleibt gespeichert, der Vorschlag ist wieder jetzt + Minuten
+    $nb->setzeVergabe('losen', 30, 'minuten', '');
+    gleich('minuten', $nb->anmeldenArt());
+    gleich('08:15', $nb->anmeldenUhrzeit());
+    gleich('2026-12-09 07:30', $nb->anmeldenBisVorschlag(zeit('2026-12-09 07:00'), '2026-12-09'));
+    // Eine kaputte gespeicherte Einstellung fällt auf die Vorgabe zurück
+    $nb->setze('anmelden_art', 'quatsch');
+    $nb->setze('anmelden_uhrzeit', '99:99');
+    gleich('minuten', $nb->anmeldenArt(), 'Kaputte Art');
+    gleich('08:00', $nb->anmeldenUhrzeit(), 'Kaputte Uhrzeit');
+});
+
+test('Anmelden bis: Einstellungen zeigen die Auswahl, das Formular zum Auslösen die feste Uhrzeit, die Hilfe die Art', function (): void {
+    $nb = neueApp();
+    beispielKinder($nb, 8, 8, 4);
+    $nb->setzeVergabe('losen', 60);
+    $ansicht = new Ansicht($nb, zeit('2026-12-02 20:00'), str_repeat('a', 64));
+    $seite = $ansicht->adminEinstellungen('', null);
+    fpHat('<input type="radio" name="anmelden_art" value="minuten" checked required>', $seite, 'Vorgabe Minuten');
+    fpHat('<input type="radio" name="anmelden_art" value="uhrzeit" required>', $seite);
+    fpHat('name="minuten" min="1" max="1440" value="60"', $seite);
+    fpHat('<input type="time" name="uhrzeit" value="08:00" required>', $seite);
+    fpDuzt($seite, 'Einstellungen');
+    fpHat('name="bis_datum" value="2026-12-02"', $ansicht->adminTag('2026-12-03', '2026-12-02', null), 'Minuten: jetzt + 60, heute');
+
+    $nb->setzeVergabe('losen', 60, 'uhrzeit', '07:30');
+    $ansicht = new Ansicht($nb, zeit('2026-12-02 20:00'), str_repeat('a', 64));
+    $seite = $ansicht->adminEinstellungen('', null);
+    fpHat('<input type="radio" name="anmelden_art" value="uhrzeit" checked required>', $seite, 'Uhrzeit gewählt');
+    fpHat('<input type="time" name="uhrzeit" value="07:30" required>', $seite);
+    $form = $ansicht->adminTag('2026-12-03', '2026-12-02', null);
+    fpHat('name="bis_datum" value="2026-12-03"', $form, 'Uhrzeit: der rote Tag');
+    fpHat('name="bis_zeit" value="07:30"', $form, 'Uhrzeit: die feste Uhrzeit');
+    $hilfe = implode(' ', $ansicht->hilfeTexte()['vergabe'][1]);
+    fpHat('zurzeit bis 07:30 Uhr am roten Tag', $hilfe);
+    wahr(nb_laenge($hilfe) <= 600, 'Hilfe kurz (höchstens 600 Zeichen), auch mit fester Uhrzeit');
+    fpDuzt($hilfe, 'Hilfe');
+    // Bei Losen sehen die Eltern in den Fragen die übliche Uhrzeit
+    $tag = $nb->ausloesen('2026-12-03', 'U3', 12, zeit('2026-12-02 20:00'));
+    $eltern = (new Ansicht($nb, zeit('2026-12-03 07:00'), str_repeat('a', 64)))->eltern('/', '2026-12-03', '2026-12-03', [], [], null);
+    fpHat('üblich ist 07:30 Uhr', $eltern);
+    gleich('2026-12-03 07:30:00', (string) $nb->tagNachId($tag)['anmelden_bis']);
+});
+
 // ------------------------------------------------------------ Datenbank
 
 test('Datenbank: ein Stand 2 bekommt die Spalten und die Tabelle dazu, die Daten bleiben; Auslösen zurücknehmen entfernt die Anmeldungen', function (): void {
@@ -724,7 +829,7 @@ test('Eltern-Seite während des Anmeldens: Knopf, „Vergabe …“ und Zahlen j
     fpHat('2 Anmeldungen für 2 freie Plätze', $html);
 
     // Fragen und Antworten: je Art eigener Text, passend zu den Regeln
-    $faq = substr($html, (int) strpos($html, '<h2>Fragen und Antworten</h2>'));
+    $faq = substr($html, (int) strpos($html, '<section class="karte faq">'));
     fpHat('Gibt es mehr, entscheidet das Los.', $faq);
     fpHat('üblich sind 60 Minuten danach', $faq);
     fpHat('bekommen alle Angemeldeten einen Platz', $faq);
@@ -789,10 +894,11 @@ test('Namen versteckt: während des Anmeldens nur Zahlen, kein Name eines angeme
 test('Seiten: Leitung stellt „Losen“ ein und löst mit Uhrzeit aus, Eltern melden sich an und nehmen zurück, „Jetzt vergeben“', function (): void {
     $cgi = fpCgi();
     if ($cgi === null) {
-        echo "        (übersprungen: php-cgi fehlt)\n";
+        uebersprungen('php-cgi fehlt');
         return;
     }
     $app = new SeitenApp($cgi);
+    $app->nb()->setzeSchliesszeit('18:00'); // der Test prüft eine Uhrzeit nach 18 Uhr
     $datum = seitenDatum();
     $link = '/?tag=' . $datum;
     $tagSeite = '/admin?seite=tag&datum=' . $datum;
@@ -811,6 +917,14 @@ test('Seiten: Leitung stellt „Losen“ ein und löst mit Uhrzeit aus, Eltern m
     fpHat('ab dem nächsten Auslösen', $seite);
     fpHat('<input type="radio" name="art" value="losen" checked required>', $seite);
     fpDuzt($seite, 'Einstellungen');
+    // „Anmelden bis“: feste Uhrzeit speichern; eine ungültige wird abgelehnt
+    $seite = $app->schicken('l', '/admin?seite=einstellungen', ['aktion' => 'vergabe', 'seite' => 'einstellungen', 'art' => 'losen', 'minuten' => '60', 'anmelden_art' => 'uhrzeit', 'uhrzeit' => '25:00'])['text'];
+    fpHat('zum Beispiel 08:00', $seite, 'Ungültige Uhrzeit');
+    $seite = $app->schicken('l', '/admin?seite=einstellungen', ['aktion' => 'vergabe', 'seite' => 'einstellungen', 'art' => 'losen', 'minuten' => '60', 'anmelden_art' => 'uhrzeit', 'uhrzeit' => '07:15'])['text'];
+    fpHat('<input type="radio" name="anmelden_art" value="uhrzeit" checked required>', $seite, 'Feste Uhrzeit gespeichert');
+    fpHat('<input type="time" name="uhrzeit" value="07:15" required>', $seite);
+    $seite = $app->schicken('l', '/admin?seite=einstellungen', ['aktion' => 'vergabe', 'seite' => 'einstellungen', 'art' => 'losen', 'minuten' => '60', 'anmelden_art' => 'minuten', 'uhrzeit' => '07:15'])['text'];
+    fpHat('<input type="radio" name="anmelden_art" value="minuten" checked required>', $seite, 'Zurück auf Minuten');
 
     // Auslösen: Uhrzeit vorbelegt, eine andere gesetzt
     $seite = $app->anfrage('l', 'GET', $tagSeite)['text'];
@@ -875,7 +989,7 @@ test('Seiten: Leitung stellt „Losen“ ein und löst mit Uhrzeit aus, Eltern m
 test('Seiten: ist das Ende erreicht, vergibt der nächste Aufruf irgendeiner Seite, auch viel später, und nur einmal', function (): void {
     $cgi = fpCgi();
     if ($cgi === null) {
-        echo "        (übersprungen: php-cgi fehlt)\n";
+        uebersprungen('php-cgi fehlt');
         return;
     }
     $app = new SeitenApp($cgi);
@@ -907,7 +1021,7 @@ test('Seiten: ist das Ende erreicht, vergibt der nächste Aufruf irgendeiner Sei
 /** Die Antwort auf „Wie viele Plätze gibt es bei einer Notbetreuung?“ auf der Eltern-Seite. */
 function fpAntwortPlaetze(string $html): string
 {
-    $faq = substr($html, (int) strpos($html, '<h2>Fragen und Antworten</h2>'));
+    $faq = substr($html, (int) strpos($html, '<section class="karte faq">'));
     preg_match('~<summary>Wie viele Plätze gibt es bei einer Notbetreuung\?</summary><p>(.*?)</p>~s', $faq, $treffer);
     return $treffer[1] ?? '';
 }

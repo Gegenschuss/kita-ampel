@@ -162,7 +162,7 @@ test('Kommentare: die Grenze je Tag bleibt je Tag, auch in einer Strecke', funct
 test('Seiten: Eltern und Leitung sehen die Kommentare der Strecke Fr bis Mo mit ihrem Tag; ein einzelner roter Tag wie bisher', function (): void {
     $cgi = ksCgi();
     if ($cgi === null) {
-        echo "        (übersprungen: php-cgi fehlt)\n";
+        uebersprungen('php-cgi fehlt');
         return;
     }
     $app = new SeitenApp($cgi);

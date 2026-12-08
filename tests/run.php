@@ -17,6 +17,17 @@ final class Fehlschlag extends Exception
 {
 }
 
+/** Ein Test, der hier nicht laufen kann (etwa ohne php-cgi): zählt als übersprungen, nicht als bestanden. */
+final class Uebersprungen extends Exception
+{
+}
+
+/** @return never */
+function uebersprungen(string $grund): void
+{
+    throw new Uebersprungen($grund);
+}
+
 // Die Tests laufen nie gegen den echten Ordner der Kita. Ist beim Start
 // APP_KITA_DIR gesetzt, merkt sich der Lauf ihn nur für tests/test_trennung.php
 // (der Test sucht die Wörter aus diesem Ordner im Repository); für alle anderen
@@ -26,7 +37,8 @@ putenv('APP_KITA_DIR');
 unset($_SERVER['APP_KITA_DIR'], $_ENV['APP_KITA_DIR']);
 
 /**
- * Wer die App gebaut hat (steht im README beim Copyright, nicht im Code der App). Der
+ * Wer die App gebaut hat (steht im README beim Copyright und fest unten auf jeder
+ * Seite der App, Ansicht::ERSTELLER). Der
  * Wächter-Test (tests/test_trennung.php) lässt von den verbotenen Wörtern nur diesen vollen Namen durch.
  */
 const NB_GEBAUT_VON = 'Moritz Grund';
@@ -125,13 +137,15 @@ function wirft(callable $arbeit, string $was = ''): string
 }
 
 /**
- * Die einzigen Links nach außen, fest: die Seite von ntfy und die App in den
- * beiden Läden. Sonst verweist keine Seite auf einen fremden Server.
+ * Die einzigen Links nach außen, fest: die Seite von ntfy, die App in den
+ * beiden Läden und der Quellcode der App (unten auf jeder Seite). Sonst
+ * verweist keine Seite auf einen fremden Server.
  */
 const NB_LINKS_NACH_AUSSEN = [
     'https://ntfy.sh',
     'https://play.google.com/store/apps/details?id=io.heckel.ntfy',
     'https://apps.apple.com/app/ntfy/id1625396347',
+    'https://github.com/Gegenschuss/kita-ampel',
 ];
 
 /** Ein erlaubter Link nach außen, genau so im HTML: nur <a href>, ohne Referrer. */
@@ -272,6 +286,8 @@ foreach ($dateien as $datei) {
 
 $gut = 0;
 $schlecht = 0;
+/** @var array<string,int> Grund => Zahl der übersprungenen Tests */
+$uebersprungen = [];
 $letzteDatei = '';
 foreach ($GLOBALS['nb_tests'] as $eintrag) {
     if ($eintrag[0] !== $letzteDatei) {
@@ -282,6 +298,9 @@ foreach ($GLOBALS['nb_tests'] as $eintrag) {
         $eintrag[2]();
         $gut++;
         echo '  ok    ' . $eintrag[1] . "\n";
+    } catch (Uebersprungen $e) {
+        $uebersprungen[$e->getMessage()] = ($uebersprungen[$e->getMessage()] ?? 0) + 1;
+        echo '  ÜBER  ' . $eintrag[1] . ' (übersprungen: ' . $e->getMessage() . ")\n";
     } catch (Throwable $e) {
         $schlecht++;
         echo '  FEHLT ' . $eintrag[1] . "\n";
@@ -292,7 +311,12 @@ foreach ($GLOBALS['nb_tests'] as $eintrag) {
     }
 }
 
-echo "\n" . $gut . ' bestanden, ' . $schlecht . ' fehlgeschlagen' . "\n";
+$zahlUebersprungen = array_sum($uebersprungen);
+echo "\n" . $gut . ' bestanden, ' . $schlecht . ' fehlgeschlagen'
+    . ($zahlUebersprungen > 0 ? ', ' . $zahlUebersprungen . ' übersprungen' : '') . "\n";
+foreach ($uebersprungen as $grund => $zahl) {
+    echo 'Übersprungen, ' . $grund . ': ' . $zahl . ($zahl === 1 ? ' Test' : ' Tests') . " (nicht geprüft)\n";
+}
 if ($gut + $schlecht === 0) {
     echo "Keine Tests gefunden.\n";
     exit(1);

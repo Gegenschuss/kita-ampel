@@ -35,33 +35,8 @@ ZERTIFIKAT_WARTEN=120
 # Nur für die Tests überschreibbar:
 SYSTEMD_ORDNER="${SYSTEMD_ORDNER:-/etc/systemd/system}"
 APACHE_ORDNER="${APACHE_ORDNER:-/etc/apache2}"
-
-while [ $# -gt 0 ]; do
-  case "$1" in
-    --probe) PROBE=1 ;;
-    --name)
-      NAME="${2:-}"
-      shift
-      ;;
-    --domain)
-      DOMAIN="${2:-}"
-      shift
-      ;;
-    --webroot)
-      WEBROOT="${2:-}"
-      shift
-      ;;
-    --zeitzone)
-      ZEITZONE="${2:-}"
-      shift
-      ;;
-    *)
-      printf 'Unbekannte Angabe: %s\n' "$1" >&2
-      exit 2
-      ;;
-  esac
-  shift
-done
+# Der Zertifikatsspeicher von mod_md (MDStoreDir in apps.conf von server-einrichten.sh).
+MD_ORDNER="${MD_ORDNER:-/var/lib/apache2/md}"
 
 sag() { printf '%s\n' "$*"; }
 schritt() { printf '\n== %s\n' "$*"; }
@@ -94,6 +69,39 @@ schreibe() {
   mv "$ziel.neu" "$ziel"
   sag "  geschrieben: $ziel"
 }
+
+# Der ganze Ablauf steht in haupt() und läuft erst in der letzten Zeile. Das Skript kommt
+# über die Verbindung (bash -s): Bricht sie mittendrin ab, liest bash die Funktion nicht zu
+# Ende und führt nichts davon aus. Und kein Befehl darin kann den Rest des Skripts von der
+# Eingabe lesen. Der Rumpf ist der Übersicht halber nicht eingerückt.
+haupt() {
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --probe) PROBE=1 ;;
+    --name)
+      NAME="${2:-}"
+      shift
+      ;;
+    --domain)
+      DOMAIN="${2:-}"
+      shift
+      ;;
+    --webroot)
+      WEBROOT="${2:-}"
+      shift
+      ;;
+    --zeitzone)
+      ZEITZONE="${2:-}"
+      shift
+      ;;
+    *)
+      printf 'Unbekannte Angabe: %s\n' "$1" >&2
+      exit 2
+      ;;
+  esac
+  shift
+done
 
 re='^[a-z][a-z0-9-]{1,27}$'
 [[ "$NAME" =~ $re ]] || abbruch "--name: nur Kleinbuchstaben, Ziffern, Bindestriche (2 bis 28 Zeichen, vorn ein Buchstabe)"
@@ -258,6 +266,10 @@ MDomain $DOMAIN
 <VirtualHost *:443>
 	ServerName $DOMAIN
 	SSLEngine on
+	# HSTS genau einmal, auch für Dateien, die Apache selbst ausliefert. Die App sendet die Kopfzeile
+	# auch; Kopfzeilen von PHP (proxy_fcgi) stehen in der Tabelle von "always" und werden hier
+	# ersetzt. Die Zeile mit unset räumt die andere Tabelle, falls doch eine dort steht.
+	Header onsuccess unset Strict-Transport-Security
 	Header always set Strict-Transport-Security "max-age=31536000"
 
 	# Nur diese Adresse: Eine fremde im Host-Kopf käme sonst in Links, Mails und QR-Codes der App.
@@ -286,7 +298,7 @@ MDomain $DOMAIN
 </VirtualHost>
 EOF
 
-zertifikat="$APACHE_ORDNER/md/domains/$DOMAIN/pubcert.pem"
+zertifikat="$MD_ORDNER/domains/$DOMAIN/pubcert.pem"
 if [ "$PROBE" = 1 ]; then
   sag "  würde einschalten, prüfen und neu laden: Apache (a2ensite $BENUTZER)"
 else
@@ -308,7 +320,7 @@ else
     while [ "$gewartet" -lt "$ZERTIFIKAT_WARTEN" ]; do
       sleep 5
       gewartet=$((gewartet + 5))
-      if [ -s "$APACHE_ORDNER/md/staging/$DOMAIN/pubcert.pem" ]; then
+      if [ -s "$MD_ORDNER/staging/$DOMAIN/pubcert.pem" ]; then
         systemctl reload apache2
         sleep 2
         break
@@ -372,3 +384,6 @@ else
     sag "  es von selbst; es gilt nach dem nächsten Neuladen (spätestens nachts), sofort mit: systemctl reload apache2"
   fi
 fi
+}
+
+haupt "$@"

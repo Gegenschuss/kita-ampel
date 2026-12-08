@@ -354,7 +354,9 @@ test('Datenbank: nur ergänzt (eine Zeile bei den Einstellungen), kein neuer Sta
 
 $cgi = seitenCgi();
 if ($cgi === null) {
-    echo "\nHinweis: php-cgi fehlt, die Seitentests von test_tageslink werden übersprungen.\n";
+    test('Die Seitentests von test_tageslink', static function (): void {
+        uebersprungen('php-cgi fehlt');
+    });
     return;
 }
 
@@ -370,18 +372,23 @@ test('Seiten: /l ohne Code zeigt nur Logo und Satz, für alle gleich; kein Name,
     enthaelt(Ansicht::GESPERRT_SATZ, $seite['text']);
     enthaelt('<img class="logo" src="/logo.png"', $seite['text'], 'Das Logo');
     enthaelt('<title>Notbetreuung</title>', $seite['text'], 'Der Titel verrät nichts');
+    // Fest unten auf jeder Seite, für alle gleich: wer die App entwickelt hat und der Link zum Quellcode
+    // (seine Adresse nennt den Namen des Projekts). Er verrät nichts über einen Tag; die Suche unten lässt ihn weg.
+    $quellcode = Ansicht::linkNachAussen(Ansicht::QUELLCODE, 'Quellcode auf GitHub');
+    gleich(1, substr_count($seite['text'], $quellcode), 'Unten der Link zum Quellcode');
     $html = $seite['text'];
+    $suche = str_replace($quellcode, '', $html);
     foreach ($nb->kinder(null, false) as $kind) {
-        wahr(stripos($html, (string) $kind['vorname']) === false, 'Kein Kindername: ' . $kind['vorname']);
+        wahr(stripos($suche, (string) $kind['vorname']) === false, 'Kein Kindername: ' . $kind['vorname']);
     }
     foreach (['Eulen', 'Igel', 'Füchse', 'U3', 'Ü3', 'Ampel', 'ampel', 'licht', 'Rot', 'Gelb', 'Grün', 'Vielleicht', 'Danke', 'Platz', 'Plätze', 'name="schutz"', '<form', '<script'] as $verboten) {
-        wahr(strpos($html, $verboten) === false, 'Nicht im Quelltext: ' . $verboten);
+        wahr(strpos($suche, $verboten) === false, 'Nicht im Quelltext: ' . $verboten);
     }
     // Kein Datum, keine Zahl im Text (die Zahlen im Quelltext sind nur Breite und Höhe des Logos).
-    $ohneLogo = (string) preg_replace('~<img class="logo"[^>]*>~', '', $html);
+    $ohneLogo = (string) preg_replace('~<img class="logo"[^>]*>~', '', $suche);
     wahr(preg_match('/\d/', (string) preg_replace('~<meta[^>]*>~', '', $ohneLogo)) !== 1, 'Keine Ziffer außer beim Logo und im Kopf');
     foreach (['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag', 'Januar', 'Dezember', 'heute ·'] as $wort) {
-        wahr(strpos($html, $wort) === false, 'Kein Datum: ' . $wort);
+        wahr(strpos($suche, $wort) === false, 'Kein Datum: ' . $wort);
     }
     enthaelt('no-store', linkKopf($seite, 'Cache-Control'), 'Nicht zwischenspeicherbar');
     enthaelt('noindex', linkKopf($seite, 'X-Robots-Tag'), 'Nicht für Suchmaschinen');

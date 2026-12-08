@@ -276,7 +276,7 @@ test('Durch die Seiten: Leitung legt an und ersetzt; falscher und alter Schlüss
     teamHilfen();
     $cgi = seitenCgi();
     if ($cgi === null) {
-        echo "        (übersprungen: php-cgi fehlt)\n";
+        uebersprungen('php-cgi fehlt');
         return;
     }
     $app = new SeitenApp($cgi);

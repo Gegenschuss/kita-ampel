@@ -7,6 +7,12 @@ declare(strict_types=1);
 
 final class Notbetreuung
 {
+    // Teile der Klasse in eigenen Dateien (src/Notbetreuung*.php).
+    use NotbetreuungAbholzeit;
+    use NotbetreuungTauschen;
+    use NotbetreuungElternLink;
+    use NotbetreuungBenachrichtigung;
+
     /**
      * Bremse bei der Anmeldung: so viele Fehlversuche je Gerät (IP) ... (je IP;
      * für Leitung und Technik gibt es dazu die Gesamtbremse, siehe GESAMT_VERSUCHE)
@@ -40,11 +46,21 @@ final class Notbetreuung
     public const KOMMENTARE_JE_IP = 20;
     /** So lange bleibt die Leitung höchstens angemeldet. */
     public const SITZUNG_STUNDEN = 12;
-    /** Mindestlänge der Passwörter. */
+    /** Mindestlänge der Passwörter, in Zeichen (ein „ä“ zählt einmal). Gilt beim Setzen; bestehende Passwörter gelten weiter. */
     public const ADMIN_PASSWORT_MIN = 10;
     public const ELTERN_PASSWORT_MIN = 6;
-    /** Technik: dieselbe Mindestlänge wie bei der Leitung. */
-    public const TECHNIK_PASSWORT_MIN = self::ADMIN_PASSWORT_MIN;
+    /** Technik: länger als die Leitung, sie kann die Daten herunterladen und das Passwort der Leitung neu setzen. */
+    public const TECHNIK_PASSWORT_MIN = 14;
+    /**
+     * Wörter, die als Passwort zu leicht zu erraten sind (klein geschrieben). Zählt auch mit
+     * Ziffern oder Zeichen am Ende („Passwort2026!“) oder mehrfach hintereinander.
+     */
+    public const PASSWORT_ZU_LEICHT = [
+        'passwort', 'password', 'kennwort', 'geheim', 'geheimnis', 'hallo', 'hallohallo', 'willkommen', 'welcome',
+        'letmein', 'iloveyou', 'ichliebedich', 'admin', 'administrator', 'leitung', 'technik', 'kita', 'kindergarten',
+        'notbetreuung', 'eltern', 'ampel', 'roteampel', 'kitaampel', 'sommer', 'winter', 'fruehling', 'frühling', 'herbst',
+        'sonne', 'schatz', 'fussball', 'fußball', 'test', 'changeme', 'master', 'dragon', 'monkey', 'football',
+    ];
     /** So lange bleibt die Technik höchstens angemeldet (kürzer als die Leitung). */
     public const TECHNIK_SITZUNG_STUNDEN = 2;
     /** So viele Einträge behält der Verlauf der Technik. */
@@ -63,6 +79,10 @@ final class Notbetreuung
     public const KITA_JAHR_BEGINN = '08-01';
     /** So viele Tage bleibt die IP-Adresse eines Schritts der Eltern gespeichert; eine eigene Zahl. */
     public const IP_TAGE = 14;
+    /** Was „Anmelden bis“ beim Auslösen vorschlägt: x Minuten danach (Vorgabe) oder eine feste Uhrzeit. */
+    public const ANMELDEN_ARTEN = ['minuten', 'uhrzeit'];
+    /** Die feste Uhrzeit für „Anmelden bis“, solange die Leitung keine andere gespeichert hat. */
+    public const ANMELDEN_UHRZEIT_VORGABE = '08:00';
     /**
      * Die Zeichen der Links für die Eltern: Ziffern und Großbuchstaben ohne
      * verwechselbare Zeichen (kein 0 / O, kein 1 / I / L). 31 Zeichen.
@@ -95,8 +115,10 @@ final class Notbetreuung
     private $zufall;
     /** @var callable(string,string,string,string):void sendet über Ntfy: in der App Ntfy::senden, im Test ersetzt. */
     private $ntfySender;
-    /** @var callable(array,string,string,string,string,string):void sendet eine Mail: in der App Mail::senden, im Test ersetzt. */
+    /** @var callable(array,string,string,string,string,string,?string):void sendet eine Mail: in der App Mail::senden, im Test ersetzt. */
     private $mailSender;
+    /** Anfang der Adresse der App ("https://…") aus der Anfrage der Leitung, '' = unbekannt (siehe setzeAdresse). */
+    private string $adresse = '';
 
     public function __construct(PDO $db)
     {
@@ -125,12 +147,24 @@ final class Notbetreuung
 
     /**
      * Nur für Tests: statt eine Mail zu senden, diese Funktion aufrufen
-     * (Server-Angaben, Name, Absender, Verteiler, Betreff, Text). Sie wirft,
-     * wenn Senden scheitern soll.
+     * (Server-Angaben, Name, Absender, Verteiler, Betreff, Text, HTML). Sie
+     * wirft, wenn Senden scheitern soll.
      */
     public function setzeMailSender(callable $sender): void
     {
         $this->mailSender = $sender;
+    }
+
+    /**
+     * Der Anfang der Adresse der App (Schema und Rechnername, ohne / am Ende)
+     * für den Link in der Mail bei Rot. Web setzt ihn nur bei Schritten der
+     * angemeldeten Leitung (nie aus der Anfrage von Eltern oder Fremden: die
+     * Kopfzeile Host bestimmt der Aufrufer); mailBeiRot merkt ihn sich für
+     * eine Mail, die erst später rausgeht (mail_adresse).
+     */
+    public function setzeAdresse(string $adresse): void
+    {
+        $this->adresse = rtrim($adresse, '/');
     }
 
     // ------------------------------------------------------------ Datenbank
@@ -321,7 +355,36 @@ final class Notbetreuung
         return $zahl >= 1 && $zahl <= 1440 ? $zahl : 60;
     }
 
-    public function setzeVergabe(string $art, int $minuten): void
+    /**
+     * Was das Formular zum Auslösen bei „Anmelden bis“ vorschlägt: 'minuten'
+     * (Vorgabe, jetzt + anmeldenMinuten) oder 'uhrzeit' (die feste anmeldenUhrzeit am roten Tag).
+     */
+    public function anmeldenArt(): string
+    {
+        $art = $this->einstellung('anmelden_art', 'minuten');
+        return in_array($art, self::ANMELDEN_ARTEN, true) ? $art : 'minuten';
+    }
+
+    /** Die feste Uhrzeit für „Anmelden bis“ ("08:00"), Vorgabe 08:00. */
+    public function anmeldenUhrzeit(): string
+    {
+        $zeit = $this->einstellung('anmelden_uhrzeit', self::ANMELDEN_UHRZEIT_VORGABE);
+        return self::uhrzeitGueltig($zeit) ? $zeit : self::ANMELDEN_UHRZEIT_VORGABE;
+    }
+
+    /** Eine Uhrzeit "HH:MM" von 00:00 bis 23:59. */
+    private static function uhrzeitGueltig(string $zeit): bool
+    {
+        return preg_match('/^([01][0-9]|2[0-3]):[0-5][0-9]$/', $zeit) === 1;
+    }
+
+    /**
+     * Die Vergabe der freien Plätze speichern, dazu den Vorschlag für „Anmelden
+     * bis“: $anmeldenArt 'minuten' oder 'uhrzeit' (null = bleibt, wie es ist),
+     * $uhrzeit "HH:MM" (leer = bleibt, wie sie ist; bei 'uhrzeit' nötig, wenn noch
+     * keine gespeichert ist, dann gilt die Vorgabe). Erst wird alles geprüft, dann gespeichert.
+     */
+    public function setzeVergabe(string $art, int $minuten, ?string $anmeldenArt = null, string $uhrzeit = ''): void
     {
         if (!in_array($art, Vergabe::ARTEN, true)) {
             throw new Hinweis('Wähl bitte aus, wie die freien Plätze vergeben werden.');
@@ -329,8 +392,24 @@ final class Notbetreuung
         if ($minuten < 1 || $minuten > 1440) {
             throw new Hinweis('Das Anmelden dauert zwischen 1 und 1440 Minuten (24 Stunden).');
         }
+        if ($anmeldenArt !== null && !in_array($anmeldenArt, self::ANMELDEN_ARTEN, true)) {
+            throw new Hinweis('Wähl bitte aus, was beim Auslösen bei „Anmelden bis“ stehen soll.');
+        }
+        $uhrzeit = trim($uhrzeit);
+        if ($uhrzeit !== '' && !self::uhrzeitGueltig($uhrzeit)) {
+            throw new Hinweis('Gib die feste Uhrzeit bitte als Stunde und Minute an, zum Beispiel 08:00.');
+        }
+        if ($anmeldenArt === 'uhrzeit' && ($uhrzeit !== '' ? $uhrzeit : $this->anmeldenUhrzeit()) >= $this->schliesszeit()) {
+            throw new Hinweis('Die feste Uhrzeit muss vor dem Schließen um ' . $this->schliesszeit() . ' Uhr liegen. Wähl bitte eine frühere Uhrzeit.');
+        }
         $this->setze('vergabe_art', $art);
         $this->setze('anmelden_minuten', (string) $minuten);
+        if ($anmeldenArt !== null) {
+            $this->setze('anmelden_art', $anmeldenArt);
+        }
+        if ($uhrzeit !== '') {
+            $this->setze('anmelden_uhrzeit', $uhrzeit);
+        }
     }
 
     private function bereichPruefen(string $bereich): void
@@ -367,6 +446,17 @@ final class Notbetreuung
         if ($datum === $heute && $jetzt->format('H:i') >= $this->schliesszeit()) {
             throw new Hinweis('Heute ist die Schließzeit (' . $this->schliesszeit() . ' Uhr) schon vorbei, der Tag wäre sofort geschlossen und gezählt. '
                 . 'Rot setzen geht jetzt erst ab morgen.');
+        }
+    }
+
+    /**
+     * Eltern ändern nur Tage ab heute. Einen vergangenen Tag, der noch offen ist oder den die
+     * Leitung wieder geöffnet hat, ändert nur noch die Leitung.
+     */
+    private static function elternTagPruefen(array $tag, DateTimeImmutable $jetzt): void
+    {
+        if ((string) $tag['datum'] < $jetzt->format('Y-m-d')) {
+            throw new Hinweis('Der ' . nb_datum_kurz((string) $tag['datum']) . ' ist vorbei. Änderungen macht jetzt nur noch die Leitung.');
         }
     }
 
@@ -527,8 +617,9 @@ final class Notbetreuung
             if ($ohneKind !== null && (int) $anderes['id'] === $ohneKind) {
                 continue;
             }
-            if (strcasecmp((string) $anderes['vorname'], $vorname) === 0
-                && strcasecmp((string) $anderes['zusatz'], $zusatz) === 0) {
+            // Dieselbe Vergleichsform wie die Suche der Eltern (kindFinden): was sie nicht unterscheidet, gibt es nur einmal.
+            if (nb_vergleichsform((string) $anderes['vorname']) === nb_vergleichsform($vorname)
+                && nb_vergleichsform((string) $anderes['zusatz']) === nb_vergleichsform($zusatz)) {
                 throw new Hinweis(
                     'Ein Kind mit diesem Namen gibt es in ' . nb_bereich_name($bereich)
                     . ' schon. Gib bitte einen Zusatz an, zum Beispiel den ersten Buchstaben des Nachnamens.'
@@ -629,6 +720,26 @@ final class Notbetreuung
      * Schritte im Verlauf, Abwesenheiten und das Kind selbst. Die Zähler der
      * anderen Kinder und die Zählung der Tage bleiben, wie sie sind.
      */
+    /**
+     * Alle ausgetragenen Kinder ganz löschen (wie kindLoeschen je Kind). Wer noch bei einem
+     * Tag steht, der nicht geschlossen ist, bleibt und steht in 'geblieben'.
+     *
+     * @return array{geloescht:array<int,string>,geblieben:array<int,string>} Namen
+     */
+    public function ausgetrageneLoeschen(): array
+    {
+        $ergebnis = ['geloescht' => [], 'geblieben' => []];
+        foreach ($this->alle(self::KIND_SQL . ' WHERE k.aktiv = 0' . self::KIND_ORDNUNG) as $kind) {
+            try {
+                $this->kindLoeschen((int) $kind['id']);
+                $ergebnis['geloescht'][] = nb_kindname($kind);
+            } catch (Hinweis $e) {
+                $ergebnis['geblieben'][] = nb_kindname($kind);
+            }
+        }
+        return $ergebnis;
+    }
+
     public function kindLoeschen(int $id): void
     {
         $this->schreiben(function () use ($id): void {
@@ -956,77 +1067,28 @@ final class Notbetreuung
     }
 
     // ---------------------------------------------------------- Abholzeit
-    //
-    // Je Tag und Bereich darf die Leitung eintragen, bis wann die Eltern ihr Kind
-    // abholen (Spalte tage.abholen_bis, "14:00"; leer = keine Angabe). Sie gehört
-    // zum Tag und geht mit ihm (Rot aufheben, Löschen der alten Tage). Kein Eintrag
-    // im Verlauf: der Verlauf hat je Zeile ein Kind, die Abholzeit gilt für alle.
 
     /** Der Satz für Eltern und Leitung: „Abholung bis 14:00“. */
     public const ABHOLEN_SATZ = 'Abholung bis ';
 
     /**
-     * Die Abholzeit aus einer Eingabe: leer = null (keine Angabe), sonst eine
-     * gültige Uhrzeit "H:MM" oder "HH:MM" (00:00 bis 23:59), zurück als "HH:MM".
-     * Alles andere: Hinweis, nichts gespeichert.
+     * Vorschlag für das Ende des Anmeldens beim Auslösen ("2026-12-02 08:00"):
+     * jetzt + die eingestellten Minuten, oder bei der Art 'uhrzeit' die feste
+     * Uhrzeit am roten Tag $datum (ohne $datum: heute). Ist die feste Uhrzeit
+     * dann schon vorbei oder nicht vor dem Schließen des Tages, wie bei 'minuten'.
      */
-    public static function abholzeitPruefen(string $roh): ?string
+    public function anmeldenBisVorschlag(DateTimeImmutable $jetzt, ?string $datum = null): string
     {
-        $roh = trim($roh);
-        if ($roh === '') {
-            return null;
+        $minuten = $jetzt->modify('+' . $this->anmeldenMinuten() . ' minutes')->format('Y-m-d H:i');
+        if ($this->anmeldenArt() !== 'uhrzeit') {
+            return $minuten;
         }
-        if (preg_match('/^([01]?\d|2[0-3]):([0-5]\d)$/', $roh, $m) !== 1) {
-            throw new Hinweis('Gib die Abholzeit bitte als Uhrzeit an, zum Beispiel 14:00, oder lass das Feld leer. Es ist nichts geändert.');
+        $datum = $datum ?? $jetzt->format('Y-m-d');
+        $fest = $datum . ' ' . $this->anmeldenUhrzeit();
+        if ($fest <= $jetzt->format('Y-m-d H:i') || $fest >= $datum . ' ' . $this->schliesszeit()) {
+            return $minuten;
         }
-        return str_pad($m[1], 2, '0', STR_PAD_LEFT) . ':' . $m[2];
-    }
-
-    /** Die gespeicherte Abholzeit eines Tages, '' = keine. */
-    public static function abholzeit(array $tag): string
-    {
-        return (string) ($tag['abholen_bis'] ?? '');
-    }
-
-    /**
-     * Die Abholzeit eines Tages eintragen, ändern oder leeren (nur Leitung, in
-     * jedem Stand des Tages). Gibt die neue Abholzeit zurück, null = keine.
-     */
-    public function abholzeitAendern(int $tagId, string $roh): ?string
-    {
-        $zeit = self::abholzeitPruefen($roh);
-        $this->schreiben(function () use ($tagId, $zeit): void {
-            if ($this->tagNachId($tagId) === null) {
-                throw new Hinweis('Den Tag gibt es nicht.');
-            }
-            $this->tun('UPDATE tage SET abholen_bis = ? WHERE id = ?', [$zeit, $tagId]);
-        });
-        return $zeit;
-    }
-
-    /**
-     * Die Abholzeiten der roten Bereiche, je eine Zeile wie „U3: Abholung bis 14:00“
-     * (nur Bereiche mit Abholzeit, U3 zuerst).
-     *
-     * @param array<string,array<string,mixed>> $tage Bereich => Tag (wie tageAm)
-     * @return array<int,string>
-     */
-    public static function abholZeilen(array $tage): array
-    {
-        $zeilen = [];
-        foreach (NB_BEREICHE as $bereich => $name) {
-            $zeit = isset($tage[$bereich]) ? self::abholzeit($tage[$bereich]) : '';
-            if ($zeit !== '') {
-                $zeilen[] = $name . ': ' . self::ABHOLEN_SATZ . $zeit;
-            }
-        }
-        return $zeilen;
-    }
-
-    /** Vorschlag für das Ende des Anmeldens beim Auslösen: jetzt + die eingestellten Minuten ("2026-12-02 08:00"). */
-    public function anmeldenBisVorschlag(DateTimeImmutable $jetzt): string
-    {
-        return $jetzt->modify('+' . $this->anmeldenMinuten() . ' minutes')->format('Y-m-d H:i');
+        return $fest;
     }
 
     /**
@@ -1037,7 +1099,7 @@ final class Notbetreuung
      */
     private function anmeldenBisPruefen(string $datum, ?string $bis, DateTimeImmutable $jetzt): string
     {
-        $bis = $bis === null ? $this->anmeldenBisVorschlag($jetzt) : trim(str_replace('T', ' ', $bis));
+        $bis = $bis === null ? $this->anmeldenBisVorschlag($jetzt, $datum) : trim(str_replace('T', ' ', $bis));
         $zeit = DateTimeImmutable::createFromFormat('!Y-m-d H:i', substr($bis, 0, 16), $jetzt->getTimezone());
         if ($zeit === false || $zeit->format('Y-m-d H:i') !== substr($bis, 0, 16)) {
             throw new Hinweis('Gib das Ende des Anmeldens bitte als Datum und Uhrzeit an, zum Beispiel 08:00.');
@@ -1124,10 +1186,12 @@ final class Notbetreuung
             }
             return $tagId;
         });
-        // Der Tag steht jetzt auf Rot: einmal je Tag die Mitteilung über Ntfy (erst nach dem Speichern).
-        // Bei einem Zeitraum nur für seinen ersten neuen Tag (siehe zeitraumAusloesen).
+        // Der Tag steht jetzt auf Rot: einmal je Tag die Mitteilung über Ntfy und die Mail an die Verteiler
+        // (erst nach dem Speichern; ein Fehler beim Senden hält das Auslösen nicht auf).
+        // Ein Zeitraum meldet selbst, einmal für die ganze Strecke (siehe zeitraumAusloesen).
         if ($mitteilung) {
             $this->ntfyBeiRot($datum, $jetzt);
+            $this->mailBeiRotSicher($datum, $jetzt);
         }
         return $tagId;
     }
@@ -1158,10 +1222,15 @@ final class Notbetreuung
      * heute einen Platz hat, steht morgen hinten). Samstag und Sonntag und Tage,
      * die für den Bereich schon rot sind, werden übersprungen. Bricht ein Tag
      * ab, bleiben die schon angelegten Tage; die Meldung nennt, bis wohin es ging.
-     * Die Mitteilung über Ntfy geht einmal, für den ersten neuen Tag. Eine
-     * Abholzeit ($abholenBis) gilt für jeden neuen Tag des Zeitraums.
+     * Die Mitteilung über Ntfy geht einmal, für den ersten neuen Tag, der noch
+     * nicht gemeldet ist (ist der erste schon gemeldet, etwa weil der andere
+     * Bereich dort rot ist, für den nächsten). Die Mail an die Verteiler geht
+     * ebenso einmal, für die Strecke vom ersten neuen, noch nicht gemailten Tag
+     * bis zum letzten neuen Tag; auch dann, wenn ein Tag abbricht (für die Tage
+     * bis dahin). Eine Abholzeit ($abholenBis) gilt für jeden neuen Tag des Zeitraums.
      *
-     * @return array{angelegt:array<int,string>,schon:array<int,string>} die neuen und die schon roten Daten
+     * @return array{angelegt:array<int,string>,schon:array<int,string>,ntfy:?string,mail:?string} die neuen und die schon
+     *         roten Daten, dazu das Datum, für das die Mitteilung über Ntfy und die Mail versucht wurde (null = keins)
      */
     public function zeitraumAusloesen(string $von, string $bis, string $bereich, int $plaetze, DateTimeImmutable $jetzt, ?string $anmeldenBis = null, ?string $abholenBis = null): array
     {
@@ -1177,7 +1246,21 @@ final class Notbetreuung
         if ($bis > nb_tag_weiter($von, self::ZEITRAUM_TAGE - 1)) {
             throw new Hinweis('Ein Zeitraum geht höchstens über ' . self::ZEITRAUM_TAGE . ' Tage. Wähl bitte ein früheres Datum bei „Rot bis“.');
         }
-        $ergebnis = ['angelegt' => [], 'schon' => []];
+        // Ein Ende des Anmeldens für alle Tage des Zeitraums: ohne Angabe der Vorschlag für den ersten Tag.
+        if ($anmeldenBis === null && $this->vergabeArt() !== 'sofort') {
+            $anmeldenBis = $this->anmeldenBisVorschlag($jetzt, $von);
+        }
+        $ergebnis = ['angelegt' => [], 'schon' => [], 'ntfy' => null, 'mail' => null];
+        // Die Mail für die neuen Tage, einmal für die ganze Strecke: erst nach der Schleife, auch wenn ein Tag abbricht.
+        $mailen = function () use (&$ergebnis, $jetzt): void {
+            foreach ($ergebnis['angelegt'] as $tag) {
+                if (!$this->mailSchonAm($tag)) {
+                    $ergebnis['mail'] = $tag;
+                    $this->mailBeiRotSicher($tag, $jetzt, $ergebnis['angelegt'][count($ergebnis['angelegt']) - 1]);
+                    return;
+                }
+            }
+        };
         for ($tag = $von; $tag <= $bis; $tag = nb_tag_weiter($tag, 1)) {
             if (self::istWochenende($tag)) {
                 continue;
@@ -1186,18 +1269,25 @@ final class Notbetreuung
                 $ergebnis['schon'][] = $tag;
                 continue;
             }
+            $melden = $ergebnis['ntfy'] === null && $this->ntfyAn() && ($this->ntfyStandAm($tag)['stand'] ?? '') !== 'gesendet';
             try {
-                $this->ausloesen($tag, $bereich, $plaetze, $jetzt, $anmeldenBis, count($ergebnis['angelegt']) === 0, $abholenBis);
+                $this->ausloesen($tag, $bereich, $plaetze, $jetzt, $anmeldenBis, false, $abholenBis);
             } catch (Hinweis $e) {
                 if (count($ergebnis['angelegt']) === 0) {
                     throw $e;
                 }
+                $mailen();
                 $letzter = $ergebnis['angelegt'][count($ergebnis['angelegt']) - 1];
                 throw new Hinweis('Rot ist bis ' . nb_datum_kurz($letzter) . ' gesetzt. Am ' . nb_datum_kurz($tag)
                     . ' ging es nicht weiter: ' . $e->getMessage());
             }
             $ergebnis['angelegt'][] = $tag;
+            if ($melden) {
+                $this->ntfyBeiRot($tag, $jetzt);
+                $ergebnis['ntfy'] = $tag;
+            }
         }
+        $mailen();
         if (count($ergebnis['angelegt']) === 0) {
             throw new Hinweis(count($ergebnis['schon']) > 0
                 ? 'Alle Werktage in diesem Zeitraum sind für ' . nb_bereich_name($bereich) . ' schon rot.'
@@ -2131,6 +2221,8 @@ final class Notbetreuung
         $this->ipLeerenEinmalAmTag($jetzt, $uhr ?? time());
         // Zuerst die Vergaben, deren Anmelden vorbei ist (auch an Tagen, die gleich schließen).
         $this->vergabenNachholen($jetzt);
+        // Mails bei Rot, die auf den Link gewartet haben (der rote Tag war beim Auslösen weiter weg als morgen).
+        $this->mailNachholen($jetzt);
         $anzahl = $this->faelligeSchliessen($jetzt);
         // Angebote zum Tauschen, die nicht mehr gelten (ein Platz hat sich geändert), sind damit weg.
         $this->angeboteVerfallen();
@@ -2319,6 +2411,9 @@ final class Notbetreuung
             }
             if (!$leitung && (string) $tag['status'] !== 'offen') {
                 throw new Hinweis('Der Tag ist gesperrt. Änderungen macht jetzt nur noch die Leitung.');
+            }
+            if (!$leitung) {
+                self::elternTagPruefen($tag, $jetzt);
             }
             $kind = $this->kind($kindId);
             if ($kind === null || (string) $kind['bereich'] !== (string) $tag['bereich']) {
@@ -2581,6 +2676,9 @@ final class Notbetreuung
             if ((string) $tag['status'] !== 'offen') {
                 throw new Hinweis('Der Tag ist gesperrt oder geschlossen. Weitergeben geht nur, solange er offen ist.');
             }
+            if (!$leitung) {
+                self::elternTagPruefen($tag, $jetzt);
+            }
             $bereich = (string) $tag['bereich'];
             $von = $this->kind($vonKindId);
             if ($von === null || (string) $von['bereich'] !== $bereich) {
@@ -2706,607 +2804,8 @@ final class Notbetreuung
     }
 
     // ------------------------------------------------------------ Tauschen
-    //
-    // Zwei Kinder desselben Bereichs tauschen ihre Plätze an zwei offenen Tagen:
-    // Kind A hat am Tag X einen Platz, Kind B am Tag Y; danach hat A den Platz am
-    // Tag Y und B den am Tag X. Die Eltern von A bieten an (tauschAnbieten), die
-    // von B nehmen an oder lehnen ab; erst das Annehmen tauscht, beide Plätze in
-    // einer Transaktion. Jeder Platz behält seine Art; an keinem der beiden Tage
-    // ändert sich die Zahl der belegten oder der sicheren Plätze. Die Leitung
-    // tauscht nicht selbst, sie nimmt einen Tausch nur als Ganzes zurück.
-    //
-    // Im Verlauf stehen vier Zeilen direkt hintereinander: 'tausch:1' (A gibt am
-    // Tag X ab), 'tausch:2' (B bekommt am Tag X), 'tausch:3' (B gibt am Tag Y ab),
-    // 'tausch:4' (A bekommt am Tag Y). Je Tag wird daraus ein Eintrag „getauscht“.
-    //
-    // Ein Angebot verfällt, sobald einer der beiden Tage nicht mehr offen ist oder
-    // sich bei einem der beiden Kinder an einem der beiden Tage etwas ändert
-    // (ein Schritt im Verlauf, ein zurückgenommener Schritt, eine Abwesenheit).
-    // Geprüft wird beim Lesen und beim Annehmen gegen den aktuellen Stand;
-    // was nicht mehr gilt, löscht schliessen() beim nächsten Aufruf, das Sperren
-    // und Schließen eines Tages sofort.
 
     public const TAUSCH = 'tausch';
-
-    /** 'tausch:1' … 'tausch:4' => 1 … 4; sonst null. */
-    public static function tauschTeil(string $aktion): ?int
-    {
-        if (preg_match('/^' . self::TAUSCH . ':([1-4])$/', $aktion, $m) !== 1) {
-            return null;
-        }
-        return (int) $m[1];
-    }
-
-    /**
-     * Der Stand der beiden Kinder an beiden Tagen: je Paar der neueste gültige
-     * Schritt im Verlauf, der Platz und ob das Kind abwesend ist. Ändert sich
-     * davon etwas, gilt ein Angebot nicht mehr.
-     */
-    private function tauschStand(array $tagX, int $kindA, array $tagY, int $kindB): string
-    {
-        $teile = [];
-        foreach ([[$tagX, $kindA], [$tagX, $kindB], [$tagY, $kindA], [$tagY, $kindB]] as [$tag, $kindId]) {
-            $tagId = (int) $tag['id'];
-            $schritt = (int) $this->wert(
-                'SELECT MAX(id) FROM verlauf WHERE tag_id = ? AND kind_id = ? AND zurueck = 0',
-                [$tagId, $kindId]
-            );
-            $teile[] = $schritt . '/' . self::zustand($this->platz($tagId, $kindId))
-                . '/' . (isset($this->abwesendAm((string) $tag['datum'])[$kindId]) ? 'abwesend' : '');
-        }
-        return implode(',', $teile);
-    }
-
-    /**
-     * Geht der Tausch „A gibt den Platz am Tag X, B den am Tag Y“ jetzt? Wirft
-     * einen Hinweis mit dem Grund, sonst [Tag X, Tag Y, Kind A, Kind B].
-     *
-     * @return array{0:array<string,mixed>,1:array<string,mixed>,2:array<string,mixed>,3:array<string,mixed>}
-     */
-    private function tauschPruefen(int $tagIdX, int $kindA, int $tagIdY, int $kindB): array
-    {
-        $tagX = $this->tagNachId($tagIdX);
-        $tagY = $this->tagNachId($tagIdY);
-        if ($tagX === null || $tagY === null) {
-            throw new Hinweis('Den Tag gibt es nicht mehr.');
-        }
-        if ($tagIdX === $tagIdY) {
-            throw new Hinweis('Wähl bitte einen anderen Tag. Getauscht wird zwischen zwei Tagen.');
-        }
-        $bereich = (string) $tagX['bereich'];
-        if ((string) $tagY['bereich'] !== $bereich) {
-            throw new Hinweis('Tauschen geht nur im selben Bereich (' . implode(' oder ', NB_BEREICHE) . ').');
-        }
-        foreach ([$tagX, $tagY] as $tag) {
-            if ((string) $tag['status'] !== 'offen') {
-                throw new Hinweis('Der ' . nb_datum_kurz((string) $tag['datum']) . ' ist nicht mehr offen. Tauschen geht nur, solange beide Tage offen sind.');
-            }
-        }
-        $a = $this->kind($kindA);
-        if ($a === null || (string) $a['bereich'] !== $bereich) {
-            throw new Hinweis('Dieses Kind gehört nicht zu diesem Bereich.');
-        }
-        if ($kindB === $kindA) {
-            throw new Hinweis('Wähl bitte ein anderes Kind aus.');
-        }
-        $b = $this->kind($kindB);
-        if ($b === null) {
-            throw new Hinweis('Das andere Kind gibt es nicht.');
-        }
-        if ((string) $b['bereich'] !== $bereich) {
-            throw new Hinweis(nb_kindname($b) . ' ist nicht in ' . nb_bereich_name($bereich) . '. Tauschen geht nur im selben Bereich.');
-        }
-        foreach ([$a, $b] as $kind) {
-            if ((int) $kind['aktiv'] !== 1) {
-                throw new Hinweis(nb_kindname($kind) . ' steht nicht mehr auf der Liste.');
-            }
-        }
-        // Wer gibt: hat an seinem Tag einen Platz. Wer bekommt: hat am anderen Tag keinen,
-        // ist dort nicht gestrichen und nicht abwesend (wie beim Weitergeben).
-        foreach ([[$tagX, $a, $tagY], [$tagY, $b, $tagX]] as [$tag, $kind, $anderer]) {
-            $name = nb_kindname($kind);
-            $platz = $this->platz((int) $tag['id'], (int) $kind['id']);
-            if ($platz === null || (string) $platz['status'] !== 'belegt') {
-                throw new Hinweis($name . ' hat am ' . nb_datum_kurz((string) $tag['datum']) . ' keinen Platz, der getauscht werden kann.');
-            }
-            $dort = $this->platz((int) $anderer['id'], (int) $kind['id']);
-            $am = ' am ' . nb_datum_kurz((string) $anderer['datum']);
-            if ($dort !== null && (string) $dort['status'] === 'belegt') {
-                throw new Hinweis($name . ' hat' . $am . ' schon einen Platz.');
-            }
-            if ($dort !== null && (string) $dort['status'] === 'gestrichen') {
-                throw new Hinweis($name . ' ist' . $am . ' gestrichen. Tauschen geht nicht.');
-            }
-            if (isset($this->abwesendAm((string) $anderer['datum'])[(int) $kind['id']])) {
-                throw new Hinweis($name . ' ist' . $am . ' im Kalender der Leitung als abwesend eingetragen. Tauschen geht nicht.');
-            }
-        }
-        return [$tagX, $tagY, $a, $b];
-    }
-
-    /** Warum ein Angebot nicht mehr gilt; null, wenn es gilt. */
-    private function angebotGrund(array $angebot): ?string
-    {
-        try {
-            [$tagX, $tagY] = $this->tauschPruefen(
-                (int) $angebot['von_tag_id'],
-                (int) $angebot['von_kind_id'],
-                (int) $angebot['an_tag_id'],
-                (int) $angebot['an_kind_id']
-            );
-        } catch (Hinweis $e) {
-            return $e->getMessage();
-        }
-        if ($this->tauschStand($tagX, (int) $angebot['von_kind_id'], $tagY, (int) $angebot['an_kind_id']) !== (string) $angebot['stand']) {
-            return 'Bei einem der beiden Kinder hat sich inzwischen etwas geändert.';
-        }
-        return null;
-    }
-
-    /** Angebote löschen, die nicht mehr gelten (in einer laufenden Transaktion). */
-    private function angeboteAufraeumen(): int
-    {
-        $weg = 0;
-        foreach ($this->alle('SELECT * FROM tausch_angebote') as $angebot) {
-            if ($this->angebotGrund($angebot) !== null) {
-                $weg += $this->tun('DELETE FROM tausch_angebote WHERE id = ?', [(int) $angebot['id']]);
-            }
-        }
-        return $weg;
-    }
-
-    /** Teil von schliessen(): verfallene Angebote löschen; ohne Angebote kein Schreiben. */
-    private function angeboteVerfallen(): void
-    {
-        if ((int) $this->wert('SELECT COUNT(*) FROM tausch_angebote') === 0) {
-            return;
-        }
-        $this->schreiben(function (): void {
-            $this->angeboteAufraeumen();
-        });
-    }
-
-    /**
-     * Andere offene Tage desselben Bereichs, an denen das Kind einen Platz
-     * bekommen könnte (keinen Platz, nicht gestrichen, nicht abwesend), nach Datum.
-     *
-     * @return array<int,array<string,mixed>>
-     */
-    public function tauschTage(array $tag, int $kindId): array
-    {
-        $tage = [];
-        foreach ($this->alle(
-            "SELECT * FROM tage WHERE bereich = ? AND status = 'offen' AND id <> ? ORDER BY datum",
-            [(string) $tag['bereich'], (int) $tag['id']]
-        ) as $anderer) {
-            $platz = $this->platz((int) $anderer['id'], $kindId);
-            if ($platz !== null && in_array((string) $platz['status'], ['belegt', 'gestrichen'], true)) {
-                continue;
-            }
-            if (isset($this->abwesendAm((string) $anderer['datum'])[$kindId])) {
-                continue;
-            }
-            $tage[] = $anderer;
-        }
-        return $tage;
-    }
-
-    /**
-     * Mit wem das Kind seinen Platz an diesem Tag tauschen könnte: je anderem
-     * offenem Tag (tauschTage) die Kinder, die dort einen Platz haben und an
-     * diesem Tag keinen (nicht gestrichen, nicht abwesend, auf der Liste).
-     *
-     * @return array<int,array{tag:array<string,mixed>,kind:array<string,mixed>}>
-     */
-    public function tauschZiele(array $tag, int $kindId): array
-    {
-        $hier = [];
-        foreach ($this->weitergabeZiele($tag, $kindId) as $kind) {
-            $hier[(int) $kind['id']] = true;
-        }
-        $ziele = [];
-        foreach ($this->tauschTage($tag, $kindId) as $anderer) {
-            foreach ($this->uebersicht($anderer)['kinder'] as $kind) {
-                if (isset($hier[(int) $kind['id']]) && in_array((string) $kind['stand'], ['sicher', 'not'], true)) {
-                    $ziele[] = ['tag' => $anderer, 'kind' => $kind];
-                }
-            }
-        }
-        return $ziele;
-    }
-
-    /**
-     * Ein Angebot: Kind A gibt seinen Platz am Tag X und bekommt dafür den Platz
-     * von Kind B am Tag Y. Ändert noch nichts an den Plätzen. Je Kind und Tag
-     * höchstens ein offenes Angebot.
-     */
-    public function tauschAnbieten(int $tagIdX, int $kindA, int $tagIdY, int $kindB, DateTimeImmutable $jetzt): int
-    {
-        return (int) $this->schreiben(function () use ($tagIdX, $kindA, $tagIdY, $kindB, $jetzt): int {
-            $this->angeboteAufraeumen();
-            [$tagX, $tagY, $a] = $this->tauschPruefen($tagIdX, $kindA, $tagIdY, $kindB);
-            if ($this->wert('SELECT id FROM tausch_angebote WHERE von_tag_id = ? AND von_kind_id = ?', [$tagIdX, $kindA]) !== null) {
-                throw new Hinweis('Für ' . nb_kindname($a) . ' gibt es am ' . nb_datum_kurz((string) $tagX['datum'])
-                    . ' schon ein offenes Angebot. Zieh es bitte zuerst zurück.');
-            }
-            $this->tun(
-                'INSERT INTO tausch_angebote (von_tag_id, von_kind_id, an_tag_id, an_kind_id, stand, zeit) VALUES (?, ?, ?, ?, ?, ?)',
-                [$tagIdX, $kindA, $tagIdY, $kindB, $this->tauschStand($tagX, $kindA, $tagY, $kindB), $jetzt->format('Y-m-d H:i:s')]
-            );
-            return (int) $this->db->lastInsertId();
-        });
-    }
-
-    /**
-     * Die Angebote, die jetzt gelten, mit einem der Kinder als Anbieter oder als
-     * Empfänger, mit Tagen und Kindern, ältestes zuerst.
-     *
-     * @param array<int,int> $kindIds
-     * @return array<int,array<string,mixed>> Angebot mit von_tag, an_tag, von_kind, an_kind
-     */
-    public function tauschAngebote(array $kindIds): array
-    {
-        $kindIds = array_values(array_unique(array_map('intval', $kindIds)));
-        if (count($kindIds) === 0) {
-            return [];
-        }
-        $platz = implode(',', array_fill(0, count($kindIds), '?'));
-        $ergebnis = [];
-        foreach ($this->alle(
-            'SELECT * FROM tausch_angebote WHERE von_kind_id IN (' . $platz . ') OR an_kind_id IN (' . $platz . ') ORDER BY id',
-            array_merge($kindIds, $kindIds)
-        ) as $angebot) {
-            if ($this->angebotGrund($angebot) !== null) {
-                continue;
-            }
-            $angebot['von_tag'] = $this->tagNachId((int) $angebot['von_tag_id']);
-            $angebot['an_tag'] = $this->tagNachId((int) $angebot['an_tag_id']);
-            $angebot['von_kind'] = $this->kind((int) $angebot['von_kind_id']);
-            $angebot['an_kind'] = $this->kind((int) $angebot['an_kind_id']);
-            $ergebnis[] = $angebot;
-        }
-        return $ergebnis;
-    }
-
-    /** Ein Angebot, das jetzt gilt (siehe tauschAngebote), oder null. */
-    public function tauschAngebot(int $id): ?array
-    {
-        $angebot = $this->eine('SELECT * FROM tausch_angebote WHERE id = ?', [$id]);
-        if ($angebot === null) {
-            return null;
-        }
-        foreach ($this->tauschAngebote([(int) $angebot['an_kind_id']]) as $gilt) {
-            if ((int) $gilt['id'] === $id) {
-                return $gilt;
-            }
-        }
-        return null;
-    }
-
-    /**
-     * Ein Angebot annehmen: nur für ein Kind der Auswahl, das das Angebot
-     * bekommen hat. Gilt es nicht mehr, wird es gelöscht und nichts getauscht
-     * (Hinweis mit dem Grund). Sonst tauschen beide Plätze in einer Transaktion,
-     * jeder mit seiner Art; danach prüft der Server noch einmal, dass jedes Kind
-     * genau einen der beiden Plätze hat und an keinem Tag die Zahl der belegten
-     * oder sicheren Plätze anders ist.
-     *
-     * @param array<int,int> $auswahl die von den Eltern gewählten Kinder
-     */
-    public function tauschAnnehmen(int $angebotId, array $auswahl, DateTimeImmutable $jetzt, ?string $ip = null): void
-    {
-        $ip = nb_ip($ip);
-        $auswahl = array_map('intval', $auswahl);
-        $grund = $this->schreiben(function () use ($angebotId, $auswahl, $jetzt, $ip): ?string {
-            $angebot = $this->eine('SELECT * FROM tausch_angebote WHERE id = ?', [$angebotId]);
-            if ($angebot === null) {
-                return 'Dieses Angebot gibt es nicht mehr.';
-            }
-            if (!in_array((int) $angebot['an_kind_id'], $auswahl, true)) {
-                throw new Hinweis('Annehmen kann nur, wer das Kind ausgewählt hat, dem der Tausch angeboten wird.');
-            }
-            $grund = $this->angebotGrund($angebot);
-            if ($grund !== null) {
-                $this->tun('DELETE FROM tausch_angebote WHERE id = ?', [$angebotId]);
-                return 'Das Angebot gilt nicht mehr und ist gelöscht. ' . $grund;
-            }
-            $this->tauschen($angebot, $jetzt, $ip);
-            $this->tun('DELETE FROM tausch_angebote WHERE id = ?', [$angebotId]);
-            // Andere Angebote dieser Kinder und Tage gelten danach nicht mehr.
-            $this->angeboteAufraeumen();
-            return null;
-        });
-        if ($grund !== null) {
-            throw new Hinweis($grund);
-        }
-    }
-
-    /** Die beiden Plätze tauschen (in der Transaktion von tauschAnnehmen, das Angebot ist geprüft). */
-    private function tauschen(array $angebot, DateTimeImmutable $jetzt, ?string $ip): void
-    {
-        $x = (int) $angebot['von_tag_id'];
-        $y = (int) $angebot['an_tag_id'];
-        $a = (int) $angebot['von_kind_id'];
-        $b = (int) $angebot['an_kind_id'];
-        $zahlen = [];
-        $gezaehlt = [];
-        foreach ([$x, $y] as $tagId) {
-            $tag = (array) $this->tagNachId($tagId);
-            if ((int) $tag['gezaehlt'] === 1) {
-                $this->zaehlungZurueck($tagId);
-                $gezaehlt[] = $tagId;
-            }
-            $zahlen[$tagId] = $this->tauschZahlen($tagId);
-        }
-        // Die vier Paare in der Reihenfolge der Zeilen im Verlauf: wer gibt, wer bekommt.
-        $paare = [[$x, $a, null], [$x, $b, $this->platz($x, $a)], [$y, $b, null], [$y, $a, $this->platz($y, $b)]];
-        $zustand = [];
-        foreach ($paare as $i => [$tagId, $kindId]) {
-            $zustand[$i] = self::zustand($this->platz($tagId, $kindId));
-        }
-        foreach ($paare as [$tagId, $kindId, $von]) {
-            $platz = $this->platz($tagId, $kindId);
-            if ($von === null) {
-                $this->tun("UPDATE plaetze SET status = 'abgegeben' WHERE id = ?", [(int) $platz['id']]);
-            } elseif ($platz !== null) {
-                $this->tun("UPDATE plaetze SET art = ?, status = 'belegt' WHERE id = ?", [(string) $von['art'], (int) $platz['id']]);
-            } else {
-                $this->tun("INSERT INTO plaetze (tag_id, kind_id, art, status) VALUES (?, ?, ?, 'belegt')", [$tagId, $kindId, (string) $von['art']]);
-            }
-        }
-        $zeit = $jetzt->format('Y-m-d H:i:s');
-        foreach ($paare as $i => [$tagId, $kindId]) {
-            $this->tun(
-                "INSERT INTO verlauf (tag_id, kind_id, aktion, wer, vorher, nachher, zeit, ip) VALUES (?, ?, ?, 'eltern', ?, ?, ?, ?)",
-                [$tagId, $kindId, self::TAUSCH . ':' . ($i + 1), $zustand[$i], self::zustand($this->platz($tagId, $kindId)), $zeit, $ip]
-            );
-        }
-        // Noch einmal prüfen: jedes Kind hat genau einen der beiden Plätze, an keinem Tag ändert sich die Zahl.
-        foreach ([[$x, $a, false], [$x, $b, true], [$y, $b, false], [$y, $a, true]] as [$tagId, $kindId, $mit]) {
-            $platz = $this->platz($tagId, $kindId);
-            if (($platz !== null && (string) $platz['status'] === 'belegt') !== $mit) {
-                throw new RuntimeException('Tausch: ein Platz steht nach dem Tausch falsch.');
-            }
-        }
-        foreach ([$x, $y] as $tagId) {
-            if ($this->tauschZahlen($tagId) !== $zahlen[$tagId]) {
-                throw new RuntimeException('Tausch: die Zahl der Plätze hat sich geändert.');
-            }
-        }
-        foreach ([$x, $y] as $tagId) {
-            $this->anmeldungenAufraeumen($tagId, $jetzt);
-            if (in_array($tagId, $gezaehlt, true)) {
-                $this->zaehlen($tagId);
-            }
-        }
-    }
-
-    /** Belegte und sichere Plätze eines Tages: "belegt/sicher". */
-    private function tauschZahlen(int $tagId): string
-    {
-        return $this->belegt($tagId) . '/' . (int) $this->wert(
-            "SELECT COUNT(*) FROM plaetze WHERE tag_id = ? AND status = 'belegt' AND art = 'sicher'",
-            [$tagId]
-        );
-    }
-
-    /** Ein Angebot ablehnen: nur für ein Kind der Auswahl, das das Angebot bekommen hat. */
-    public function tauschAblehnen(int $angebotId, array $auswahl): void
-    {
-        $this->angebotLoeschen($angebotId, $auswahl, 'an_kind_id', 'Ablehnen kann nur, wer das Kind ausgewählt hat, dem der Tausch angeboten wird.');
-    }
-
-    /** Ein Angebot zurückziehen: nur für ein Kind der Auswahl, das es angeboten hat. */
-    public function tauschZurueckziehen(int $angebotId, array $auswahl): void
-    {
-        $this->angebotLoeschen($angebotId, $auswahl, 'von_kind_id', 'Zurückziehen kann nur, wer das Kind ausgewählt hat, das den Tausch angeboten hat.');
-    }
-
-    private function angebotLoeschen(int $angebotId, array $auswahl, string $spalte, string $fremd): void
-    {
-        $auswahl = array_map('intval', $auswahl);
-        $this->schreiben(function () use ($angebotId, $auswahl, $spalte, $fremd): void {
-            $angebot = $this->eine('SELECT * FROM tausch_angebote WHERE id = ?', [$angebotId]);
-            if ($angebot === null) {
-                throw new Hinweis('Dieses Angebot gibt es nicht mehr.');
-            }
-            if (!in_array((int) $angebot[$spalte], $auswahl, true)) {
-                throw new Hinweis($fremd);
-            }
-            $this->tun('DELETE FROM tausch_angebote WHERE id = ?', [$angebotId]);
-        });
-    }
-
-    /**
-     * Die vier Zeilen eines Tauschs im Verlauf zu einer seiner Zeilen, in ihrer
-     * Reihenfolge; null, wenn eine fehlt oder nicht passt.
-     *
-     * @return array<int,array<string,mixed>>|null
-     */
-    private function tauschZeilen(array $eintrag): ?array
-    {
-        $teil = self::tauschTeil((string) $eintrag['aktion']);
-        if ($teil === null) {
-            return null;
-        }
-        $erste = (int) $eintrag['id'] - $teil + 1;
-        $zeilen = $this->alle('SELECT * FROM verlauf WHERE id BETWEEN ? AND ? ORDER BY id', [$erste, $erste + 3]);
-        if (count($zeilen) !== 4) {
-            return null;
-        }
-        foreach ($zeilen as $i => $zeile) {
-            if ((int) $zeile['id'] !== $erste + $i || self::tauschTeil((string) $zeile['aktion']) !== $i + 1) {
-                return null;
-            }
-        }
-        if ((int) $zeilen[0]['tag_id'] !== (int) $zeilen[1]['tag_id'] || (int) $zeilen[2]['tag_id'] !== (int) $zeilen[3]['tag_id']
-            || (int) $zeilen[0]['kind_id'] !== (int) $zeilen[3]['kind_id'] || (int) $zeilen[1]['kind_id'] !== (int) $zeilen[2]['kind_id']) {
-            return null;
-        }
-        return $zeilen;
-    }
-
-    /** Ist jede der vier Zeilen der neueste gültige Schritt ihres Kindes an ihrem Tag? */
-    private function tauschNeuester(array $zeilen): bool
-    {
-        foreach ($zeilen as $zeile) {
-            if ((int) $zeile['zurueck'] === 1) {
-                return false;
-            }
-            $neuester = (int) $this->wert(
-                'SELECT MAX(id) FROM verlauf WHERE tag_id = ? AND kind_id = ? AND zurueck = 0',
-                [(int) $zeile['tag_id'], (int) $zeile['kind_id']]
-            );
-            if ($neuester !== (int) $zeile['id']) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    /**
-     * Einen Tausch zurücknehmen (nur Leitung, nur als Ganzes): beide Kinder
-     * stehen an beiden Tagen wieder wie vorher. Läuft in der Transaktion von zurueck().
-     */
-    private function tauschZurueck(array $eintrag, DateTimeImmutable $jetzt): void
-    {
-        $zeilen = $this->tauschZeilen($eintrag);
-        if ($zeilen === null) {
-            throw new Hinweis('Zu diesem Tausch fehlt ein Teil. Ändere die beiden Kinder bitte einzeln.');
-        }
-        foreach ($zeilen as $zeile) {
-            if ((int) $zeile['zurueck'] === 1) {
-                throw new Hinweis('Dieser Schritt ist schon zurückgenommen.');
-            }
-        }
-        foreach ($zeilen as $zeile) {
-            if (!$this->tauschNeuester([$zeile])) {
-                $kind = $this->kind((int) $zeile['kind_id']);
-                $tag = $this->tagNachId((int) $zeile['tag_id']);
-                throw new Hinweis('Für ' . ($kind !== null ? nb_kindname($kind) : 'dieses Kind')
-                    . ($tag !== null ? ' am ' . nb_datum_kurz((string) $tag['datum']) : '')
-                    . ' gibt es einen neueren Schritt. Nimm bitte zuerst den zurück.');
-            }
-        }
-        $tagIds = array_values(array_unique([(int) $zeilen[0]['tag_id'], (int) $zeilen[2]['tag_id']]));
-        $gezaehlt = [];
-        foreach ($tagIds as $tagId) {
-            $tag = $this->tagNachId($tagId);
-            if ($tag === null) {
-                throw new Hinweis('Den Tag gibt es nicht.');
-            }
-            if ((int) $tag['gezaehlt'] === 1) {
-                $this->zaehlungZurueck($tagId);
-                $gezaehlt[] = $tagId;
-            }
-        }
-        foreach ($zeilen as $zeile) {
-            if (self::zustand($this->platz((int) $zeile['tag_id'], (int) $zeile['kind_id'])) !== (string) $zeile['nachher']) {
-                throw new Hinweis('Der Stand hat sich inzwischen geändert. Lade bitte die Seite neu.');
-            }
-        }
-        foreach ($zeilen as $zeile) {
-            $platz = $this->platz((int) $zeile['tag_id'], (int) $zeile['kind_id']);
-            $vorher = (string) $zeile['vorher'];
-            if ($vorher === '') {
-                $this->tun('DELETE FROM plaetze WHERE id = ?', [(int) $platz['id']]);
-            } else {
-                $stueck = explode(':', $vorher, 2);
-                $this->tun('UPDATE plaetze SET art = ?, status = ? WHERE id = ?', [$stueck[0], $stueck[1] ?? '', (int) $platz['id']]);
-            }
-        }
-        $this->tun(
-            "UPDATE verlauf SET zurueck = 1, zurueck_wer = 'leitung', zurueck_zeit = ? WHERE id BETWEEN ? AND ?",
-            [$jetzt->format('Y-m-d H:i:s'), (int) $zeilen[0]['id'], (int) $zeilen[3]['id']]
-        );
-        foreach ($tagIds as $tagId) {
-            $this->anmeldungenAufraeumen($tagId, $jetzt);
-            if (in_array($tagId, $gezaehlt, true)) {
-                $this->zaehlen($tagId);
-            }
-        }
-    }
-
-    /**
-     * Die Tausche, die den Tag $tagId mit einem anderen Tag verbinden und noch
-     * gelten, je mit dem anderen Tag und dessen zwei Zeilen im Verlauf. 'geht':
-     * die beiden Zeilen sind dort noch der neueste Stand, der Tausch lässt sich
-     * dort auflösen. Für das Aufheben und seine Rückfrage.
-     *
-     * @return array<int,array{tag:array<string,mixed>,zeilen:array<int,array<string,mixed>>,geht:bool}>
-     */
-    public function tauscheAmTag(int $tagId): array
-    {
-        $ergebnis = [];
-        $gesehen = [];
-        foreach ($this->alle(
-            'SELECT * FROM verlauf WHERE tag_id = ? AND zurueck = 0 AND aktion LIKE ? ORDER BY id',
-            [$tagId, self::TAUSCH . ':%']
-        ) as $eintrag) {
-            $zeilen = $this->tauschZeilen($eintrag);
-            if ($zeilen === null || isset($gesehen[(int) $zeilen[0]['id']])) {
-                continue;
-            }
-            $gesehen[(int) $zeilen[0]['id']] = true;
-            $andere = array_values(array_filter($zeilen, static function (array $z) use ($tagId): bool {
-                return (int) $z['tag_id'] !== $tagId;
-            }));
-            $tag = count($andere) === 2 ? $this->tagNachId((int) $andere[0]['tag_id']) : null;
-            if ($tag === null) {
-                continue;
-            }
-            $geht = $this->tauschNeuester($andere);
-            foreach ($andere as $zeile) {
-                if (self::zustand($this->platz((int) $zeile['tag_id'], (int) $zeile['kind_id'])) !== (string) $zeile['nachher']) {
-                    $geht = false;
-                }
-            }
-            $ergebnis[] = ['tag' => $tag, 'zeilen' => $andere, 'geht' => $geht];
-        }
-        return $ergebnis;
-    }
-
-    /**
-     * Vor dem Aufheben eines Tages (in derselben Schreibsperre): jeder Tausch
-     * mit einem anderen Tag wird dort aufgelöst. Der andere Tag geht an das
-     * Kind zurück, das ihn vor dem Tausch hatte; das andere Kind hat ihn nicht
-     * mehr. Die beiden Zeilen dort gelten als von der Leitung zurückgenommen.
-     * Hat sich am anderen Tag seitdem etwas geändert, bleibt er, wie er ist.
-     */
-    private function tauscheAufloesen(int $tagId, DateTimeImmutable $jetzt): void
-    {
-        foreach ($this->tauscheAmTag($tagId) as $tausch) {
-            if (!$tausch['geht']) {
-                continue;
-            }
-            $andererId = (int) $tausch['tag']['id'];
-            $gezaehlt = (int) $tausch['tag']['gezaehlt'] === 1;
-            if ($gezaehlt) {
-                $this->zaehlungZurueck($andererId);
-            }
-            foreach ($tausch['zeilen'] as $zeile) {
-                $platz = $this->platz($andererId, (int) $zeile['kind_id']);
-                $vorher = (string) $zeile['vorher'];
-                if ($platz === null) {
-                    continue;
-                }
-                if ($vorher === '') {
-                    $this->tun('DELETE FROM plaetze WHERE id = ?', [(int) $platz['id']]);
-                } else {
-                    $stueck = explode(':', $vorher, 2);
-                    $this->tun('UPDATE plaetze SET art = ?, status = ? WHERE id = ?', [$stueck[0], $stueck[1] ?? '', (int) $platz['id']]);
-                }
-            }
-            $this->tun(
-                "UPDATE verlauf SET zurueck = 1, zurueck_wer = 'leitung', zurueck_zeit = ? WHERE id IN (?, ?)",
-                [$jetzt->format('Y-m-d H:i:s'), (int) $tausch['zeilen'][0]['id'], (int) $tausch['zeilen'][1]['id']]
-            );
-            $this->anmeldungenAufraeumen($andererId, $jetzt);
-            if ($gezaehlt) {
-                $this->zaehlen($andererId);
-            }
-        }
-    }
 
     /**
      * Einen Schritt zurücknehmen.
@@ -3376,6 +2875,7 @@ final class Notbetreuung
                 if ((string) $tag['status'] !== 'offen') {
                     throw new Hinweis('Der Tag ist gesperrt. Änderungen macht jetzt nur noch die Leitung.');
                 }
+                self::elternTagPruefen($tag, $jetzt);
             }
             $neuester = (int) $this->wert(
                 'SELECT id FROM verlauf WHERE tag_id = ? AND kind_id = ? AND zurueck = 0 ORDER BY id DESC LIMIT 1',
@@ -3832,8 +3332,8 @@ final class Notbetreuung
      * Kinderliste aus Text einlesen. Zwei Schreibweisen, auch gemischt:
      *
      *   ## Eulen (U3)
-     *   - Ahorn
-     *   - Mohn; K.
+     *   - Anna
+     *   - Emma; K.
      *
      * oder je Zeile: Bereich; Gruppe; Vorname; Zusatz
      * (ab "Zusatz" freiwillig). Kinder, die es schon gibt, bleiben unverändert.
@@ -4117,14 +3617,64 @@ final class Notbetreuung
         return $this->einstellung('admin_hash') !== '';
     }
 
-    public function setzeAdminPasswort(string $passwort): void
+    /**
+     * Ein neues Passwort prüfen: Länge in Zeichen (nicht in Bytes), höchstens 200 Bytes
+     * (so viel prüfen die Anmeldungen), und mit $streng auch nicht zu leicht zu erraten
+     * (passwortZuLeicht). Bestehende Passwörter prüft niemand nach.
+     */
+    public static function passwortPruefen(string $passwort, int $min, string $wer, bool $streng = true): void
     {
-        if (strlen($passwort) < self::ADMIN_PASSWORT_MIN) {
-            throw new Hinweis('Das Admin-Passwort braucht mindestens ' . self::ADMIN_PASSWORT_MIN . ' Zeichen.');
+        $zeichen = preg_match_all('/./su', $passwort);
+        if ($zeichen === false) {
+            throw new Hinweis('Das Passwort enthält ein Zeichen, das die App nicht lesen kann.');
+        }
+        if ($zeichen < $min) {
+            throw new Hinweis($wer . ' braucht mindestens ' . $min . ' Zeichen.');
         }
         if (strlen($passwort) > 200) {
             throw new Hinweis('Das Passwort ist zu lang.');
         }
+        if ($streng && self::passwortZuLeicht($passwort)) {
+            throw new Hinweis('Dieses Passwort ist zu leicht zu erraten: nur Ziffern, Wiederholungen, eine Reihe auf der Tastatur '
+                . 'oder ein bekanntes Wort. Nimm bitte zum Beispiel drei oder vier Wörter, die nichts miteinander zu tun haben.');
+        }
+    }
+
+    /**
+     * Zu leicht zu erraten: nur Ziffern; weniger als 4 verschiedene Zeichen; ein kurzes Stück
+     * mehrfach hintereinander („abcabcabc“); eine Reihe aus dem Alphabet, den Ziffern oder der
+     * Tastatur, auch rückwärts; ein Wort aus PASSWORT_ZU_LEICHT, auch mit Ziffern oder Zeichen
+     * am Ende oder mehrfach. Groß und klein zählt gleich.
+     */
+    public static function passwortZuLeicht(string $passwort): bool
+    {
+        $klein = strtr(strtolower($passwort), nb_grossklein());
+        if (preg_match('/^\d+$/', $klein) === 1) {
+            return true;
+        }
+        $zeichen = preg_split('//u', $klein, -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        if (count(array_unique($zeichen)) < 4) {
+            return true;
+        }
+        if (preg_match('/^(.+?)\1+$/su', $klein) === 1) {
+            return true;
+        }
+        foreach (['01234567890', 'abcdefghijklmnopqrstuvwxyz', 'qwertzuiopü', 'qwertyuiop', 'asdfghjklöä', 'yxcvbnm', 'zxcvbnm'] as $reihe) {
+            $zweimal = $reihe . $reihe;
+            if (strpos($zweimal, $klein) !== false || strpos(strrev($zweimal), $klein) !== false) {
+                return true;
+            }
+        }
+        $kern = (string) preg_replace('/[^\p{L}]+$/u', '', $klein);
+        if (preg_match('/^(.+?)\1*$/su', $kern, $m) === 1 && in_array($m[1], self::PASSWORT_ZU_LEICHT, true)) {
+            return true;
+        }
+        return false;
+    }
+
+    public function setzeAdminPasswort(string $passwort): void
+    {
+        self::passwortPruefen($passwort, self::ADMIN_PASSWORT_MIN, 'Das Admin-Passwort');
         $this->setze('admin_hash', password_hash($passwort, PASSWORD_DEFAULT));
         // Alle Geräte der Leitung abmelden; die Sitzungen der Technik bleiben.
         $this->tun("DELETE FROM sitzungen WHERE substr(hash, 1, 2) <> 't:'");
@@ -4145,9 +3695,8 @@ final class Notbetreuung
     public function setzeElternPasswort(bool $an, string $passwort = ''): void
     {
         if ($passwort !== '') {
-            if (strlen($passwort) < self::ELTERN_PASSWORT_MIN || strlen($passwort) > 200) {
-                throw new Hinweis('Das Eltern-Passwort braucht mindestens ' . self::ELTERN_PASSWORT_MIN . ' Zeichen.');
-            }
+            // Nur die Länge: das Eltern-Passwort kennen alle Eltern, es schützt zusammen mit dem Link des Tages.
+            self::passwortPruefen($passwort, self::ELTERN_PASSWORT_MIN, 'Das Eltern-Passwort', false);
             $this->setze('eltern_passwort_hash', password_hash($passwort, PASSWORD_DEFAULT));
         }
         if ($an && $this->einstellung('eltern_passwort_hash') === '') {
@@ -4329,1066 +3878,25 @@ final class Notbetreuung
     }
 
     // ------------------------------------------- Link für die Eltern
-    //
-    // Die Eltern-Seite öffnet sich nur mit dem Link des Tages: /l/ + acht
-    // Zeichen. Jeder Link gehört zu einem Kalendertag (Zeitzone der App) und
-    // gilt bis 24 Uhr dieses Tages. Es gelten höchstens zwei zugleich: der von
-    // heute und, sobald erzeugt, der von morgen. Die Links stehen als eine Zeile
-    // bei den Einstellungen ('eltern_links', {"2026-12-02": "…", "2026-12-03": "…"}),
-    // im Klartext, weil die Leitung sie wieder sehen und kopieren muss. Ältere
-    // Links werden beim nächsten Schreiben überschrieben. Kein Umbau der
-    // Datenbank: ältere Stände der App lassen die Zeile links liegen.
-    //
-    // Ein Gerät merkt sich den Zugang mit einem gesiegelten Wert (Datum + HMAC
-    // über Datum und Link mit dem Geheimnis der App), nicht mit dem Link selbst.
-    // Wird der Link erneuert, passt das Siegel nicht mehr.
-
-    /** @return array<string,string> Datum => Link (nur gut geformte Einträge) */
-    private function elternLinksRoh(): array
-    {
-        $daten = json_decode($this->einstellung('eltern_links', '{}'), true);
-        $links = [];
-        foreach (is_array($daten) ? $daten : [] as $datum => $code) {
-            if (is_string($datum) && nb_datum_gueltig($datum) && is_string($code) && self::linkNormal($code) === $code) {
-                $links[$datum] = $code;
-            }
-        }
-        return $links;
-    }
-
-    /** @return array{0:string,1:string} heute und morgen in der Zeitzone von $jetzt (der App) */
-    private static function heuteMorgen(DateTimeImmutable $jetzt): array
-    {
-        $heute = $jetzt->format('Y-m-d');
-        return [$heute, nb_tag_weiter($heute, 1)];
-    }
-
-    /** Ein neuer Link aus der sicheren Zufallsquelle: jedes Zeichen gleich wahrscheinlich, unabhängig von allem anderen. */
-    public static function linkErzeugen(): string
-    {
-        $hoechstes = strlen(self::LINK_ZEICHEN) - 1;
-        $code = '';
-        for ($i = 0; $i < self::LINK_LAENGE; $i++) {
-            $code .= self::LINK_ZEICHEN[random_int(0, $hoechstes)];
-        }
-        return $code;
-    }
-
-    /**
-     * Eine Eingabe in die gespeicherte Form bringen: Groß- und Kleinschreibung,
-     * Bindestriche und Leerzeichen sind egal. null, wenn es kein Link sein kann.
-     */
-    public static function linkNormal(string $roh): ?string
-    {
-        if (strlen($roh) > 40) {
-            return null;
-        }
-        $code = strtoupper(str_replace(['-', ' '], '', $roh));
-        return preg_match('/^[' . self::LINK_ZEICHEN . ']{' . self::LINK_LAENGE . '}$/', $code) === 1 ? $code : null;
-    }
-
-    /** Zum Anzeigen: zwei Vierer-Gruppen mit Bindestrich. */
-    public static function linkAnzeige(string $code): string
-    {
-        return substr($code, 0, 4) . '-' . substr($code, 4);
-    }
-
-    /** 24 Uhr am Ende von $datum in der Zeitzone $zone, als Zeitstempel (auch an Tagen mit Zeitumstellung). */
-    public static function tagesEnde(string $datum, DateTimeZone $zone): int
-    {
-        $ende = DateTimeImmutable::createFromFormat('!Y-m-d', nb_tag_weiter($datum, 1), $zone);
-        if ($ende === false) {
-            throw new InvalidArgumentException('Ungültiges Datum');
-        }
-        return $ende->getTimestamp();
-    }
-
-    // Rote Strecke: Tage hintereinander, an denen mindestens ein Bereich rot
-    // ist; Samstag und Sonntag dazwischen unterbrechen sie nicht. Ein Link
-    // gilt bis 24 Uhr des letzten Tages der Strecke, zu der sein Tag gehört,
-    // sonst wie bisher bis 24 Uhr seines Tages. Das wird bei jedem Aufruf aus
-    // den roten Tagen berechnet: Aufheben verkürzt sofort, ein neuer roter Tag
-    // verlängert. Gespeichert bleibt nur Datum => Link (eltern_links).
-    //
-    // Hebt die Leitung einen roten Tag am Anfang oder in der Mitte einer
-    // Strecke auf, wandert der Link mit: derselbe Link steht dann zusätzlich
-    // unter dem ersten roten Tag, den er vorher abgedeckt hat und jetzt nicht
-    // mehr abdecken würde (linksNachziehen). So entsteht kein neuer Link, und
-    // er gilt nie länger als vorher. Geräte kommen mit ihrem Siegel weiter
-    // hinein (elternZugangGilt); „Link erneuern“ ersetzt ihn unter allen Daten.
-
-    /** @return array<string,bool> die roten Daten ab $ab; mit $bereich nur die dieses Bereichs */
-    private function roteDatenAb(string $ab, ?string $bereich = null): array
-    {
-        $rot = [];
-        $zeilen = $bereich === null
-            ? $this->alle('SELECT DISTINCT datum FROM tage WHERE datum >= ?', [$ab])
-            : $this->alle('SELECT DISTINCT datum FROM tage WHERE datum >= ? AND bereich = ?', [$ab, $bereich]);
-        foreach ($zeilen as $zeile) {
-            $rot[(string) $zeile['datum']] = true;
-        }
-        return $rot;
-    }
-
-    /**
-     * Der nächste rote Tag von $tag aus in Richtung $schritt (+1 vorwärts, -1
-     * rückwärts); ein freier Samstag oder Sonntag dazwischen wird übersprungen.
-     * null, wenn der nächste Werktag nicht rot ist: dort endet die Strecke.
-     *
-     * @param array<string,bool> $rot die roten Daten
-     */
-    private static function naechsterRoterTag(string $tag, array $rot, int $schritt): ?string
-    {
-        $naechster = nb_tag_weiter($tag, $schritt);
-        while (self::istWochenende($naechster) && !isset($rot[$naechster])) {
-            $naechster = nb_tag_weiter($naechster, $schritt);
-        }
-        return isset($rot[$naechster]) ? $naechster : null;
-    }
-
-    /**
-     * Der letzte Tag der roten Strecke, zu der $datum gehört; $datum selbst,
-     * wenn es zu keiner Strecke gehört.
-     *
-     * @param array<string,bool> $rot die roten Daten (mindestens ab dem Tag vor $datum)
-     */
-    private static function streckenEnde(string $datum, array $rot): string
-    {
-        $tag = $datum;
-        if (!isset($rot[$tag])) {
-            // Ein freier Samstag oder Sonntag gehört dazu, wenn davor und danach Rot ist.
-            if (!self::istWochenende($tag)) {
-                return $datum;
-            }
-            $nach = self::naechsterRoterTag($tag, $rot, 1);
-            if (self::naechsterRoterTag($tag, $rot, -1) === null || $nach === null) {
-                return $datum;
-            }
-            $tag = $nach;
-        }
-        for ($i = 0; $i < 800; $i++) {
-            $naechster = self::naechsterRoterTag($tag, $rot, 1);
-            if ($naechster === null) {
-                break;
-            }
-            $tag = $naechster;
-        }
-        return $tag;
-    }
-
-    /**
-     * Die roten Daten der Strecke, zu der der rote Tag $datum gehört, aufsteigend
-     * (dieselbe Regel wie für den Link: Samstag und Sonntag dazwischen
-     * unterbrechen nicht). Nur $datum, wenn davor und danach kein roter Tag
-     * anschließt; leer, wenn $datum selbst nicht rot ist (auch ein freier
-     * Samstag oder Sonntag mitten in einer Strecke).
-     *
-     * Ohne $bereich zählt jeder rote Tag (Link der Eltern, Kommentare); mit
-     * $bereich nur die roten Tage dieses Bereichs (Vergabe der freien Plätze).
-     *
-     * @return list<string>
-     */
-    public function rotStrecke(string $datum, ?string $bereich = null): array
-    {
-        $rot = $this->roteDatenAb('', $bereich);
-        if (!isset($rot[$datum])) {
-            return [];
-        }
-        $strecke = [$datum];
-        foreach ([-1, 1] as $schritt) {
-            $tag = $datum;
-            for ($i = 0; $i < 800; $i++) {
-                $naechster = self::naechsterRoterTag($tag, $rot, $schritt);
-                if ($naechster === null) {
-                    break;
-                }
-                $strecke[] = $naechster;
-                $tag = $naechster;
-            }
-        }
-        sort($strecke);
-        return $strecke;
-    }
-
-    /**
-     * Bis zu welchem Tag (24 Uhr) gilt der Link, der zu $datum gehört? Das
-     * Ende der roten Strecke, sonst $datum selbst.
-     */
-    public function elternLinkGiltBis(string $datum): string
-    {
-        $rot = $this->roteDatenAb(nb_tag_weiter($datum, -3));
-        $ende = self::streckenEnde($datum, $rot);
-        // Ist der Link beim Aufheben auf spätere Tage gewandert, gilt er bis zu deren Ende.
-        $links = $this->elternLinksRoh();
-        foreach ($links as $von => $code) {
-            if (isset($links[$datum]) && $von > $datum && $code === $links[$datum]) {
-                $ende = max($ende, self::streckenEnde($von, $rot));
-            }
-        }
-        return $ende;
-    }
-
-    /**
-     * Welche roten Tage deckt jeder gespeicherte Link ab (von seinem Tag bis
-     * zum Ende seiner Strecke)?
-     *
-     * @param array<string,string> $links
-     * @param array<string,bool> $rot
-     * @return array<string,array<string,bool>> Link => rote Daten
-     */
-    private static function linkAbdeckung(array $links, array $rot): array
-    {
-        $abdeckung = [];
-        foreach ($links as $von => $code) {
-            $ende = self::streckenEnde($von, $rot);
-            foreach (array_keys($rot) as $tag) {
-                if ($von <= $tag && $tag <= $ende) {
-                    $abdeckung[$code][$tag] = true;
-                }
-            }
-        }
-        return $abdeckung;
-    }
-
-    /** @return array<string,array<string,bool>> die Abdeckung der gespeicherten Links nach dem jetzigen Stand der roten Tage */
-    private function linkAbdeckungJetzt(): array
-    {
-        $links = $this->elternLinksRoh();
-        if ($links === []) {
-            return [];
-        }
-        return self::linkAbdeckung($links, $this->roteDatenAb(nb_tag_weiter((string) min(array_keys($links)), -3)));
-    }
-
-    /**
-     * Nach dem Aufheben (in derselben Schreibsperre): Ein roter Tag, den ein
-     * Link vorher abgedeckt hat und jetzt nicht mehr, bekommt denselben Link
-     * (der früheste solche Tag; der deckt den Rest seiner Strecke mit ab). Ein
-     * Tag, unter dem schon ein anderer Link steht, bleibt bei diesem. Kein
-     * neuer Link; der Link gilt dadurch nie länger als vorher.
-     *
-     * @param array<string,array<string,bool>> $vorher linkAbdeckungJetzt() vor dem Aufheben
-     */
-    private function linksNachziehen(array $vorher): void
-    {
-        $links = $this->elternLinksRoh();
-        if ($links === [] || $vorher === []) {
-            return;
-        }
-        $rot = $this->roteDatenAb(nb_tag_weiter((string) min(array_keys($links)), -3));
-        $neu = $links;
-        $abdeckung = self::linkAbdeckung($neu, $rot);
-        foreach ($vorher as $code => $tage) {
-            $tage = array_keys($tage);
-            sort($tage);
-            foreach ($tage as $tag) {
-                if (!isset($rot[$tag]) || isset($abdeckung[$code][$tag]) || isset($neu[$tag])) {
-                    continue;
-                }
-                $neu[$tag] = (string) $code;
-                $abdeckung = self::linkAbdeckung($neu, $rot);
-            }
-        }
-        if ($neu !== $links) {
-            ksort($neu);
-            $this->setze('eltern_links', (string) json_encode($neu));
-        }
-    }
-
-    /**
-     * Die gespeicherten Links, die jetzt gelten (Datum des Links => letzter Tag).
-     *
-     * @param array<string,string> $links
-     * @return array<string,string>
-     */
-    private function linksGueltig(array $links, DateTimeImmutable $jetzt): array
-    {
-        [$heute, $morgen] = self::heuteMorgen($jetzt);
-        if ($links === []) {
-            return [];
-        }
-        $rot = $this->roteDatenAb(nb_tag_weiter((string) min(array_keys($links)), -3));
-        $gueltig = [];
-        foreach (array_keys($links) as $datum) {
-            $ende = self::streckenEnde($datum, $rot);
-            if ($datum <= $morgen && $ende >= $heute) {
-                $gueltig[$datum] = $ende;
-            }
-        }
-        return $gueltig;
-    }
-
-    /**
-     * Das Datum des gespeicherten Links, der $datum mit abdeckt (derselbe Tag
-     * oder dieselbe rote Strecke), der früheste; null = keiner.
-     *
-     * @param array<string,string> $links
-     */
-    private function linkFuer(array $links, string $datum, DateTimeImmutable $jetzt): ?string
-    {
-        foreach ($this->linksGueltig($links, $jetzt) as $von => $ende) {
-            if ($von <= $datum && $datum <= $ende) {
-                return $von;
-            }
-        }
-        return null;
-    }
-
-    /**
-     * Der Link für heute oder morgen; fehlt er, entsteht er jetzt (die Leitung
-     * öffnet ihre Karte). Für andere Tage gibt es keinen Link. Liegt morgen in
-     * derselben roten Strecke wie heute, ist es derselbe Link.
-     */
-    public function elternLink(string $datum, DateTimeImmutable $jetzt): string
-    {
-        [$heute, $morgen] = self::heuteMorgen($jetzt);
-        if ($datum !== $heute && $datum !== $morgen) {
-            throw new InvalidArgumentException('Einen Link gibt es nur für heute und morgen.');
-        }
-        $links = $this->elternLinksRoh();
-        $von = $this->linkFuer($links, $datum, $jetzt);
-        if ($von !== null) {
-            return $links[$von];
-        }
-        return (string) $this->schreiben(function () use ($datum, $jetzt): string {
-            $links = $this->elternLinksRoh(); // in der Schreibsperre noch einmal: zwei Aufrufe zugleich erzeugen nur einen Link
-            $von = $this->linkFuer($links, $datum, $jetzt);
-            if ($von !== null) {
-                return $links[$von];
-            }
-            return $this->linkNeuSetzen($links, $datum, $jetzt);
-        });
-    }
-
-    /**
-     * Einen neuen Link für $datum speichern und zurückgeben. Er ersetzt die
-     * Links, die $datum abdecken (dieselbe rote Strecke), und steht unter dem
-     * frühesten ihrer Daten; ist ein ersetzter Link beim Aufheben auf spätere
-     * Tage gewandert, steht dort jetzt der neue. Behalten werden nur andere
-     * Links, die noch gelten oder auf einen späteren Tag gewandert sind;
-     * alles Ältere wird überschrieben.
-     *
-     * Mit $ganzeStrecke („Link erneuern“) ersetzt er jeden gültigen Link, dessen
-     * rote Strecke $datum berührt, auch einen, der unter einem späteren Tag
-     * der Strecke steht (die Strecke ist nach vorne gewachsen).
-     *
-     * @param array<string,string> $links
-     */
-    private function linkNeuSetzen(array $links, string $datum, DateTimeImmutable $jetzt, bool $ganzeStrecke = false): string
-    {
-        $alt = [];
-        $ersetzt = [];
-        $ziel = $datum;
-        foreach ($this->linksGueltig($links, $jetzt) as $von => $ende) {
-            $strecke = $ganzeStrecke ? $this->rotStrecke($von) : [];
-            $beruehrt = $strecke !== [] && $strecke[0] <= $datum && $datum <= $ende;
-            if (($von <= $datum && $datum <= $ende) || $beruehrt) {
-                $ziel = min($ziel, $von);
-                $alt[$links[$von]] = true;
-                $ersetzt[$von] = true;
-            }
-        }
-        do {
-            $neu = self::linkErzeugen();
-        } while (in_array($neu, $links, true)); // nie gleich einem anderen oder dem bisherigen Link
-        $heute = $jetzt->format('Y-m-d');
-        $behalten = [];
-        if ($links !== []) {
-            $rot = $this->roteDatenAb(nb_tag_weiter((string) min(array_keys($links)), -3));
-            foreach ($links as $von => $code) {
-                if (isset($ersetzt[$von]) || self::streckenEnde($von, $rot) < $heute) {
-                    continue; // ersetzt (der neue steht unter $ziel) oder abgelaufen
-                }
-                $behalten[$von] = isset($alt[$code]) ? $neu : $code;
-            }
-        }
-        $behalten[$ziel] = $neu;
-        ksort($behalten);
-        $this->setze('eltern_links', (string) json_encode($behalten));
-        return $neu;
-    }
-
-    /**
-     * Neuer Link für heute oder morgen (bei einer roten Strecke für ihren
-     * Rest). Der alte gilt sofort nicht mehr, auch nicht auf Geräten, die ihn
-     * schon geöffnet hatten. Steht im Verlauf (ohne Link).
-     */
-    public function elternLinkErneuern(string $datum, DateTimeImmutable $jetzt): string
-    {
-        [$heute, $morgen] = self::heuteMorgen($jetzt);
-        if ($datum !== $heute && $datum !== $morgen) {
-            throw new Hinweis('Einen Link gibt es nur für heute und morgen.');
-        }
-        return (string) $this->schreiben(function () use ($datum, $jetzt): string {
-            $neu = $this->linkNeuSetzen($this->elternLinksRoh(), $datum, $jetzt, true);
-            $verlauf = $this->linkVerlaufRoh();
-            $verlauf[] = ['zeit' => $jetzt->format('Y-m-d H:i:s'), 'datum' => $datum];
-            $this->setze('eltern_link_verlauf', (string) json_encode(array_slice($verlauf, -self::LINK_VERLAUF_MAX)));
-            return $neu;
-        });
-    }
-
-    /**
-     * Gespeicherte Links entfernen, deren Strecke vor heute endet (in einer
-     * Schreibsperre). Beim Schließen eines Tages und bevor ein neuer roter Tag
-     * entsteht: ein abgelaufener Link wird so nie wieder gültig, auch nicht auf
-     * Geräten mit Siegel, wenn später ein roter Tag an seine Strecke anschließt.
-     */
-    private function linksAbgelaufenEntfernen(DateTimeImmutable $jetzt): void
-    {
-        $links = $this->elternLinksRoh();
-        if ($links === []) {
-            return;
-        }
-        $heute = $jetzt->format('Y-m-d');
-        $rot = $this->roteDatenAb(nb_tag_weiter((string) min(array_keys($links)), -3));
-        $bleibt = [];
-        foreach ($links as $von => $code) {
-            if (self::streckenEnde($von, $rot) >= $heute) {
-                $bleibt[$von] = $code;
-            }
-        }
-        if (count($bleibt) !== count($links)) {
-            $this->setze('eltern_links', (string) json_encode($bleibt === [] ? new stdClass() : $bleibt));
-        }
-    }
-
-    /**
-     * Zu welchem Tag gehört dieser Link, wenn er jetzt gilt? null = er gilt
-     * nicht (falsch, abgelaufen oder erneuert; nach außen ist das dasselbe).
-     * Verglichen wird mit hash_equals, für jeden Link, der gerade gilt.
-     */
-    public function elternLinkPruefen(string $roh, DateTimeImmutable $jetzt): ?string
-    {
-        $code = self::linkNormal($roh) ?? '';
-        $links = $this->elternLinksRoh();
-        $treffer = null;
-        foreach (array_keys($this->linksGueltig($links, $jetzt)) as $datum) {
-            if ($code !== '' && hash_equals($links[$datum], $code) && $treffer === null) {
-                $treffer = $datum; // derselbe Link unter zwei Daten (gewandert): der früheste
-            }
-        }
-        return $treffer;
-    }
-
-    private function zugangSiegel(string $datum, string $code): string
-    {
-        return hash_hmac('sha256', 'elternlink|' . $datum . '|' . $code, $this->einstellung('geheim'));
-    }
-
-    /** Der Wert, den sich ein Gerät nach dem Öffnen des Links von $datum merkt. Enthält den Link nicht. */
-    public function elternZugang(string $datum): string
-    {
-        $links = $this->elternLinksRoh();
-        if (!isset($links[$datum])) {
-            throw new InvalidArgumentException('Für diesen Tag gibt es keinen Link.');
-        }
-        return $datum . '.' . $this->zugangSiegel($datum, $links[$datum]);
-    }
-
-    /**
-     * Das Datum des Links, der jetzt für $datum (heute oder morgen) gilt;
-     * null = keiner. Für das Gerät der Leitung („Eltern-Seite öffnen“).
-     */
-    public function elternLinkDatum(string $datum, DateTimeImmutable $jetzt): ?string
-    {
-        return $this->linkFuer($this->elternLinksRoh(), $datum, $jetzt);
-    }
-
-    /**
-     * Gilt der gemerkte Zugang eines Geräts jetzt? Gibt den Tag des Links
-     * zurück oder null: nach 24 Uhr des letzten Tages seiner roten Strecke
-     * (sonst seines Tages), nach dem Erneuern des Links, bei einem
-     * veränderten oder von Hand gesetzten Wert.
-     */
-    public function elternZugangGilt(string $wert, DateTimeImmutable $jetzt): ?string
-    {
-        $teile = explode('.', $wert, 2);
-        if (count($teile) !== 2 || !nb_datum_gueltig($teile[0]) || preg_match('/^[a-f0-9]{64}$/', $teile[1]) !== 1) {
-            return null;
-        }
-        $datum = $teile[0];
-        $links = $this->elternLinksRoh();
-        if (isset($links[$datum]) && isset($this->linksGueltig([$datum => $links[$datum]], $jetzt)[$datum])
-            && hash_equals($this->zugangSiegel($datum, $links[$datum]), $teile[1])) {
-            return $datum;
-        }
-        // Ist der Link beim Aufheben auf einen späteren Tag gewandert, gilt das
-        // Siegel weiter: es passt nur zu demselben Link (nicht zu einem fremden
-        // oder erneuerten), und nur vorwärts.
-        $treffer = null;
-        foreach ($this->linksGueltig($links, $jetzt) as $von => $ende) {
-            if ($von > $datum && hash_equals($this->zugangSiegel($datum, $links[$von]), $teile[1]) && $treffer === null) {
-                $treffer = $von;
-            }
-        }
-        return $treffer;
-    }
-
-    /** @return array<int,array{zeit:string,datum:string}> */
-    private function linkVerlaufRoh(): array
-    {
-        $daten = json_decode($this->einstellung('eltern_link_verlauf', '[]'), true);
-        $liste = [];
-        foreach (is_array($daten) ? $daten : [] as $eintrag) {
-            if (is_array($eintrag) && is_string($eintrag['zeit'] ?? null) && is_string($eintrag['datum'] ?? null) && nb_datum_gueltig($eintrag['datum'])) {
-                $liste[] = ['zeit' => $eintrag['zeit'], 'datum' => $eintrag['datum']];
-            }
-        }
-        return $liste;
-    }
-
-    /** @return array<int,array{zeit:string,datum:string}> wann welcher Link erneuert wurde, neueste zuerst (ohne Link) */
-    public function elternLinkVerlauf(int $hoechstens = 5): array
-    {
-        return array_slice(array_reverse($this->linkVerlaufRoh()), 0, $hoechstens);
-    }
 
     // ------------------------------------------------------ Team-Link
-    //
-    // Ein eigener Link für das Team: /team/<Schlüssel> zeigt nur zum Lesen,
-    // welche Kinder heute und morgen je Bereich einen Platz haben. Der
-    // Schlüssel steht wie der Link der Eltern im Klartext bei den
-    // Einstellungen ('team_link', '' = keiner) und wird mit hash_equals
-    // verglichen. Es gibt höchstens einen; ein neuer ersetzt den alten sofort.
-    // Er bleibt in der Datensicherung: darin stehen die Namen ohnehin, und
-    // nach dem Zurückholen geht der Link des Teams weiter.
 
     /** So viele Bytes aus der Zufallsquelle hat der Schlüssel (als 32 Hex-Zeichen, 128 Bit). */
     public const TEAM_LINK_BYTES = 16;
 
-    /** Der Schlüssel des Team-Links; null = die Leitung hat noch keinen angelegt. */
-    public function teamLink(): ?string
-    {
-        $code = $this->einstellung('team_link');
-        return preg_match('/^[0-9a-f]{' . (2 * self::TEAM_LINK_BYTES) . '}$/', $code) === 1 ? $code : null;
-    }
-
-    /**
-     * Einen neuen Team-Link anlegen; ein bisheriger gilt sofort nicht mehr.
-     * Steht unter „Schritte der Technik“ (ohne Schlüssel).
-     */
-    public function teamLinkNeu(DateTimeImmutable $jetzt): string
-    {
-        $neu = (string) $this->schreiben(function (): string {
-            $alt = $this->teamLink();
-            do {
-                $code = bin2hex(random_bytes(self::TEAM_LINK_BYTES));
-            } while ($code === $alt);
-            $this->setze('team_link', $code);
-            return $code;
-        });
-        $this->technikVermerken('team_link', $jetzt);
-        return $neu;
-    }
-
-    /** Gilt dieser Schlüssel als Team-Link? Verglichen wird mit hash_equals. */
-    public function teamLinkPruefen(string $roh): bool
-    {
-        $code = $this->teamLink();
-        return $code !== null && hash_equals($code, strtolower(trim($roh)));
-    }
-
     // ------------------------------------------------------ Ntfy
-    //
-    // Springt ein Tag auf Rot (ausloesen), schickt die App einmal je Datum den
-    // Text der Leitung über Ntfy (Ntfy::senden). Das Thema, wahlweise einen
-    // eigenen Server und den Zugangs-Schlüssel trägt die Technik ein, Ein / Aus
-    // und den Text die Leitung. Ohne eigenen Server gilt Ntfy::SERVER_VORGABE
-    // (ntfy.sh). Alles als Zeilen bei den Einstellungen, kein Umbau:
-    // ntfy_adresse ('' = ntfy.sh), ntfy_thema, ntfy_schluessel (nie angezeigt, nicht in der
-    // Sicherung), ntfy_an, ntfy_text, ntfy_gesendet (Datum => Zeit und Ergebnis),
-    // ntfy_fehler (Zeit und Art des letzten Fehlers, ohne Schlüssel).
 
     /** So viele Daten merkt sich ntfy_gesendet (die neuesten). */
     public const NTFY_DATEN_MAX = 60;
     /** So lange gilt ein Senden als „läuft gerade“; danach darf ein neues Auslösen es noch einmal versuchen. */
     private const NTFY_LAEUFT_SEKUNDEN = 60;
 
-    /** Der Server, an den gesendet wird: der eigene der Technik, sonst ntfy.sh. */
-    public function ntfyAdresse(): string
-    {
-        $eigene = $this->ntfyEigenerServer();
-        return $eigene === '' ? Ntfy::SERVER_VORGABE : $eigene;
-    }
-
-    /** Der eigene Server der Technik, '' = keiner (dann gilt ntfy.sh). */
-    public function ntfyEigenerServer(): string
-    {
-        $adresse = $this->einstellung('ntfy_adresse');
-        return Ntfy::istVorgabe($adresse) ? '' : $adresse;
-    }
-
-    public function ntfyThema(): string
-    {
-        return $this->einstellung('ntfy_thema');
-    }
-
-    public function ntfySchluesselGesetzt(): bool
-    {
-        return $this->einstellung('ntfy_schluessel') !== '';
-    }
-
-    /** Hat die Technik ein Thema eingetragen? Der Server ist ohne Eintrag ntfy.sh. */
-    public function ntfyEingerichtet(): bool
-    {
-        return $this->ntfyThema() !== '';
-    }
-
-    /** Sendet die App bei Rot? Nur mit Thema und wenn die Leitung es eingeschaltet hat. */
-    public function ntfyAn(): bool
-    {
-        return $this->ntfyEingerichtet() && $this->einstellung('ntfy_an') === '1';
-    }
-
-    /** Der Text der Leitung, ohne eigenen Text die Vorgabe. */
-    public function ntfyText(): string
-    {
-        $text = $this->einstellung('ntfy_text');
-        return $text === '' ? Ntfy::TEXT_VORGABE : $text;
-    }
-
-    /**
-     * Die Technik trägt das Thema ein, wahlweise einen eigenen Server
-     * ('' oder ntfy.sh = die Vorgabe ntfy.sh, gespeichert als '') und einen
-     * neuen Zugangs-Schlüssel ('' = der bisherige bleibt) oder nimmt ihn heraus.
-     * Adresse und Thema leer: Ntfy ausgetragen (mit Schlüssel und Ein / Aus).
-     */
-    public function setzeNtfyServer(string $adresse, string $thema, string $schluessel, bool $schluesselEntfernen, DateTimeImmutable $jetzt): void
-    {
-        if (trim($adresse) === '' && trim($thema) === '') {
-            $this->schreiben(function () use ($jetzt): void {
-                if (!$this->ntfyEingerichtet() && !$this->ntfySchluesselGesetzt()) {
-                    return;
-                }
-                foreach (['ntfy_adresse', 'ntfy_thema', 'ntfy_schluessel', 'ntfy_an'] as $name) {
-                    $this->setze($name, '');
-                }
-                $this->technikVermerken('ntfy_entfernt', $jetzt);
-            });
-            return;
-        }
-        $adresse = trim($adresse) === '' ? '' : Ntfy::adressePruefen($adresse);
-        if (Ntfy::istVorgabe($adresse)) {
-            $adresse = '';
-        }
-        $thema = Ntfy::themaPruefen($thema);
-        $schluessel = trim($schluessel) === '' ? '' : Ntfy::schluesselPruefen($schluessel);
-        if ($schluessel !== '' && $schluesselEntfernen) {
-            throw new Hinweis('Trag bitte entweder einen neuen Schlüssel ein oder nimm ihn heraus, nicht beides.');
-        }
-        $this->schreiben(function () use ($adresse, $thema, $schluessel, $schluesselEntfernen, $jetzt): void {
-            if ($adresse !== $this->einstellung('ntfy_adresse') || $thema !== $this->ntfyThema()) {
-                $this->setze('ntfy_adresse', $adresse);
-                $this->setze('ntfy_thema', $thema);
-                $this->technikVermerken('ntfy_server', $jetzt);
-            }
-            if ($schluessel !== '') {
-                $this->setze('ntfy_schluessel', $schluessel);
-                $this->technikVermerken('ntfy_schluessel_gesetzt', $jetzt);
-            } elseif ($schluesselEntfernen && $this->ntfySchluesselGesetzt()) {
-                $this->setze('ntfy_schluessel', '');
-                $this->technikVermerken('ntfy_schluessel_entfernt', $jetzt);
-            }
-        });
-    }
-
-    /** Die Leitung schaltet die Mitteilung ein oder aus und setzt den Text. */
-    public function setzeNtfyLeitung(bool $an, string $text, DateTimeImmutable $jetzt): void
-    {
-        if (!$this->ntfyEingerichtet()) {
-            throw new Hinweis('Ntfy ist noch nicht eingerichtet. Das macht die Person, die die Technik betreut.');
-        }
-        $text = Ntfy::textPruefen($text);
-        $this->schreiben(function () use ($an, $text, $jetzt): void {
-            $warAn = $this->einstellung('ntfy_an') === '1';
-            if ($an !== $warAn) {
-                $this->setze('ntfy_an', $an ? '1' : '');
-                $this->technikVermerken($an ? 'ntfy_an' : 'ntfy_aus', $jetzt);
-            }
-            if ($text !== $this->ntfyText()) {
-                $this->setze('ntfy_text', $text);
-                $this->technikVermerken('ntfy_text', $jetzt);
-            }
-        });
-    }
-
-    /**
-     * Schickt den Text einmal über den Sender. Gibt null zurück, wenn es
-     * geklappt hat, sonst die kurze Art des Fehlers (die auch als letzter
-     * Fehler bei der Technik steht). Nie mit Schlüssel.
-     */
-    private function ntfySenden(DateTimeImmutable $jetzt, ?string $datum = null): ?string
-    {
-        // Bei Rot stehen unter dem Text der Leitung die Abholzeiten des Tages (je Bereich eine Zeile).
-        $text = $this->ntfyText();
-        $abholen = $datum === null ? [] : self::abholZeilen($this->tageAm($datum));
-        if ($abholen !== []) {
-            $text .= "\n" . implode("\n", $abholen);
-        }
-        $art = null;
-        try {
-            ($this->ntfySender)($this->ntfyAdresse(), $this->ntfyThema(), $this->einstellung('ntfy_schluessel'), $text);
-        } catch (NtfyFehler $e) {
-            $art = $e->getMessage();
-        } catch (Throwable $e) {
-            $art = 'Fehler beim Senden';
-        }
-        if ($art !== null) {
-            $this->setze('ntfy_fehler', (string) json_encode(['zeit' => $jetzt->format('Y-m-d H:i:s'), 'art' => $art], JSON_UNESCAPED_UNICODE));
-        }
-        return $art;
-    }
-
-    /** Probe der Technik: schickt den Text der Leitung (oder die Vorgabe) einmal. */
-    public function ntfyProbe(DateTimeImmutable $jetzt): void
-    {
-        if (!$this->ntfyEingerichtet()) {
-            throw new Hinweis('Trag bitte zuerst den Namen des Themas ein.');
-        }
-        $this->technikVermerken('ntfy_probe', $jetzt);
-        $art = $this->ntfySenden($jetzt);
-        if ($art !== null) {
-            throw new Hinweis('Die Probe ist nicht gesendet: ' . $art . '.');
-        }
-    }
-
-    /** @return array<string,array{zeit:string,stand:string}> Datum => wann und Ergebnis ('sendet', 'gesendet', 'fehler') */
-    private function ntfyGesendetRoh(): array
-    {
-        $daten = json_decode($this->einstellung('ntfy_gesendet', '{}'), true);
-        $liste = [];
-        foreach (is_array($daten) ? $daten : [] as $datum => $eintrag) {
-            if (nb_datum_gueltig((string) $datum) && is_array($eintrag) && is_string($eintrag['zeit'] ?? null)
-                && in_array($eintrag['stand'] ?? null, ['sendet', 'gesendet', 'fehler'], true)) {
-                $liste[(string) $datum] = ['zeit' => $eintrag['zeit'], 'stand' => $eintrag['stand']];
-            }
-        }
-        ksort($liste);
-        return $liste;
-    }
-
-    private function ntfyGesendetMerken(string $datum, string $stand, DateTimeImmutable $jetzt): void
-    {
-        $liste = $this->ntfyGesendetRoh();
-        $liste[$datum] = ['zeit' => $jetzt->format('Y-m-d H:i:s'), 'stand' => $stand];
-        ksort($liste);
-        $this->setze('ntfy_gesendet', (string) json_encode((object) array_slice($liste, -self::NTFY_DATEN_MAX, null, true)));
-    }
-
-    /** @return array{zeit:string,stand:string}|null ob und wann für dieses Datum gesendet wurde */
-    public function ntfyStandAm(string $datum): ?array
-    {
-        return $this->ntfyGesendetRoh()[$datum] ?? null;
-    }
-
-    /** @return array{zeit:string,art:string}|null der letzte Fehler beim Senden */
-    public function ntfyLetzterFehler(): ?array
-    {
-        $daten = json_decode($this->einstellung('ntfy_fehler', ''), true);
-        if (!is_array($daten) || !is_string($daten['zeit'] ?? null) || !is_string($daten['art'] ?? null)) {
-            return null;
-        }
-        return ['zeit' => $daten['zeit'], 'art' => $daten['art']];
-    }
-
-    /**
-     * Ein Tag ist auf Rot gesprungen: einmal je Datum die Mitteilung (nicht je
-     * Bereich). Ist sie für das Datum schon gesendet oder läuft sie gerade,
-     * passiert nichts; ist sie gescheitert, versucht es das nächste Auslösen
-     * an diesem Datum noch einmal. Gesendet wird außerhalb der Schreibsperre.
-     *
-     * @return bool|null null = nichts zu senden, true = gesendet, false = nicht gesendet
-     */
-    public function ntfyBeiRot(string $datum, DateTimeImmutable $jetzt): ?bool
-    {
-        if (!$this->ntfyAn() || $this->ampel($datum) !== 'rot') {
-            return null;
-        }
-        $los = (bool) $this->schreiben(function () use ($datum, $jetzt): bool {
-            $stand = $this->ntfyStandAm($datum);
-            if ($stand !== null && ($stand['stand'] === 'gesendet'
-                || ($stand['stand'] === 'sendet' && $stand['zeit'] > $jetzt->modify('-' . self::NTFY_LAEUFT_SEKUNDEN . ' seconds')->format('Y-m-d H:i:s')))) {
-                return false;
-            }
-            $this->ntfyGesendetMerken($datum, 'sendet', $jetzt);
-            return true;
-        });
-        if (!$los) {
-            return null;
-        }
-        $art = $this->ntfySenden($jetzt, $datum);
-        $this->schreiben(function () use ($datum, $art, $jetzt): void {
-            $this->ntfyGesendetMerken($datum, $art === null ? 'gesendet' : 'fehler', $jetzt);
-        });
-        return $art === null;
-    }
-
     // ------------------------------------------------------ Mail
-    //
-    // Auf der Seite „Tag“ schickt die Leitung auf Knopfdruck eine Mail mit dem
-    // Link des Tages an den Verteiler der Eltern oder des Teams (Mail::senden).
-    // Nie von selbst. Den Server trägt die Technik ein, Absender, Verteiler und
-    // Vorlage die Leitung. Alles als Zeilen bei den Einstellungen, kein Umbau:
-    // mail_server ('' = nicht eingerichtet), mail_port, mail_art, mail_benutzer,
-    // mail_passwort (nie angezeigt, nicht in der Sicherung), mail_name,
-    // mail_absender, mail_eltern, mail_team, mail_betreff, mail_text ('' = Vorgabe),
-    // mail_fehler (Zeit und Art des letzten Fehlers, ohne Passwort und Text).
-    // Gesendete Mails stehen im Verlauf der Technik: wann und an welchen
-    // Verteiler, nie der Text.
 
-    /** Hat die Technik einen Server eingetragen? */
-    public function mailEingerichtet(): bool
-    {
-        return $this->mailServer() !== '';
-    }
-
-    public function mailServer(): string
-    {
-        return $this->einstellung('mail_server');
-    }
-
-    public function mailPort(): int
-    {
-        $port = (int) $this->einstellung('mail_port');
-        return $port >= 1 && $port <= 65535 ? $port : Mail::PORT_VORGABE;
-    }
-
-    public function mailArt(): string
-    {
-        $art = $this->einstellung('mail_art');
-        return isset(Mail::ARTEN[$art]) ? $art : 'starttls';
-    }
-
-    public function mailBenutzer(): string
-    {
-        return $this->einstellung('mail_benutzer');
-    }
-
-    public function mailPasswortGesetzt(): bool
-    {
-        return $this->einstellung('mail_passwort') !== '';
-    }
-
-    /**
-     * Die Technik trägt den Server ein (Port leer = 587) und wahlweise ein
-     * neues Passwort ('' = das bisherige bleibt) oder nimmt es heraus. Server
-     * leer: Mail ausgetragen, mit Benutzer und Passwort.
-     */
-    public function setzeMailServer(string $server, string $port, string $art, string $benutzer, string $passwort, bool $passwortEntfernen, DateTimeImmutable $jetzt): void
-    {
-        if (trim($server) === '') {
-            $this->schreiben(function () use ($jetzt): void {
-                if (!$this->mailEingerichtet() && !$this->mailPasswortGesetzt() && $this->mailBenutzer() === '') {
-                    return;
-                }
-                foreach (['mail_server', 'mail_port', 'mail_art', 'mail_benutzer', 'mail_passwort'] as $name) {
-                    $this->setze($name, '');
-                }
-                $this->technikVermerken('mail_entfernt', $jetzt);
-            });
-            return;
-        }
-        $server = Mail::serverPruefen($server);
-        $port = Mail::portPruefen($port);
-        $art = Mail::artPruefen($art);
-        $benutzer = Mail::benutzerPruefen($benutzer);
-        $passwort = $passwort === '' ? '' : Mail::passwortPruefen($passwort);
-        if ($passwort !== '' && $passwortEntfernen) {
-            throw new Hinweis('Trag bitte entweder ein neues Passwort ein oder nimm es heraus, nicht beides.');
-        }
-        $this->schreiben(function () use ($server, $port, $art, $benutzer, $passwort, $passwortEntfernen, $jetzt): void {
-            if ($server !== $this->mailServer() || $port !== $this->mailPort() || $art !== $this->mailArt() || $benutzer !== $this->mailBenutzer()
-                || $this->einstellung('mail_port') === '' || $this->einstellung('mail_art') === '') {
-                $this->setze('mail_server', $server);
-                $this->setze('mail_port', (string) $port);
-                $this->setze('mail_art', $art);
-                $this->setze('mail_benutzer', $benutzer);
-                $this->technikVermerken('mail_server', $jetzt);
-            }
-            if ($passwort !== '') {
-                $this->setze('mail_passwort', $passwort);
-                $this->technikVermerken('mail_passwort_gesetzt', $jetzt);
-            } elseif ($passwortEntfernen && $this->mailPasswortGesetzt()) {
-                $this->setze('mail_passwort', '');
-                $this->technikVermerken('mail_passwort_entfernt', $jetzt);
-            }
-        });
-    }
-
-    public function mailName(): string
-    {
-        return $this->einstellung('mail_name');
-    }
-
-    public function mailAbsender(): string
-    {
-        return $this->einstellung('mail_absender');
-    }
-
-    /** Die Adresse eines Verteilers ('eltern' oder 'team'), '' = keine. */
-    public function mailVerteiler(string $an): string
-    {
-        if (!isset(Mail::VERTEILER[$an])) {
-            throw new Hinweis('Diesen Verteiler gibt es nicht.');
-        }
-        return $this->einstellung('mail_' . $an);
-    }
-
-    public function mailBetreff(): string
-    {
-        $betreff = $this->einstellung('mail_betreff');
-        return $betreff === '' ? Mail::BETREFF_VORGABE : $betreff;
-    }
-
-    public function mailText(): string
-    {
-        $text = $this->einstellung('mail_text');
-        return $text === '' ? Mail::TEXT_VORGABE : $text;
-    }
-
-    /** Die Leitung trägt Absender, die zwei Verteiler (je darf leer sein) und die Vorlage ein. */
-    public function setzeMailLeitung(string $name, string $absender, string $eltern, string $team, string $betreff, string $text, DateTimeImmutable $jetzt): void
-    {
-        if (!$this->mailEingerichtet()) {
-            throw new Hinweis('Mail ist noch nicht eingerichtet. Das macht die Person, die die Technik betreut.');
-        }
-        $name = Mail::namePruefen($name);
-        $absender = Mail::adressePruefen($absender, 'Die Absender-Adresse');
-        if ($absender === '') {
-            throw new Hinweis('Trag bitte die Adresse ein, von der die Mail kommt.');
-        }
-        $eltern = Mail::adressePruefen($eltern, 'Der Verteiler der Eltern');
-        $team = Mail::adressePruefen($team, 'Der Verteiler des Teams');
-        $betreff = Mail::betreffPruefen($betreff);
-        $text = Mail::textPruefen($text);
-        $neu = ['mail_name' => $name, 'mail_absender' => $absender, 'mail_eltern' => $eltern, 'mail_team' => $team,
-            'mail_betreff' => $betreff === Mail::BETREFF_VORGABE ? '' : $betreff, 'mail_text' => $text === Mail::TEXT_VORGABE ? '' : $text];
-        $this->schreiben(function () use ($neu, $jetzt): void {
-            $geaendert = false;
-            foreach ($neu as $schluessel => $wert) {
-                if ($this->einstellung($schluessel) !== $wert) {
-                    $this->setze($schluessel, $wert);
-                    $geaendert = true;
-                }
-            }
-            if ($geaendert) {
-                $this->technikVermerken('mail_leitung', $jetzt);
-            }
-        });
-    }
-
-    /** Kann die Leitung an diesen Verteiler senden? Server, Absender und Adresse des Verteilers sind eingetragen. */
-    public function mailBereit(string $an): bool
-    {
-        return $this->mailEingerichtet() && $this->mailAbsender() !== '' && $this->mailVerteiler($an) !== '';
-    }
-
-    /**
-     * Die fertige Mail für den Link eines Tages: die Vorlage der Leitung mit
-     * Datum, Bereich (die an dem Tag roten Bereiche, sonst alle), Link und den
-     * Abholzeiten des Tages (abholZeilen).
-     *
-     * @return array{betreff:string,text:string}
-     */
-    public function mailEntwurf(string $datum, string $link): array
-    {
-        $tage = $this->tageAm($datum);
-        $rot = array_keys($tage);
-        $namen = array_map('nb_bereich_name', count($rot) > 0 ? $rot : array_keys(NB_BEREICHE));
-        $bereich = count($namen) > 1 ? implode(', ', array_slice($namen, 0, -1)) . ' und ' . $namen[count($namen) - 1] : (string) ($namen[0] ?? '');
-        return Mail::ausfuellen($this->mailBetreff(), $this->mailText(), [
-            'datum' => nb_datum_lang($datum),
-            'bereich' => $bereich,
-            'link' => $link,
-            'abholung' => self::abholZeilen($tage),
-        ]);
-    }
-
-    /** @return array{server:string,port:int,art:string,benutzer:string,passwort:string} */
-    private function mailSmtp(): array
-    {
-        return ['server' => $this->mailServer(), 'port' => $this->mailPort(), 'art' => $this->mailArt(),
-            'benutzer' => $this->mailBenutzer(), 'passwort' => $this->einstellung('mail_passwort')];
-    }
-
-    /**
-     * Schickt eine Mail über den Sender. Gibt null zurück, wenn es geklappt
-     * hat, sonst die kurze Art des Fehlers (die auch als letzter Fehler bei
-     * der Technik steht). Nie mit Passwort oder Text.
-     */
-    private function mailSendenRoh(string $an, string $betreff, string $text, DateTimeImmutable $jetzt): ?string
-    {
-        $art = null;
-        try {
-            ($this->mailSender)($this->mailSmtp(), $this->mailName(), $this->mailAbsender(), $an, $betreff, $text);
-        } catch (MailFehler $e) {
-            $art = $e->getMessage();
-        } catch (Hinweis $e) {
-            $art = 'Angaben ungültig: ' . $e->getMessage();
-        } catch (Throwable $e) {
-            $art = 'Fehler beim Senden';
-        }
-        if ($art !== null) {
-            $this->setze('mail_fehler', (string) json_encode(['zeit' => $jetzt->format('Y-m-d H:i:s'), 'art' => $art], JSON_UNESCAPED_UNICODE));
-        }
-        return $art;
-    }
-
-    /**
-     * Die Leitung schickt Betreff und Text (schon ausgefüllt, von ihr
-     * vielleicht geändert) an einen Verteiler. Ins Verlauf kommt nur, wann und
-     * an welchen; scheitert es, wirft es einen Hinweis.
-     */
-    public function mailSenden(string $an, string $betreff, string $text, DateTimeImmutable $jetzt): void
-    {
-        if (!$this->mailBereit($an)) {
-            throw new Hinweis('Für ' . Mail::VERTEILER[$an] . ' ist kein Verteiler eingetragen. Das machst du unter Einstellungen, Karte „Mail“.');
-        }
-        $betreff = Mail::betreffPruefen($betreff);
-        $text = Mail::textPruefen($text);
-        $art = $this->mailSendenRoh($this->mailVerteiler($an), $betreff, $text, $jetzt);
-        $this->technikVermerken($art === null ? 'mail_' . $an : 'mail_' . $an . '_fehler', $jetzt);
-        if ($art !== null) {
-            throw new Hinweis('Die Mail an ' . Mail::VERTEILER[$an] . ' ist nicht gesendet. Den Fehler sieht die Technik. Versuch es später noch einmal oder schick den Link selbst.');
-        }
-    }
-
-    /** Probe der Technik: eine kurze Mail an die Absender-Adresse der Leitung. */
-    public function mailProbe(DateTimeImmutable $jetzt): void
-    {
-        if (!$this->mailEingerichtet()) {
-            throw new Hinweis('Trag bitte zuerst den Server ein.');
-        }
-        if ($this->mailAbsender() === '') {
-            throw new Hinweis('Die Probe geht an die Absender-Adresse der Leitung. Die hat sie noch nicht eingetragen.');
-        }
-        $art = $this->mailSendenRoh($this->mailAbsender(), 'Probe der Notbetreuung',
-            "Diese Mail ist eine Probe aus dem Bereich der Technik.\n\nKommt sie an, klappt das Senden an die Verteiler.", $jetzt);
-        if ($art !== null) {
-            throw new Hinweis('Die Probe ist nicht gesendet: ' . $art . '.');
-        }
-        $this->technikVermerken('mail_probe', $jetzt);
-    }
-
-    /** @return array{zeit:string,art:string}|null der letzte Fehler beim Senden */
-    public function mailLetzterFehler(): ?array
-    {
-        $daten = json_decode($this->einstellung('mail_fehler', ''), true);
-        if (!is_array($daten) || !is_string($daten['zeit'] ?? null) || !is_string($daten['art'] ?? null)) {
-            return null;
-        }
-        return ['zeit' => $daten['zeit'], 'art' => $daten['art']];
-    }
-
-    /** @return array<int,array{zeit:string,was:string}> die letzten Mails der Leitung an die Verteiler, neueste zuerst */
-    public function mailVerlauf(int $hoechstens = 3): array
-    {
-        $liste = array_values(array_filter($this->technikVerlauf(self::TECHNIK_VERLAUF_MAX), static function (array $eintrag): bool {
-            return in_array($eintrag['was'], ['mail_eltern', 'mail_team', 'mail_eltern_fehler', 'mail_team_fehler'], true);
-        }));
-        return array_slice($liste, 0, $hoechstens);
-    }
+    /** So viele Daten merkt sich mail_gesendet (die neuesten). */
+    public const MAIL_DATEN_MAX = 60;
+    /** So lange gilt ein Senden als „läuft gerade“; danach darf ein neuer Versuch es noch einmal senden. */
+    private const MAIL_LAEUFT_SEKUNDEN = 120;
 
     // ------------------------------------------------------ Technik
     //
@@ -5407,12 +3915,7 @@ final class Notbetreuung
     /** Setzt das Passwort der Technik; alle Sitzungen der Technik enden. */
     public function setzeTechnikPasswort(string $passwort): void
     {
-        if (strlen($passwort) < self::TECHNIK_PASSWORT_MIN) {
-            throw new Hinweis('Das Passwort der Technik braucht mindestens ' . self::TECHNIK_PASSWORT_MIN . ' Zeichen.');
-        }
-        if (strlen($passwort) > 200) {
-            throw new Hinweis('Das Passwort ist zu lang.');
-        }
+        self::passwortPruefen($passwort, self::TECHNIK_PASSWORT_MIN, 'Das Passwort der Technik');
         if ($this->adminPasswortStimmt($passwort)) {
             throw new Hinweis('Nimm bitte ein anderes Passwort als das der Leitung.');
         }
@@ -5478,6 +3981,8 @@ final class Notbetreuung
         // Mail: Schritte der Technik, dann die der Leitung (nie mit Passwort, Adresse oder Text)
         'mail_server', 'mail_entfernt', 'mail_passwort_gesetzt', 'mail_passwort_entfernt', 'mail_probe',
         'mail_leitung', 'mail_eltern', 'mail_team', 'mail_eltern_fehler', 'mail_team_fehler',
+        // die Leitung hat „Nochmal senden“ gedrückt (danach je Verteiler einer der vier Einträge davor)
+        'mail_nochmal',
         // Team-Link neu durch die Leitung (ohne Schlüssel)
         'team_link',
     ];

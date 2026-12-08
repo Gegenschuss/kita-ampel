@@ -93,7 +93,8 @@ $cgi = seitenCgi();
 test('Technik: Passwort, Fehlversuche, Sitzung (ohne Seiten)', function (): void {
     $nb = neueApp();
     wahr(!$nb->technikPasswortGesetzt(), 'Anfangs kein Passwort');
-    gleich(Notbetreuung::ADMIN_PASSWORT_MIN, Notbetreuung::TECHNIK_PASSWORT_MIN, 'Mindestlänge wie bei der Leitung');
+    gleich(14, Notbetreuung::TECHNIK_PASSWORT_MIN, 'Technik: mindestens 14 Zeichen, länger als die Leitung');
+    wahr(Notbetreuung::TECHNIK_PASSWORT_MIN > Notbetreuung::ADMIN_PASSWORT_MIN, 'Technik länger als die Leitung');
     wirft(static function () use ($nb): void {
         $nb->setzeTechnikPasswort(str_repeat('x', Notbetreuung::TECHNIK_PASSWORT_MIN - 1));
     }, 'zu kurz');
@@ -301,7 +302,9 @@ test('Die Datenbank bekommt keinen neuen Stand, keine Tabelle, keine Spalte', fu
 });
 
 if ($cgi === null) {
-    echo "\nHinweis: php-cgi fehlt, die Seitentests der Technik werden übersprungen.\n";
+    test('Die Seitentests der Technik', static function (): void {
+        uebersprungen('php-cgi fehlt');
+    });
     return;
 }
 

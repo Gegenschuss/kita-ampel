@@ -132,7 +132,7 @@ test('Einstellung: Vorgabe aus, als Zeile bei den Einstellungen, ohne Wechsel am
 test('Schalter aus: die Eltern-Seite ist unverändert (Liste mit Namen, Ankreuz-Liste, keine Eingabe)', function (): void {
     $cgi = namenCgi();
     if ($cgi === null) {
-        echo "        (übersprungen: php-cgi fehlt)\n";
+        uebersprungen('php-cgi fehlt');
         return;
     }
     [$app, $datum] = namenApp($cgi, false);
@@ -153,7 +153,7 @@ test('Schalter aus: die Eltern-Seite ist unverändert (Liste mit Namen, Ankreuz-
 test('Schalter an: ohne Eingabe kein Kindername im Quelltext der Eltern-Seite, nur Zahlen je Bereich', function (): void {
     $cgi = namenCgi();
     if ($cgi === null) {
-        echo "        (übersprungen: php-cgi fehlt)\n";
+        uebersprungen('php-cgi fehlt');
         return;
     }
     [$app, $datum] = namenApp($cgi, true);
@@ -193,7 +193,7 @@ test('Schalter an: ohne Eingabe kein Kindername im Quelltext der Eltern-Seite, n
 test('Schalter an: richtiger Vorname + Gruppe zeigt nur dieses Kind mit Stand und Knöpfen; Abgeben, Notplatz, Geschwister, Kommentar', function (): void {
     $cgi = namenCgi();
     if ($cgi === null) {
-        echo "        (übersprungen: php-cgi fehlt)\n";
+        uebersprungen('php-cgi fehlt');
         return;
     }
     [$app, $datum] = namenApp($cgi, true);
@@ -275,13 +275,14 @@ function namenMeinKind(string $html): string
 test('Schalter an: falsche Eingabe sagt nur „nicht gefunden“; nach 5 Fehlversuchen eine Viertelstunde Pause', function (): void {
     $cgi = namenCgi();
     if ($cgi === null) {
-        echo "        (übersprungen: php-cgi fehlt)\n";
+        uebersprungen('php-cgi fehlt');
         return;
     }
     [$app, $datum] = namenApp($cgi, true);
     $nb = $app->nb();
     $link = '/?tag=' . $datum;
     $igel = namenGruppe($nb, 'Igel');
+    $eulen = namenGruppe($nb, 'Eulen');
 
     $falsch = [
         ['Zirbel', $eulen],   // Name gibt es, aber in einer anderen Gruppe
@@ -310,7 +311,7 @@ test('Schalter an: falsche Eingabe sagt nur „nicht gefunden“; nach 5 Fehlver
 test('Schalter an: ein Cookie aus der Ankreuz-Liste und eine gefälschte Auswahl zeigen kein Kind', function (): void {
     $cgi = namenCgi();
     if ($cgi === null) {
-        echo "        (übersprungen: php-cgi fehlt)\n";
+        uebersprungen('php-cgi fehlt');
         return;
     }
     [$app, $datum] = namenApp($cgi, false);
@@ -348,7 +349,7 @@ test('Schalter an: ein Cookie aus der Ankreuz-Liste und eine gefälschte Auswahl
 test('Schalter und Eltern-Passwort sind unabhängig: erst das Passwort, dann die Eingabe', function (): void {
     $cgi = namenCgi();
     if ($cgi === null) {
-        echo "        (übersprungen: php-cgi fehlt)\n";
+        uebersprungen('php-cgi fehlt');
         return;
     }
     [$app, $datum] = namenApp($cgi, true);
@@ -373,7 +374,7 @@ test('Schalter und Eltern-Passwort sind unabhängig: erst das Passwort, dann die
 test('Den Schalter stellt nur die angemeldete Leitung', function (): void {
     $cgi = namenCgi();
     if ($cgi === null) {
-        echo "        (übersprungen: php-cgi fehlt)\n";
+        uebersprungen('php-cgi fehlt');
         return;
     }
     $app = new SeitenApp($cgi);

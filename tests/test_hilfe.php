@@ -79,7 +79,7 @@ function hilfeVolleApp(): Notbetreuung
     $nb->setzeMailSender(static function (): void {
     });
     $nb->setzeMailServer('smtp.example.org', '587', 'starttls', '', '', false, $jetzt);
-    $nb->setzeMailLeitung('Kita Beispiel', 'leitung@example.org', 'eltern@example.org', 'team@example.org', Mail::BETREFF_VORGABE, Mail::TEXT_VORGABE, $jetzt);
+    $nb->setzeMailLeitung('Kita Beispiel', 'leitung@example.org', 'eltern@example.org', 'team@example.org', Mail::TEXT_VORGABE, Mail::ABBINDER_VORGABE, $jetzt);
     // Ein Team-Link: die Karte „Team-Link“ mit „Neuen Team-Link erzeugen“.
     $nb->teamLinkNeu($jetzt);
     return $nb;
@@ -374,7 +374,7 @@ test('Zahlen und Regeln kommen aus den Einstellungen und dem Code', function ():
     wirft(static function () use ($nb): void {
         $nb->setzeAdminPasswort(str_repeat('x', Notbetreuung::ADMIN_PASSWORT_MIN - 1));
     }, 'Admin-Passwort zu kurz');
-    $nb->setzeAdminPasswort(str_repeat('x', Notbetreuung::ADMIN_PASSWORT_MIN));
+    $nb->setzeAdminPasswort(substr('kaktus-lampe-wolke-tisch', 0, Notbetreuung::ADMIN_PASSWORT_MIN)); // genau so lang, nicht zu leicht
     wirft(static function () use ($nb): void {
         $nb->setzeElternPasswort(true, str_repeat('x', Notbetreuung::ELTERN_PASSWORT_MIN - 1));
     }, 'Eltern-Passwort zu kurz');
@@ -473,7 +473,7 @@ test('Durch die App (php-cgi): die Leitung bekommt die Hilfe, die Eltern nicht',
     }
     $cgi = seitenCgi();
     if ($cgi === null) {
-        echo "    (php-cgi fehlt, übersprungen)\n";
+        uebersprungen('php-cgi fehlt');
         return;
     }
     $app = new SeitenApp($cgi);
@@ -543,7 +543,7 @@ test('Die Ampel der Leitung bleibt neben dem Text: keine Regel für Karten der L
     }
     $cgi = seitenCgi();
     if ($cgi === null) {
-        echo "    (php-cgi fehlt, übersprungen)\n";
+        uebersprungen('php-cgi fehlt');
         return;
     }
     $app = new SeitenApp($cgi);

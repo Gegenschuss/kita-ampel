@@ -17,6 +17,13 @@
 // Ohne ihn prüft der Test nur die allgemeinen Muster und sagt, dass der Teil
 // mit den Wörtern übersprungen ist.
 //
+// Dazu die Vornamen der echten Kinder: liegt im echten Ordner der Kita eine
+// Datei kinder.txt (ein Vorname je Zeile), darf keiner davon im Repository
+// stehen, als ganzes Wort, groß und klein egal, auch nicht im Dateinamen. Der
+// Test nennt nur die Dateien, nie den Namen. Ohne die Datei sagt er, dass der
+// Teil übersprungen ist. Ein Test mit einer Attrappe (ausgedachte Namen in einem
+// Wegwerf-Ordner) prüft, dass die Suche trifft und keinen Namen verrät.
+//
 // Im Repository liegt nur der Quellcode. Ein zweiter Test prüft, dass
 // keine Arbeitsdatei der Werkzeuge (Regeln, Notizen, Einstellungen) mitkommt
 // und kein Text den Namen eines solchen Werkzeugs trägt. Die Namen setzt der
@@ -24,7 +31,7 @@
 //
 // Ein dritter Test prüft, dass kein Text eine Aufgaben-Nummer trägt (ein „#“
 // und vier Ziffern). Die Nummer gehört in den Titel des Commits, nicht in den
-// Code, die Tests oder die Texte.
+// Code, die Tests oder die Texte. Bilder (Dateien mit Null-Byte) prüft er nicht.
 
 declare(strict_types=1);
 
@@ -111,7 +118,7 @@ test('das Muster für Chat und Karte trifft, was es soll, und sonst nichts', fun
     foreach (['Chat ' . $zahl, 'Karte ' . $zahl, '(Name, Karte ' . $zahl . ')', 'chat-' . $zahl, 'Nachricht ' . $zahl] as $text) {
         gleich(['Verweis auf Chat oder Karte'], trennungTreffer($text, []), $text);
     }
-    foreach (['#' . '9264', 'Karte „Link für die Eltern“', 'die Karte 3', 'Chat 2026', 'chat_id 12345678', 'Kartei 12345'] as $text) {
+    foreach (['#' . '1234', 'Karte „Link für die Eltern“', 'die Karte 3', 'Chat 2026', 'chat_id 12345678', 'Kartei 12345'] as $text) {
         gleich([], trennungTreffer($text, []), $text);
     }
     gleich(['verbotenes Wort Nr. 2'], trennungTreffer('Kita Sonnenblume Musterstadt', ['Igelbau', 'SONNENBLUME']), 'Wort, groß und klein egal');
@@ -133,7 +140,7 @@ test('das Muster für Chat und Karte trifft, was es soll, und sonst nichts', fun
 test('im Repository kein Verweis auf Chat oder Karte, kein public/logo.png, keiner der verbotenen Wörter', function (): void {
     $dateien = trennungDateien();
     if ($dateien === null) {
-        echo "        Hinweis: kein Git-Repository, die Suche nach Namen und Verweisen ist übersprungen.\n";
+        uebersprungen('kein Git-Repository, ohne die Suche nach Namen und Verweisen');
         return;
     }
     wahr(count($dateien) > 20, 'Git nennt die Dateien des Repositorys');
@@ -166,10 +173,179 @@ test('im Repository kein Verweis auf Chat oder Karte, kein public/logo.png, kein
     gleich([], $fehler, 'Treffer');
 });
 
+/**
+ * Die Vornamen der echten Kinder aus kinder.txt im Ordner der Kita (ein Vorname
+ * je Zeile; leere Zeilen und Zeilen mit „#“ vorn zählen nicht), oder null, wenn
+ * es den Ordner oder die Datei nicht gibt oder der Ordner im Repository liegt.
+ *
+ * @return array<int,string>|null
+ */
+function trennungVornamen(?string $ordner): ?array
+{
+    if (!is_string($ordner) || $ordner === '' || !is_dir($ordner)) {
+        return null;
+    }
+    $echt = realpath($ordner);
+    $wurzel = realpath(nb_wurzel());
+    if ($echt === false || $wurzel === false || strpos($echt . '/', $wurzel . '/') === 0 || !is_file($echt . '/kinder.txt')) {
+        return null;
+    }
+    $namen = [];
+    foreach (file($echt . '/kinder.txt', FILE_IGNORE_NEW_LINES) ?: [] as $zeile) {
+        $zeile = trim((string) preg_replace('/^\xEF\xBB\xBF/', '', $zeile));
+        if ($zeile !== '' && $zeile[0] !== '#') {
+            $namen[] = $zeile;
+        }
+    }
+    return array_values(array_unique($namen));
+}
+
+/**
+ * Die Dateien (relativ zu $wurzel), in denen einer der Vornamen als ganzes Wort
+ * steht, groß und klein egal, im Text oder im Dateinamen. Steht der Name im
+ * Dateinamen, ist er dort durch „[Vorname]“ ersetzt: Die Liste nennt nie einen
+ * Namen. Bilder (Dateien mit Null-Byte) liest sie nicht; der volle Name aus
+ * NB_GEBAUT_VON zählt, wie bei den verbotenen Wörtern, nicht.
+ *
+ * @param array<int,string> $dateien
+ * @param array<int,string> $namen
+ * @return array<int,string>
+ */
+function trennungVornamenDateien(string $wurzel, array $dateien, array $namen): array
+{
+    $muster = array_map(static fn (string $n): string => '/(?<!\p{L})' . preg_quote($n, '/') . '(?!\p{L})/iu', $namen);
+    $treffer = [];
+    foreach ($dateien as $datei) {
+        $pfad = $wurzel . '/' . $datei;
+        $text = is_file($pfad) ? (string) file_get_contents($pfad) : '';
+        if (strpos($text, "\0") !== false) {
+            $text = '';
+        }
+        // Kein gültiges UTF-8: die kaputten Bytes werden zu „?“, der Rest bleibt lesbar.
+        $text = str_ireplace(NB_GEBAUT_VON, ' ', mb_convert_encoding($text, 'UTF-8', 'UTF-8'));
+        $name = mb_convert_encoding($datei, 'UTF-8', 'UTF-8');
+        $gefunden = false;
+        foreach ($muster as $m) {
+            if (preg_match($m, $name) === 1) {
+                $name = (string) preg_replace($m, '[Vorname]', $name);
+                $gefunden = true;
+            } elseif (!$gefunden && preg_match($m, $text) === 1) {
+                $gefunden = true;
+            }
+        }
+        if ($gefunden) {
+            $treffer[] = $name;
+        }
+    }
+    return $treffer;
+}
+
+/** Rot, solange einer der Vornamen in einer der Dateien steht; die Meldung nennt nur die Dateien. */
+function trennungVornamenPruefen(string $wurzel, array $dateien, array $namen): void
+{
+    if ($namen === []) {
+        throw new Fehlschlag('kinder.txt im Ordner der Kita nennt keinen Vornamen');
+    }
+    $treffer = trennungVornamenDateien($wurzel, $dateien, $namen);
+    if ($treffer !== []) {
+        throw new Fehlschlag("Vorname aus kinder.txt in:\n          " . implode("\n          ", $treffer)
+            . "\n        Den Namen gegen einen tauschen, der nicht in kinder.txt steht. Der Test nennt ihn absichtlich nicht.");
+    }
+}
+
+test('Vornamen aus kinder.txt, mit einer Attrappe: rot, solange ein Name in einer Datei steht; die Meldung nennt keinen Namen', function (): void {
+    $basis = sys_get_temp_dir() . '/nb-namen-' . bin2hex(random_bytes(6));
+    $kita = $basis . '/kita';
+    $repo = $basis . '/repo';
+    mkdir($kita, 0700, true);
+    mkdir($repo, 0700, true);
+    try {
+        // Ausgedachte Namen, wie sie in keiner Kita stehen; der vierte steht nur in einem Kommentar.
+        file_put_contents($kita . '/kinder.txt', "\xEF\xBB\xBFQuirinella\n\n# Zebulonia\n  Balduinus  \nÜlvara\n");
+        $namen = trennungVornamen($kita);
+        gleich(['Quirinella', 'Balduinus', 'Ülvara'], $namen, 'Namen aus der Attrappe');
+        gleich(null, trennungVornamen($basis), 'ohne kinder.txt');
+        gleich(null, trennungVornamen(null), 'ohne Ordner');
+
+        $inhalte = [
+            'liste.php' => "- Anna\n- quirinella\n",                    // klein geschrieben: Treffer
+            'seite.html' => '<td>Quirinellas Platz, Balduinusse</td>', // kein ganzes Wort
+            'kommentar.txt' => 'Zebulonia steht nur im Kommentar',     // kein Name der Liste
+            'umlaut.txt' => 'ÜLVARA hat heute frei',                   // groß geschrieben, mit Umlaut
+            'bild.png' => "\x89PNG\0Quirinella",                         // Bild: nicht gelesen
+            'notiz-quirinella.md' => 'nichts',                         // im Dateinamen
+            'kaputt.txt' => "\xff\xfe Balduinus",                        // kein gültiges UTF-8
+        ];
+        foreach ($inhalte as $datei => $inhalt) {
+            file_put_contents($repo . '/' . $datei, $inhalt);
+        }
+        $dateien = array_keys($inhalte);
+        gleich(['liste.php', 'umlaut.txt', 'notiz-[Vorname].md', 'kaputt.txt'], trennungVornamenDateien($repo, $dateien, $namen), 'Treffer');
+
+        $meldung = '';
+        try {
+            trennungVornamenPruefen($repo, $dateien, $namen);
+        } catch (Fehlschlag $e) {
+            $meldung = $e->getMessage();
+        }
+        wahr(strpos($meldung, 'liste.php') !== false && strpos($meldung, 'kaputt.txt') !== false, 'rot, solange ein Name in einer Datei steht, mit den Dateien');
+        foreach ($namen as $nr => $name) {
+            wahr(mb_stripos($meldung, $name) === false, 'die Meldung nennt den Namen Nr. ' . ($nr + 1) . ' nicht');
+        }
+
+        // Die Namen weg: grün.
+        file_put_contents($repo . '/liste.php', "- Anna\n- Ben\n");
+        file_put_contents($repo . '/umlaut.txt', 'Ein Kind hat heute frei');
+        file_put_contents($repo . '/kaputt.txt', "\xff\xfe Ben");
+        rename($repo . '/notiz-quirinella.md', $repo . '/notiz.md');
+        $dateien = ['liste.php', 'seite.html', 'kommentar.txt', 'umlaut.txt', 'bild.png', 'notiz.md', 'kaputt.txt'];
+        gleich([], trennungVornamenDateien($repo, $dateien, $namen), 'ohne die Namen');
+        trennungVornamenPruefen($repo, $dateien, $namen);
+
+        file_put_contents($kita . '/kinder.txt', "# leer\n\n");
+        gleich([], trennungVornamen($kita), 'kinder.txt ohne Namen');
+        wahr(strpos(wirftFehlschlag(static fn () => trennungVornamenPruefen($repo, $dateien, [])), 'keinen Vornamen') !== false, 'leere kinder.txt ist rot');
+    } finally {
+        foreach ([$kita, $repo] as $ordner) {
+            foreach (glob($ordner . '/*') ?: [] as $datei) {
+                unlink($datei);
+            }
+            rmdir($ordner);
+        }
+        rmdir($basis);
+    }
+});
+
+/** Die Meldung eines Fehlschlags der Arbeit; geht sie durch, ist das selbst ein Fehlschlag. */
+function wirftFehlschlag(callable $arbeit): string
+{
+    try {
+        $arbeit();
+    } catch (Fehlschlag $e) {
+        return $e->getMessage();
+    }
+    throw new Fehlschlag('erwartet rot, es ging aber durch');
+}
+
+test('im Repository keiner der echten Vornamen aus kinder.txt im Ordner der Kita', function (): void {
+    $dateien = trennungDateien();
+    if ($dateien === null) {
+        uebersprungen('kein Git-Repository, ohne die Suche nach Vornamen');
+        return;
+    }
+    $namen = trennungVornamen($GLOBALS['nb_kita_echt'] ?? null);
+    if ($namen === null) {
+        echo "        Hinweis: keine Datei kinder.txt im echten Ordner der Kita (APP_KITA_DIR beim Start der Tests);\n"
+            . "        die Suche nach den Vornamen der Kinder ist übersprungen.\n";
+        return;
+    }
+    trennungVornamenPruefen(nb_wurzel(), $dateien, $namen);
+});
+
 test('im Repository nur Quellcode, keine Arbeitsdatei der Werkzeuge, kein Name eines Werkzeugs', function (): void {
     $dateien = trennungDateien();
     if ($dateien === null) {
-        echo "        Hinweis: kein Git-Repository, die Suche nach Arbeitsdateien ist übersprungen.\n";
+        uebersprungen('kein Git-Repository, ohne die Suche nach Arbeitsdateien');
         return;
     }
     wahr(count($dateien) > 20, 'Git nennt die Dateien des Repositorys');
@@ -232,14 +408,19 @@ test('keine Aufgaben-Nummer in Kommentaren, Tests und Texten; das Muster trifft 
 
     $dateien = trennungDateien();
     if ($dateien === null) {
-        echo "        Hinweis: kein Git-Repository, die Suche nach Aufgaben-Nummern ist übersprungen.\n";
+        uebersprungen('kein Git-Repository, ohne die Suche nach Aufgaben-Nummern');
         return;
     }
     wahr(count($dateien) > 20, 'Git nennt die Dateien des Repositorys');
     $fehler = [];
     foreach ($dateien as $datei) {
         $pfad = nb_wurzel() . '/' . $datei;
-        foreach (trennungNummern(is_file($pfad) ? (string) file_get_contents($pfad) : '') as $zeile) {
+        $inhalt = is_file($pfad) ? (string) file_get_contents($pfad) : '';
+        // Nur Texte: in einem Bild (ein Null-Byte darin) sind „#“ und vier Ziffern Zufall der Bytes, keine Nummer.
+        if (strpos($inhalt, "\0") !== false) {
+            continue;
+        }
+        foreach (trennungNummern($inhalt) as $zeile) {
             $fehler[] = $datei . ':' . $zeile;
         }
     }

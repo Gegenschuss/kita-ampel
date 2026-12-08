@@ -66,7 +66,7 @@ function anredeElternSeite(string $html, string $farbe): void
 {
     anredeNichtFoermlich($html, 'Eltern-Seite bei ' . $farbe);
     anredeDuzt(anredeStueck($html, 'class="ampeltext"', '</section>', 'Ampel bei ' . $farbe), 'Ampel bei ' . $farbe);
-    $faq = anredeStueck($html, '<h2>Fragen und Antworten</h2>', '</section>', 'Fragen und Antworten');
+    $faq = anredeStueck($html, '<section class="karte faq">', '</section>', 'Fragen und Antworten');
     preg_match_all('/<p>(.*?)<\/p>/s', $faq, $antworten);
     anredeDuzt(implode(' ', $antworten[1]), 'Antworten in „Fragen und Antworten“ bei ' . $farbe);
 }
@@ -74,7 +74,7 @@ function anredeElternSeite(string $html, string $farbe): void
 test('Kein Text im Code spricht förmlich an (Ansicht, Web, Notbetreuung, kalender.js)', function (): void {
     $wurzel = dirname(__DIR__);
     $funde = [];
-    foreach (['src/Ansicht.php', 'src/Web.php', 'src/Notbetreuung.php'] as $datei) {
+    foreach (['src/Ansicht.php', 'src/Web.php', 'src/Notbetreuung.php', 'src/NotbetreuungAbholzeit.php', 'src/NotbetreuungTauschen.php', 'src/NotbetreuungElternLink.php', 'src/NotbetreuungBenachrichtigung.php'] as $datei) {
         // Nur Zeichenketten, keine Kommentare.
         foreach (token_get_all((string) file_get_contents($wurzel . '/' . $datei)) as $stueck) {
             if (is_array($stueck) && in_array($stueck[0], [T_CONSTANT_ENCAPSED_STRING, T_ENCAPSED_AND_WHITESPACE, T_INLINE_HTML], true)
@@ -96,7 +96,7 @@ test('Kein Text im Code spricht förmlich an (Ansicht, Web, Notbetreuung, kalend
 test('Eltern-Seite bei Grün, Gelb und Rot duzt, auch mit Passwort, Auswahl und Meldungen', function (): void {
     $cgi = anredeCgi();
     if ($cgi === null) {
-        echo "        (übersprungen: php-cgi fehlt)\n";
+        uebersprungen('php-cgi fehlt');
         return;
     }
     $app = new SeitenApp($cgi);
@@ -156,7 +156,7 @@ test('Eltern-Seite bei Grün, Gelb und Rot duzt, auch mit Passwort, Auswahl und 
 test('Seiten der Leitung und die Anmeldung sprechen nie förmlich an', function (): void {
     $cgi = anredeCgi();
     if ($cgi === null) {
-        echo "        (übersprungen: php-cgi fehlt)\n";
+        uebersprungen('php-cgi fehlt');
         return;
     }
     $app = new SeitenApp($cgi);

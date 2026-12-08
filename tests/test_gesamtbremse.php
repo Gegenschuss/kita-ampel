@@ -275,7 +275,7 @@ test('Texte: Hilfe der Leitung und „Datenschutz“ nennen die Zahlen aus den K
 test('Seiten: 50 Fehlversuche von vielen IPs; das bekannte Gerät der Leitung kommt von einer neuen IP herein, ein neues wartet, ohne dass sein Passwort geprüft wird', function (): void {
     $cgi = gbCgi();
     if ($cgi === null) {
-        echo "        (übersprungen: php-cgi fehlt)\n";
+        uebersprungen('php-cgi fehlt');
         return;
     }
     $app = new SeitenApp($cgi);
@@ -319,7 +319,7 @@ test('Seiten: 50 Fehlversuche von vielen IPs; das bekannte Gerät der Leitung ko
 test('Seiten: die Technik hat ihre eigene Gesamtbremse und eigene bekannte Geräte; der Verlauf zeigt das Anspringen', function (): void {
     $cgi = gbCgi();
     if ($cgi === null) {
-        echo "        (übersprungen: php-cgi fehlt)\n";
+        uebersprungen('php-cgi fehlt');
         return;
     }
     $app = new SeitenApp($cgi);

@@ -33,7 +33,7 @@ while [ $# -gt 0 ]; do
       shift
       ;;
     -h | --help)
-      sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'
+      hilfe "$0"
       exit 0
       ;;
     *) abbruch "Unbekannte Angabe: $1 (Hilfe: --help)" ;;
@@ -119,7 +119,14 @@ schritt "Übertragen nach $SERVER:$ZIEL_ORDNER"
 
 # Ohne -o und -g (anders als -a): Besitzer und Gruppe nimmt rsync nicht vom Mac mit;
 # auf dem Server gehört der Code dem Benutzer, als der rsync dort läuft (root).
-RSYNC_OPT=(-rlptz --delete --exclude '/server/' --exclude '/*.md' --exclude '/.gitignore')
+# In einem Zug: rsync legt neue und geänderte Dateien erst beiseite und benennt sie am Ende
+# alle kurz nacheinander um (--delay-updates); alte Dateien gehen erst danach (--delete-after).
+# So läuft die App nie lange mit halb altem, halb neuem Code.
+# Was die App nicht braucht (Skripte, Tests, Doku mit Demo, Beispiel-Kita), kommt nicht mit;
+# liegt es von früher noch auf dem Server, entfernt rsync es dort (--delete-excluded).
+RSYNC_OPT=(-rlptz --delay-updates --delete-after --delete-excluded
+  --exclude '/server/' --exclude '/tests/' --exclude '/docs/' --exclude '/kita-beispiel/'
+  --exclude '/*.md' --exclude '/.gitignore')
 [ "$PROBE" = 1 ] && RSYNC_OPT=("${RSYNC_OPT[@]}" --dry-run -v)
 
 rsync "${RSYNC_OPT[@]}" -e "ssh ${SSH_OPT[*]}" "$PAKET/" "$SERVER:$ZIEL_ORDNER" ||

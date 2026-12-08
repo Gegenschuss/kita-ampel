@@ -337,7 +337,7 @@ test('Eltern-Seite: Hinweis am Tag einer Strecke, Frage je Art, Satz statt Knopf
         $html = sfEltern($nb, '2026-12-04 09:00', '2026-12-08', [$l['a']]);
         sfHat('<p class="hinweis strecke">Rot ist mehrere Tage hintereinander, von Mo, 07.12. bis Di, 08.12. Hat dein Kind in diesen Tagen schon einen Platz, '
             . 'kann es einen weiteren freien Platz erst am Vorabend ab 18 Uhr nehmen.', $html, $wie . ': Hinweis am Tag');
-        sfHat('Mehr dazu unten bei „Was gilt, wenn mehrere Tage hintereinander Rot sind?“</p>', $html, $wie);
+        sfHat('Mehr dazu unten unter „Fragen und Antworten“ bei „Was gilt, wenn mehrere Tage hintereinander Rot sind?“</p>', $html, $wie);
         $antwort = sfAntwort($html);
         sfHat('verteilt die App Tag für Tag reihum', $antwort);
         sfHat('Hat dein Kind in dieser Zeit schon einen Platz, kannst du einen weiteren freien Platz am Vorabend ab 18 Uhr nehmen, wenn dann noch einer frei ist.', $antwort);
@@ -415,7 +415,7 @@ test('Seiten: Eltern sehen Hinweis und Frage; mit Platz am ersten Tag lehnt der 
     }
     $cgi = seitenCgi();
     if ($cgi === null) {
-        echo "        (übersprungen: php-cgi fehlt)\n";
+        uebersprungen('php-cgi fehlt');
         return;
     }
     $app = new SeitenApp($cgi);

@@ -1,13 +1,21 @@
 <?php
-// Mail an die Verteiler: Auf der Seite „Tag“ schickt die Leitung auf Knopfdruck
-// eine Mail mit dem Link des Tages an den Verteiler der Eltern oder des Teams.
-// Den Mail-Server (SMTP) trägt die Technik ein, Absender, Verteiler und Vorlage
-// die Leitung (siehe Notbetreuung, Abschnitt Mail). Nie von selbst, nie an
-// einzelne Eltern: die App kennt nur die Adressen der zwei Verteiler.
+// Mail an die Verteiler: Springt ein Tag auf Rot, schickt die App von selbst
+// eine Mail mit dem Link für die Eltern an den Verteiler der Eltern und an den
+// des Teams, je Verteiler eine eigene, beide gleich (Notbetreuung::mailBeiRot).
+// Den Mail-Server (SMTP) trägt die Technik ein, Absender, Verteiler, Text und
+// Abbinder die Leitung (siehe Notbetreuung, Abschnitt Mail). Nie an einzelne
+// Eltern: die App kennt nur die Adressen der zwei Verteiler.
+//
+// Der Betreff ist fest („Notbetreuung 08.12.2026“, bei mehreren roten Tagen auf
+// einmal „Notbetreuung 08.12. bis 10.12.2026“), damit Eltern und Team im
+// Mailprogramm eine Filterregel anlegen können. Der Link steht immer fett
+// zwischen dem Text und dem Abbinder; die Leitung kann ihn nicht ändern. Darum
+// ist die Mail multipart/alternative: reiner Text und dasselbe als schlichtes
+// HTML, ohne Bild und ohne etwas, das nachgeladen wird.
 //
 // Ein kleiner eigener SMTP-Teil ohne Composer, weil die PHP-Funktion „mail“ ein
 // Mailprogramm auf dem Server braucht. Immer verschlüsselt: STARTTLS (Port 587) oder TLS
-// (Port 465), Anmeldung mit AUTH PLAIN oder LOGIN, reiner Text in UTF-8.
+// (Port 465), Anmeldung mit AUTH PLAIN oder LOGIN, Text in UTF-8.
 //
 // Mail::senden() ist neben Ntfy::senden() die zweite und letzte Stelle der App,
 // die etwas nach außen schickt. tests/test_datenschutz.php („Kein Aufruf nach
@@ -40,12 +48,37 @@ final class Mail
     public const NAME_MAX = 100;
     public const BETREFF_MAX = 200;
     public const TEXT_MAX = 5000;
+    /** So lang darf die ganze Mail als reiner Text höchstens sein: Text, Abholzeiten, Link und Abbinder. */
+    public const NACHRICHT_MAX = 8000;
 
-    /** Platzhalter in Betreff und Text. */
-    public const PLATZHALTER = ['{datum}', '{bereich}', '{link}', '{abholung}'];
-    public const BETREFF_VORGABE = 'Notbetreuung am {datum}';
-    public const TEXT_VORGABE = "Hallo,\n\nhier ist der Link zur Notbetreuung für {datum} ({bereich}):\n\n{link}\n\n"
-        . "Gib ihn bitte nicht weiter.\n\nViele Grüße\nDie Leitung";
+    /** Platzhalter in Text und Abbinder. Den Link setzt die App selbst, er ist kein Platzhalter. */
+    public const PLATZHALTER = ['{datum}', '{bereich}', '{abholung}'];
+    /**
+     * Der feste Betreff; {datum} ist der rote Tag als 08.12.2026, bei
+     * mehreren Tagen die Strecke als 08.12. bis 10.12.2026. Niemand ändert
+     * ihn (Filterregeln: Anfang immer „Notbetreuung “).
+     */
+    public const BETREFF = 'Notbetreuung {datum}';
+    public const TEXT_VORGABE = "Hallo,\n\nfür {datum} ist die Notbetreuung ausgelöst ({bereich}). "
+        . "Hier ist der Link dazu. Gib ihn bitte nicht weiter.";
+    public const ABBINDER_VORGABE = "Viele Grüße\nDie Leitung";
+    public const ABBINDER_MAX = 1000;
+
+    /**
+     * Der feste Betreff für einen Tag "2026-12-08": „Notbetreuung 08.12.2026“.
+     * Mit einem späteren letzten Tag $bis die Strecke: „Notbetreuung 08.12.
+     * bis 10.12.2026“, über den Jahreswechsel mit Jahr bei beiden:
+     * „Notbetreuung 30.12.2026 bis 02.01.2027“.
+     */
+    public static function betreff(string $datum, ?string $bis = null): string
+    {
+        $tage = nb_datum_kurz($datum);
+        if ($bis !== null && $bis > $datum && nb_datum_kurz($bis) !== '') {
+            $erster = substr($datum, 0, 4) === substr($bis, 0, 4) ? substr($tage, 0, 6) : $tage;
+            $tage = $erster . ' bis ' . nb_datum_kurz($bis);
+        }
+        return str_replace('{datum}', $tage, self::BETREFF);
+    }
 
     // ------------------------------------------------------------ Prüfen
 
@@ -137,7 +170,7 @@ final class Mail
     }
 
     /** Der Text: reiner Text mit Zeilen, nicht leer, höchstens TEXT_MAX Zeichen. Zeilenenden als \n. */
-    public static function textPruefen(string $roh): string
+    public static function textPruefen(string $roh, int $max = self::TEXT_MAX): string
     {
         $text = nb_text(str_replace(["\r\n", "\r"], "\n", $roh));
         if ($text === null) {
@@ -146,10 +179,56 @@ final class Mail
         if ($text === '') {
             throw new Hinweis('Schreib bitte einen Text für die Mail.');
         }
-        if (nb_laenge($text) > self::TEXT_MAX) {
-            throw new Hinweis('Der Text ist zu lang (höchstens ' . self::TEXT_MAX . ' Zeichen).');
+        if (nb_laenge($text) > $max) {
+            throw new Hinweis('Der Text ist zu lang (höchstens ' . $max . ' Zeichen).');
         }
         return $text;
+    }
+
+    /** Text oder Abbinder der Leitung: ohne {link}, den setzt die App selbst. */
+    private static function ohneLink(string $text, string $was): string
+    {
+        if (stripos($text, '{link}') !== false) {
+            throw new Hinweis('Den Link setzt die App selbst, fett zwischen Text und Abbinder. Nimm {link} bitte aus ' . $was . ' heraus.');
+        }
+        return $text;
+    }
+
+    /** Der Text der Leitung für die Mail bei Rot (vor dem Link). */
+    public static function vorlageTextPruefen(string $roh): string
+    {
+        return self::ohneLink(self::textPruefen($roh), 'dem Text');
+    }
+
+    /** Der Abbinder (Gruß unter dem Link): reiner Text mit Zeilen, darf leer sein. */
+    public static function abbinderPruefen(string $roh): string
+    {
+        $text = nb_text(str_replace(["\r\n", "\r"], "\n", $roh));
+        if ($text === null) {
+            throw new Hinweis('Im Abbinder steht ein Zeichen, das die App nicht lesen kann.');
+        }
+        if (nb_laenge($text) > self::ABBINDER_MAX) {
+            throw new Hinweis('Der Abbinder ist zu lang (höchstens ' . self::ABBINDER_MAX . ' Zeichen).');
+        }
+        return self::ohneLink($text, 'dem Abbinder');
+    }
+
+    /**
+     * Eine alte Vorlage mit {link} (aus der Zeit, als die Leitung den Link selbst setzte) ohne Verlust teilen: was davor
+     * steht, wird der Text, was danach steht, der Abbinder. Ohne {link} stand
+     * der Link unten: alles wird der Text, der Abbinder bleibt leer.
+     *
+     * @return array{text:string,abbinder:string}
+     */
+    public static function vorlageTeilen(string $alt): array
+    {
+        $alt = str_replace(["\r\n", "\r"], "\n", $alt);
+        $stelle = stripos($alt, '{link}');
+        if ($stelle === false) {
+            return ['text' => trim($alt), 'abbinder' => ''];
+        }
+        $rest = str_ireplace('{link}', '', substr($alt, $stelle + strlen('{link}')));
+        return ['text' => trim(substr($alt, 0, $stelle)), 'abbinder' => trim($rest)];
     }
 
     /** Eine Zeile ohne Zeilenumbruch: der Schutz gegen eingeschleuste Kopfzeilen. */
@@ -166,43 +245,62 @@ final class Mail
     }
 
     /**
-     * Setzt die Platzhalter ein. Steht {link} nicht in der Vorlage des Textes,
-     * kommt der Link unten an: die Mail enthält ihn immer. {abholung} sind die
-     * Abholzeiten des Tages (im Text je eine Zeile, im Betreff mit Komma); steht
-     * es nicht in der Vorlage, kommen sie mit einer Leerzeile unter den Link.
-     * Ohne Abholzeit fällt {abholung} samt Leerzeile davor weg.
+     * Die fertige Mail: Text der Leitung, darunter die Abholzeiten (steht
+     * {abholung} nicht im Text oder Abbinder; ohne Abholzeit fällt {abholung}
+     * samt Leerzeile davor weg), dann der Link, dann der Abbinder. Den Link
+     * setzt immer die App. 'text' ist der reine Text, 'html' dasselbe als
+     * schlichtes HTML mit dem Link fett und klickbar (ohne Bild, ohne
+     * Nachladen), 'betreff' der feste Betreff (mit 'betreff_bis' für eine
+     * Strecke vom ersten bis zum letzten Tag).
      *
-     * @param array{datum:string,bereich:string,link:string,abholung?:array<int,string>} $werte
-     * @return array{betreff:string,text:string}
+     * @param array{datum:string,bereich:string,link:string,abholung?:array<int,string>,betreff_datum:string,betreff_bis?:string} $werte
+     * @return array{betreff:string,text:string,html:string}
      */
-    public static function ausfuellen(string $betreff, string $text, array $werte): array
+    public static function ausfuellen(string $text, string $abbinder, array $werte): array
     {
-        if (strpos($text, '{link}') === false) {
-            $text = rtrim($text) . "\n\n{link}";
-        }
         $abholung = array_values($werte['abholung'] ?? []);
-        if ($abholung !== [] && strpos($text, '{abholung}') === false) {
-            $stelle = (int) strpos($text, '{link}') + strlen('{link}');
-            $text = substr($text, 0, $stelle) . "\n\n{abholung}" . substr($text, $stelle);
+        $teile = ['text' => trim($text), 'abbinder' => trim($abbinder)];
+        if ($abholung !== [] && strpos($teile['text'] . $teile['abbinder'], '{abholung}') === false) {
+            $teile['text'] .= "\n\n{abholung}";
         }
-        if ($abholung === []) {
-            $text = (string) preg_replace('/\n\n\{abholung\}(?=\n|$)/', '', $text);
+        $ersetzen = ['{datum}' => $werte['datum'], '{bereich}' => $werte['bereich'], '{abholung}' => implode("\n", $abholung)];
+        foreach ($teile as $name => $wert) {
+            if ($abholung === []) {
+                $wert = (string) preg_replace('/\n\n\{abholung\}(?=\n|$)/', '', $wert);
+            }
+            $teile[$name] = trim(strtr($wert, $ersetzen));
         }
-        $ersetzen = ['{datum}' => $werte['datum'], '{bereich}' => $werte['bereich'], '{link}' => $werte['link']];
-        return [
-            'betreff' => strtr($betreff, $ersetzen + ['{abholung}' => implode(', ', $abholung)]),
-            'text' => strtr($text, $ersetzen + ['{abholung}' => implode("\n", $abholung)]),
-        ];
+        $link = $werte['link'];
+        $reinerText = $teile['text'] . "\n\n" . $link . ($teile['abbinder'] === '' ? '' : "\n\n" . $teile['abbinder']);
+        $absaetze = static function (string $text): string {
+            $html = '';
+            foreach (preg_split('/\n{2,}/', $text) ?: [] as $absatz) {
+                if (trim($absatz) !== '') {
+                    $html .= '<p>' . nl2br(htmlspecialchars($absatz, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'), false) . "</p>\n";
+                }
+            }
+            return $html;
+        };
+        $l = htmlspecialchars($link, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        $html = "<!DOCTYPE html>\n<html lang=\"de\"><head><meta charset=\"utf-8\"></head><body>\n"
+            . $absaetze($teile['text'])
+            . '<p><strong><a href="' . $l . '">' . $l . "</a></strong></p>\n"
+            . $absaetze($teile['abbinder'])
+            . "</body></html>\n";
+        return ['betreff' => self::betreff($werte['betreff_datum'], $werte['betreff_bis'] ?? null), 'text' => $reinerText, 'html' => $html];
     }
 
     // ------------------------------------------------------------ Nachricht
 
     /**
      * Die ganze Nachricht nach RFC 5322: Kopfzeilen, Leerzeile, Text als
-     * quoted-printable in UTF-8, Zeilenenden CRLF. Adressen, Name und Betreff
-     * werden hier noch einmal geprüft: kein Zeilenumbruch kommt in eine Kopfzeile.
+     * quoted-printable in UTF-8, Zeilenenden CRLF. Mit $html wird sie
+     * multipart/alternative: zuerst der reine Text, dann das HTML (beide
+     * quoted-printable; die Grenze beginnt mit „=_“, das quoted-printable nie
+     * enthält). Adressen, Name und Betreff werden hier noch einmal geprüft:
+     * kein Zeilenumbruch kommt in eine Kopfzeile.
      */
-    public static function nachricht(string $vonName, string $von, string $an, string $betreff, string $text, DateTimeImmutable $jetzt): string
+    public static function nachricht(string $vonName, string $von, string $an, string $betreff, string $text, DateTimeImmutable $jetzt, ?string $html = null): string
     {
         $von = self::adressePruefen($von, 'Der Absender');
         $an = self::adressePruefen($an, 'Der Verteiler');
@@ -211,7 +309,7 @@ final class Mail
         }
         $vonName = self::namePruefen($vonName);
         $betreff = self::betreffPruefen($betreff);
-        $text = self::textPruefen($text);
+        $text = self::textPruefen($text, self::NACHRICHT_MAX);
         $domain = substr($von, (int) strrpos($von, '@') + 1);
         $kopf = [
             'Date: ' . $jetzt->format('D, d M Y H:i:s O'),
@@ -220,10 +318,26 @@ final class Mail
             'Subject: ' . self::kodiert($betreff, 9),
             'Message-ID: <' . bin2hex(random_bytes(12)) . '@' . $domain . '>',
             'MIME-Version: 1.0',
-            'Content-Type: text/plain; charset=UTF-8',
-            'Content-Transfer-Encoding: quoted-printable',
         ];
-        return implode("\r\n", $kopf) . "\r\n\r\n" . quoted_printable_encode(str_replace("\n", "\r\n", $text)) . "\r\n";
+        $qp = static function (string $inhalt): string {
+            return quoted_printable_encode(str_replace(["\r\n", "\n"], ["\n", "\r\n"], $inhalt));
+        };
+        if ($html === null) {
+            $kopf[] = 'Content-Type: text/plain; charset=UTF-8';
+            $kopf[] = 'Content-Transfer-Encoding: quoted-printable';
+            return implode("\r\n", $kopf) . "\r\n\r\n" . $qp($text) . "\r\n";
+        }
+        if (nb_text($html) === null || strlen($html) > 8 * self::NACHRICHT_MAX) {
+            throw new Hinweis('Die Mail ist zu lang oder enthält ein Zeichen, das die App nicht lesen kann.');
+        }
+        $grenze = '=_' . bin2hex(random_bytes(12));
+        $kopf[] = 'Content-Type: multipart/alternative; boundary="' . $grenze . '"';
+        $teil = static function (string $art, string $inhalt) use ($grenze, $qp): string {
+            return '--' . $grenze . "\r\n" . 'Content-Type: ' . $art . '; charset=UTF-8' . "\r\n"
+                . 'Content-Transfer-Encoding: quoted-printable' . "\r\n\r\n" . $qp($inhalt) . "\r\n";
+        };
+        return implode("\r\n", $kopf) . "\r\n\r\n"
+            . $teil('text/plain', $text) . $teil('text/html', $html) . '--' . $grenze . "--\r\n";
     }
 
     /**
@@ -257,16 +371,17 @@ final class Mail
     // ------------------------------------------------------------ Senden
 
     /**
-     * Schickt die Mail über den Server der Technik. $smtp: server, port, art
+     * Schickt die Mail über den Server der Technik ($html: der zweite Teil
+     * als HTML, null = nur reiner Text). $smtp: server, port, art
      * ('starttls' oder 'tls'), benutzer ('' = ohne Anmeldung), passwort.
      * Prüft das Zertifikat des Servers. Wirft MailFehler mit einer kurzen Art
      * des Fehlers (nie mit Passwort oder Text), Hinweis bei ungültigen Angaben.
      *
      * @param array{server:string,port:int,art:string,benutzer:string,passwort:string} $smtp
      */
-    public static function senden(array $smtp, string $vonName, string $von, string $an, string $betreff, string $text): void
+    public static function senden(array $smtp, string $vonName, string $von, string $an, string $betreff, string $text, ?string $html = null): void
     {
-        $nachricht = self::nachricht($vonName, $von, $an, $betreff, $text, new DateTimeImmutable('now'));
+        $nachricht = self::nachricht($vonName, $von, $an, $betreff, $text, new DateTimeImmutable('now'), $html);
         $server = self::serverPruefen($smtp['server']);
         $art = self::artPruefen($smtp['art']);
         $ziel = ($art === 'tls' ? 'tls://' : 'tcp://') . $server . ':' . (int) $smtp['port'];

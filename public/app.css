@@ -182,15 +182,29 @@ summary { cursor: pointer; padding: 0.35rem 0; color: var(--knopf); font-weight:
 details.zeile { border-bottom: 1px solid var(--linie); margin: 0; }
 details.zeile summary { color: var(--text); font-weight: 600; }
 
+/* Eine ganze Karte zum Aufklappen (Fragen und Antworten, Mitteilung aufs Handy):
+   die Zeile ist die Überschrift mit dem Pfeil davor, über die ganze Breite gut zu treffen. */
+details.klappe { margin: 0; }
+details.klappe > summary { color: var(--orange-text); padding: 0.6rem 0; margin: -0.6rem 0; }
+details.klappe > summary h2 { display: inline; margin: 0; }
+details.klappe[open] > summary { margin-bottom: 0.2rem; }
+
 /* Fragen und Antworten auf der Eltern-Seite */
 .faq details.zeile:last-child { border-bottom: 0; }
 .faq details.zeile p { margin: 0.1rem 0 0.8rem; }
 
-/* Anleitung „Mitteilung aufs Handy bei Rot“ über den Fragen und Antworten */
-.ntfy-anleitung details.zeile { border-bottom: 0; }
+/* Anleitung „Mitteilung aufs Handy bei Rot“ nach den Fragen und Antworten */
 .ntfy-anleitung ol { margin: 0.3rem 0 0.8rem; padding-left: 1.4rem; }
 .ntfy-anleitung li { margin: 0.35rem 0; }
 .ntfy-anleitung code { user-select: all; overflow-wrap: anywhere; padding: 0 0.2rem; border: 1px solid var(--linie); border-radius: 0.25rem; }
+
+/* „So geht's“: kurze Anleitung je Rolle, zugeklappt. Eltern als Karte wie
+   „Fragen und Antworten“; Leitung und Technik als eigene Zeile, die aussieht
+   wie eine Karte (Karten der Leitung tragen ein „?“, diese Zeile nicht). */
+section.so-gehts:not(.karte) { background: var(--karte); border: 1px solid var(--linie); border-radius: 0.75rem; padding: 0.9rem; margin: 0.75rem 0; }
+.so-gehts h3 { margin: 0.6rem 0 0; font-size: 1rem; }
+.so-gehts ol { margin: 0.3rem 0 0.8rem; padding-left: 1.4rem; }
+.so-gehts li { margin: 0.35rem 0; }
 
 /* Formulare */
 form.stapel { display: grid; gap: 0.6rem; margin: 0.5rem 0; }
@@ -409,7 +423,7 @@ table.raster .nur-lesen { position: absolute; width: 1px; height: 1px; overflow:
   form.stapel > .knopf { justify-self: start; }
 
   /* Fragen und Antworten: Zeilen nicht länger als etwa 75 Zeichen. */
-  .faq details.zeile p, .ntfy-anleitung details.zeile > * { max-width: 66ch; }
+  .faq details.zeile p, .ntfy-anleitung details.klappe > :not(summary), .so-gehts details.klappe > :not(summary) { max-width: 66ch; }
 
   /* Eltern bei Grün und Gelb: eine ruhige Seite, die Ampel groß in der Mitte. */
   body.ampel-gruen .karte.ampel, body.ampel-gelb .karte.ampel, body.offene-ampel .karte.ampel { gap: 2rem; padding: 2rem 2.25rem; margin: 1.25rem 0 1rem; }
@@ -437,8 +451,7 @@ table.raster .nur-lesen { position: absolute; width: 1px; height: 1px; overflow:
   .kommentar-kurz { display: none; }
 
   /* Fragen und Antworten bei Rot über die ganze Breite, in zwei Spalten. */
-  body.ampel-rot .faq { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 2rem; align-items: start; }
-  body.ampel-rot .faq > h2, body.ampel-rot .faq > p { grid-column: 1 / -1; }
+  body.ampel-rot .faq .fragen { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 2rem; align-items: start; }
   body.ampel-rot .faq details.zeile:last-child { border-bottom: 1px solid var(--linie); }
 
   /* Leitung, Seiten „Tag“ und „Einstellungen“, und die Technik: die Karten

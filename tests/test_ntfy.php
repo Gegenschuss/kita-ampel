@@ -45,7 +45,7 @@ function ntfyCgi(): ?string
     ntfyHilfen();
     $cgi = seitenCgi();
     if ($cgi === null) {
-        echo "        (übersprungen: php-cgi fehlt)\n";
+        uebersprungen('php-cgi fehlt');
     }
     return $cgi;
 }
@@ -407,12 +407,12 @@ test('Die Datenbank bekommt keinen neuen Aufbau: Ntfy sind Zeilen bei den Einste
 
 test('Die drei Sätze zum Senden: der neue Wortlaut steht da, der alte nirgends', function (): void {
     ntfyHilfen();
-    // Die Leitung schickt auf Knopfdruck auch eine Mail an die Verteiler: die Sätze nennen sie.
-    $neu1 = 'Es gibt keine Konten, und deine E-Mail-Adresse kennt die Seite nicht. Von selbst schreibt sie dir nichts. '
-        . 'Die Leitung kann von hier aus eine Mail mit dem Link des Tages an den Verteiler der Eltern schicken; die App kennt dafür nur die Adresse des Verteilers. '
+    // Bei Rot geht auch eine Mail an die Verteiler: die Sätze nennen sie.
+    $neu1 = 'Es gibt keine Konten, und deine E-Mail-Adresse kennt die Seite nicht. Dir persönlich schreibt sie nie. '
+        . 'Springt die Ampel auf Rot, kann die App eine Mail mit dem Link des Tages an den Verteiler der Eltern schicken; sie kennt dafür nur die Adresse des Verteilers. '
         . 'Bei Rot kann die Seite außerdem eine kurze Mitteilung über Ntfy senden, wenn die Leitung das eingeschaltet hat.';
     $neu2 = 'Niemand rückt von selbst nach: die Seite meldet sich nicht, wenn ein Platz frei wird, und ein Kind bekäme sonst einen Platz, ohne dass seine Eltern es merken.';
-    $neu3 = 'Beim Programmieren der App hat eine KI geholfen. Die App selbst nutzt keine KI. Nach außen schickt sie nur zweierlei: bei Rot eine kurze Mitteilung über Ntfy, wenn die Leitung das eingeschaltet hat, und eine Mail mit dem Link des Tages an die Verteiler der Kita, wenn die Leitung sie abschickt. Darin stehen nur der Text der Leitung und der Link, nichts von dem, was du hier eingibst. An einen KI-Anbieter geht nichts.';
+    $neu3 = 'Beim Programmieren der App hat eine KI geholfen. Die App selbst nutzt keine KI. Nach außen schickt sie nur zweierlei: bei Rot eine kurze Mitteilung über Ntfy, wenn die Leitung das eingeschaltet hat, und eine Mail mit dem Link des Tages an die Verteiler der Kita, wenn die Leitung sie eingetragen hat. Darin stehen nur der Text der Leitung und der Link, nichts von dem, was du hier eingibst. An einen KI-Anbieter geht nichts.';
     $alt = [
         'Es gibt keine Konten und keine E-Mail-Adressen, und die Seite verschickt nichts.',
         'Niemand rückt von selbst nach: die Seite verschickt nichts',
@@ -424,6 +424,11 @@ test('Die drei Sätze zum Senden: der neue Wortlaut steht da, der alte nirgends'
         'Die Seite verschickt nichts an dich.',
         'Nach außen schickt sie nur eines',
         'Darin steht nur ein fester Text der Leitung',
+        // Bis die Mail bei Rot von selbst rausging (vorher nur auf Knopfdruck der Leitung)
+        'Von selbst schreibt sie dir nichts.',
+        'Die Leitung kann von hier aus eine Mail',
+        'wenn die Leitung sie abschickt',
+        'aber nur auf ihren Knopfdruck, nie von selbst',
         // Der Satz bis zur Vorbereitung des Uploads (klang, als hätte die KI nur am Rand mitgemacht)
         'Die KI hat nur beim Programmieren geholfen.',
     ];
@@ -478,7 +483,11 @@ test('Links nach außen: die Seite von ntfy überall, wo Ntfy für Menschen gena
     }
     // Ohne Ntfy (nicht eingetragen) steht der Link nur in den Texten, die Ntfy immer nennen.
     $ohne = ntfyAnsicht(ntfyApp(false, false));
-    enthaeltNicht('https://', $ohne->adminEinstellungen('http://notbetreuung.test/', null), 'Leitung ohne Ntfy: kein Link nach außen');
+    // Fest unten auf jeder Seite steht nur der Link zum Quellcode (tests/test_datenschutz.php); sonst nichts.
+    $quellcode = Ansicht::linkNachAussen(Ansicht::QUELLCODE, 'Quellcode auf GitHub');
+    $einst = $ohne->adminEinstellungen('http://notbetreuung.test/', null);
+    gleich(1, substr_count($einst, $quellcode), 'Leitung ohne Ntfy: unten der Link zum Quellcode');
+    enthaeltNicht('https://', str_replace($quellcode, '', $einst), 'Leitung ohne Ntfy: sonst kein Link nach außen');
 });
 
 test('Ohne eigenen Server gilt ntfy.sh: nur das Thema richtet Ntfy ein, gesendet wird an https://ntfy.sh; in der Datenbank steht kein Server', function (): void {

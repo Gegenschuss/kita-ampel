@@ -1,25 +1,28 @@
 <?php
 // Mail an die Verteiler (Eltern, Team) mit dem Link des Tages.
 //
+// - Springt ein Tag auf Rot, geht die Mail von selbst an beide Verteiler, je
+//   Verteiler eine eigene, beide gleich: einmal je Datum, bei einem Zeitraum
+//   einmal für die Strecke; liegt der Tag weiter weg als morgen, am Vortag.
+// - Der Betreff ist fest („Notbetreuung 08.12.2026“); Text und Abbinder setzt
+//   die Leitung, den Link setzt die App fett dazwischen (multipart/alternative).
+// - Ein Fehler beim Senden hält das Auslösen nicht auf; die Seite „Tag“ zeigt
+//   ihn, „Nochmal senden“ schickt dieselbe Mail noch einmal.
+// - Alte Vorlagen mit {link} werden ohne Verlust in Text und Abbinder geteilt.
 // - Den Server trägt die Technik ein; das Passwort steht danach auf keiner
-//   Seite, nicht in der Datensicherung, nicht im Verlauf.
-// - Die Karte „Mail“ der Leitung steht nur mit Server da; die Knöpfe „Mail an
-//   die Eltern“ und „Mail an das Team“ nur mit Absender und eingetragenem Verteiler.
-// - Die Vorlage füllt Datum, Bereich und Link aus; der Link steht immer in der Mail.
-// - Gesendet wird nur, was die Leitung abschickt, nur an einen der zwei
-//   Verteiler; im Verlauf steht wann und an welchen, nie der Text.
+//   Seite, nicht in der Datensicherung, nicht im Verlauf. Die Technik hat kein
+//   Feld für Text, Abbinder oder Betreff.
 // - Kein Zeilenumbruch in Betreff, Name oder Adresse (keine eingeschleusten
 //   Kopfzeilen).
-// - Scheitert das Senden: ein Satz für die Leitung, der Fehler bei der Technik,
-//   ohne Passwort.
 // - Das Gespräch mit dem Server (EHLO, STARTTLS, AUTH, MAIL, RCPT, DATA) über
 //   ein lokales Paar von Strömen, ohne Netz.
 // - Die Datenbank bekommt keinen neuen Aufbau.
 //
 // Kein Test schickt eine echte Mail und keiner ruft einen echten Server auf:
 // Notbetreuung::setzeMailSender ersetzt das Senden, und durch die Seiten (php-cgi)
-// geht nur, was vor dem Senden abgelehnt wird. Nur erfundene Namen und Werte,
-// Adressen nur unter example.org.
+// geht nur, was vor dem Senden abgelehnt wird (dort wird nie ein Tag rot, solange
+// ein Verteiler eingetragen ist). Nur erfundene Namen und Werte, Adressen nur
+// unter example.org und .test.
 
 declare(strict_types=1);
 
@@ -44,36 +47,64 @@ const MAIL_ABSENDER = 'leitung@example.org';
 const MAIL_ELTERN = 'eltern-verteiler@example.org';
 const MAIL_TEAM = 'team-verteiler@example.org';
 
+const MAIL_ADRESSE_APP = 'https://notbetreuung.test';
+
 /** Ein Sender, der nur aufschreibt, was gesendet würde. */
 final class MailMitschrift
 {
-    /** @var array<int,array{smtp:array,name:string,von:string,an:string,betreff:string,text:string}> */
+    /** @var array<int,array{smtp:array,name:string,von:string,an:string,betreff:string,text:string,html:?string}> */
     public array $gesendet = [];
     public ?Throwable $fehler = null;
+    /** Nur an diese Adresse scheitert das Senden (mit $fehler); null = an jede. */
+    public ?string $fehlerAn = null;
 
-    public function __invoke(array $smtp, string $name, string $von, string $an, string $betreff, string $text): void
+    public function __invoke(array $smtp, string $name, string $von, string $an, string $betreff, string $text, ?string $html = null): void
     {
-        $this->gesendet[] = ['smtp' => $smtp, 'name' => $name, 'von' => $von, 'an' => $an, 'betreff' => $betreff, 'text' => $text];
-        if ($this->fehler !== null) {
+        $this->gesendet[] = ['smtp' => $smtp, 'name' => $name, 'von' => $von, 'an' => $an, 'betreff' => $betreff, 'text' => $text, 'html' => $html];
+        if ($this->fehler !== null && ($this->fehlerAn === null || $this->fehlerAn === $an)) {
             throw $this->fehler;
         }
     }
+
+    /** @return array<int,string> an welche Adressen gesendet wurde */
+    public function an(): array
+    {
+        return array_column($this->gesendet, 'an');
+    }
 }
 
-/** Eine App mit erfundenen Kindern, Mitschrift statt Senden, auf Wunsch mit Server und Leitung (Absender, beide Verteiler). */
+/**
+ * Eine App mit erfundenen Kindern, Mitschrift statt Senden, der Adresse der App
+ * (wie sie Web bei Schritten der Leitung setzt), auf Wunsch mit Server und
+ * Leitung (Absender, beide Verteiler, Text und Abbinder wie vorgeschlagen).
+ */
 function mailApp(bool $server = true, bool $leitung = true, ?MailMitschrift &$mit = null): Notbetreuung
 {
     $nb = neueApp();
     $mit = new MailMitschrift();
     $nb->setzeMailSender($mit);
+    $nb->setzeAdresse(MAIL_ADRESSE_APP);
     beispielKinder($nb, 4, 4, 6);
     if ($server) {
         $nb->setzeMailServer(MAIL_SERVER, '587', 'starttls', MAIL_BENUTZER, MAIL_PASSWORT, false, zeit('2026-12-01 09:00'));
         if ($leitung) {
-            $nb->setzeMailLeitung('Kita Beispiel', MAIL_ABSENDER, MAIL_ELTERN, MAIL_TEAM, Mail::BETREFF_VORGABE, Mail::TEXT_VORGABE, zeit('2026-12-01 09:01'));
+            $nb->setzeMailLeitung('Kita Beispiel', MAIL_ABSENDER, MAIL_ELTERN, MAIL_TEAM, Mail::TEXT_VORGABE, Mail::ABBINDER_VORGABE, zeit('2026-12-01 09:01'));
         }
     }
     return $nb;
+}
+
+/** Der Link für die Eltern zu $datum, wie er in der Mail steht. */
+function mailLink(Notbetreuung $nb, string $datum, string $wann): string
+{
+    return MAIL_ADRESSE_APP . '/l/' . Notbetreuung::linkAnzeige($nb->elternLink($datum, zeit($wann)));
+}
+
+/** Ein Teil einer Nachricht (text/plain oder text/html), quoted-printable entschlüsselt. */
+function mailTeil(string $nachricht, string $art): string
+{
+    wahr(preg_match('~Content-Type: ' . preg_quote($art, '~') . '; charset=UTF-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n(.*?)\r\n--=_~s', $nachricht, $m) === 1, 'Teil ' . $art);
+    return str_replace("\r\n", "\n", quoted_printable_decode($m[1]));
 }
 
 function mailAnsicht(Notbetreuung $nb, string $wann = '2026-12-02 07:30'): Ansicht
@@ -130,147 +161,438 @@ function mailGespraech(array $antworten, bool $starttls, string $benutzer, strin
 
 // ------------------------------------------------------------ ohne Seiten
 
-test('Senden: die Leitung schickt genau Betreff und Text an genau den Verteiler, mit den Angaben der Technik; im Verlauf nur wann und an wen', function (): void {
+test('Fester Betreff: „Notbetreuung“ und das Datum, eine Konstante; die Leitung hat kein Feld dafür', function (): void {
+    mailHilfen();
+    gleich('Notbetreuung {datum}', Mail::BETREFF, 'Die Konstante');
+    gleich('Notbetreuung 08.12.2026', Mail::betreff('2026-12-08'), 'Das Beispiel aus dem Auftrag');
+    gleich('Notbetreuung 02.12.2026', mailApp()->mailEntwurf('2026-12-02', 'https://notbetreuung.test/l/x')['betreff']);
+    $einst = mailAnsicht(mailApp())->adminEinstellungen('http://notbetreuung.test/', null);
+    enthaelt('Betreff (setzt die App, fest): „Notbetreuung“ und das Datum des roten Tages, zum Beispiel <strong>Notbetreuung 03.12.2026</strong>; '
+        . 'sind mehrere Tage auf einmal rot, der erste bis letzte Tag, zum Beispiel <strong>Notbetreuung 03.12. bis 05.12.2026</strong>.', $einst);
+    enthaelt('Damit kannst du im Mailprogramm eine Filterregel anlegen', $einst);
+    enthaeltNicht('name="betreff"', $einst, 'Kein Feld für den Betreff');
+});
+
+test('Betreff bei mehreren roten Tagen: der erste bis letzte Tag, das Jahr nur am Ende, über den Jahreswechsel bei beiden', function (): void {
+    mailHilfen();
+    // Ein Tag: wie bisher.
+    gleich('Notbetreuung 08.12.2026', Mail::betreff('2026-12-08', null));
+    gleich('Notbetreuung 08.12.2026', Mail::betreff('2026-12-08', '2026-12-08'), 'Letzter Tag = erster Tag');
+    gleich('Notbetreuung 08.12.2026', Mail::betreff('2026-12-08', '2026-12-07'), 'Ein letzter Tag davor zählt nicht');
+    gleich('Notbetreuung 08.12.2026', Mail::betreff('2026-12-08', 'kein Datum'), 'Ein ungültiger letzter Tag zählt nicht');
+    // Strecke im selben Jahr: der erste Tag ohne Jahr.
+    gleich('Notbetreuung 08.12. bis 10.12.2026', Mail::betreff('2026-12-08', '2026-12-10'), 'Das Beispiel aus dem Auftrag');
+    gleich('Notbetreuung 28.01. bis 02.02.2027', Mail::betreff('2027-01-28', '2027-02-02'), 'Über ein Monatsende');
+    // Über den Jahreswechsel: das Jahr bei beiden.
+    gleich('Notbetreuung 30.12.2026 bis 02.01.2027', Mail::betreff('2026-12-30', '2027-01-02'), 'Das Beispiel aus dem Auftrag');
+    $link = 'https://notbetreuung.test/l/x';
+    gleich('Notbetreuung 30.12.2026 bis 04.01.2027', mailApp()->mailEntwurf('2026-12-30', $link, '2027-01-04')['betreff'], 'Der Entwurf');
+    gleich('Notbetreuung 02.12.2026', mailApp()->mailEntwurf('2026-12-02', $link, '2026-12-01')['betreff'], 'Der Entwurf, letzter Tag davor');
+    // Der Anfang bleibt für Filterregeln immer gleich.
+    foreach ([Mail::betreff('2026-12-08'), Mail::betreff('2026-12-08', '2026-12-10'), Mail::betreff('2026-12-30', '2027-01-02')] as $betreff) {
+        wahr(strpos($betreff, 'Notbetreuung ') === 0, 'Anfang „Notbetreuung “: ' . $betreff);
+    }
+    // Hilfe und FAQ nennen beide Formen.
+    enthaelt('„Notbetreuung 08.12.2026“', Ansicht::MAIL_BETREFF_SATZ);
+    enthaelt('„Notbetreuung 08.12. bis 10.12.2026“', Ansicht::MAIL_BETREFF_SATZ);
+});
+
+test('Strecke über den Jahreswechsel: eine Mail, Betreff mit Jahr bei beiden Tagen', function (): void {
+    mailHilfen();
+    $nb = mailApp(true, true, $mit);
+    $ergebnis = $nb->zeitraumAusloesen('2026-12-30', '2027-01-05', 'U3', 2, zeit('2026-12-30 07:00'));
+    $letzter = $ergebnis['angelegt'][count($ergebnis['angelegt']) - 1];
+    wahr(substr($letzter, 0, 4) === '2027', 'Der letzte Tag liegt im neuen Jahr: ' . $letzter);
+    gleich([MAIL_ELTERN, MAIL_TEAM], $mit->an(), 'Eine Mail je Verteiler');
+    gleich('Notbetreuung 30.12.2026 bis ' . nb_datum_kurz($letzter), $mit->gesendet[0]['betreff']);
+    gleich($mit->gesendet[0]['betreff'], $mit->gesendet[1]['betreff'], 'Beide Verteiler gleich');
+});
+
+test('Bei Rot von selbst: je Verteiler eine eigene Mail, beide gleich, fester Betreff, mit den Angaben der Technik; im Verlauf nur wann und an wen', function (): void {
     mailHilfen();
     $nb = mailApp(true, true, $mit);
     $jetzt = zeit('2026-12-02 07:40');
-    $nb->mailSenden('eltern', 'Notbetreuung heute', "Hallo,\nder Link: https://notbetreuung.test/l/abc", $jetzt);
-    gleich(1, count($mit->gesendet), 'Genau eine Mail');
-    $m = $mit->gesendet[0];
-    gleich([MAIL_ELTERN, MAIL_ABSENDER, 'Kita Beispiel', 'Notbetreuung heute', "Hallo,\nder Link: https://notbetreuung.test/l/abc"],
-        [$m['an'], $m['von'], $m['name'], $m['betreff'], $m['text']], 'Genau das, was die Leitung abschickt');
-    gleich(['server' => MAIL_SERVER, 'port' => 587, 'art' => 'starttls', 'benutzer' => MAIL_BENUTZER, 'passwort' => MAIL_PASSWORT], $m['smtp'], 'Die Angaben der Technik');
-    $nb->mailSenden('team', 'Für das Team', 'Text fürs Team', $jetzt->modify('+1 minute'));
-    gleich(MAIL_TEAM, $mit->gesendet[1]['an'], 'Das Team bekommt seine Mail an seinen Verteiler');
+    $tagId = $nb->ausloesen('2026-12-02', 'U3', 2, $jetzt);
+    gleich('rot', $nb->ampel('2026-12-02'));
+    gleich([MAIL_ELTERN, MAIL_TEAM], $mit->an(), 'Je Verteiler eine eigene Mail, keine Adresse der anderen Liste');
+    [$eltern, $team] = $mit->gesendet;
+    gleich([MAIL_ABSENDER, 'Kita Beispiel', 'Notbetreuung 02.12.2026'], [$eltern['von'], $eltern['name'], $eltern['betreff']]);
+    gleich([$eltern['betreff'], $eltern['text'], $eltern['html']], [$team['betreff'], $team['text'], $team['html']], 'Eltern und Team bekommen dieselbe Mail');
+    $link = mailLink($nb, '2026-12-02', '2026-12-02 07:40');
+    gleich("Hallo,\n\nfür Mittwoch, 2. Dezember 2026 ist die Notbetreuung ausgelöst (U3). Hier ist der Link dazu. Gib ihn bitte nicht weiter.\n\n"
+        . $link . "\n\nViele Grüße\nDie Leitung", $eltern['text'], 'Text, Link, Abbinder');
+    enthaelt('<p><strong><a href="' . $link . '">' . $link . '</a></strong></p>', (string) $eltern['html'], 'Der Link fett im HTML-Teil');
+    gleich(['server' => MAIL_SERVER, 'port' => 587, 'art' => 'starttls', 'benutzer' => MAIL_BENUTZER, 'passwort' => MAIL_PASSWORT], $eltern['smtp'], 'Die Angaben der Technik');
 
     // Im Verlauf: wann und an welchen Verteiler, nie Text, Betreff, Adresse oder Passwort.
-    $verlauf = $nb->technikVerlauf(3);
+    $verlauf = $nb->technikVerlauf(2);
     gleich(['mail_team', 'mail_eltern'], [$verlauf[0]['was'], $verlauf[1]['was']]);
-    gleich('2026-12-02 07:41:00', $verlauf[0]['zeit']);
+    gleich('2026-12-02 07:40:00', $verlauf[0]['zeit']);
     $roh = $nb->einstellung('technik_verlauf');
-    foreach (['Notbetreuung heute', 'Hallo', 'Text fürs Team', MAIL_ELTERN, MAIL_TEAM, MAIL_PASSWORT, 'https://'] as $nicht) {
+    foreach (['Notbetreuung', 'Hallo', MAIL_ELTERN, MAIL_TEAM, MAIL_PASSWORT, 'https://'] as $nicht) {
         enthaeltNicht($nicht, $roh, 'Nicht im Verlauf');
     }
-    $einst = mailAnsicht($nb)->adminEinstellungen('http://notbetreuung.test/', null);
-    enthaelt('Mail an die Eltern gesendet durch die Leitung', $einst, 'Die Leitung sieht es unter „Schritte der Technik“');
-    enthaelt('Mail an das Team gesendet durch die Leitung', mailTechnikSeite($nb), 'Die Technik sieht es');
-    enthaelt('Zuletzt per Mail: 02.12.2026, 07:41 Uhr an das Team · 02.12.2026, 07:40 Uhr an die Eltern',
-        mailAnsicht($nb)->adminTag('2026-12-02', '2026-12-02', null), 'Beim Link auf der Seite „Tag“');
+    enthaelt('Mail an die Eltern gesendet', mailAnsicht($nb)->adminEinstellungen('http://notbetreuung.test/', null), 'Die Leitung sieht es unter „Schritte der Technik“');
+    enthaelt('Mail an das Team gesendet', mailTechnikSeite($nb), 'Die Technik sieht es');
 
-    // Ohne Verteiler, ohne Absender, unbekannter Verteiler: nichts geht raus.
-    $nb->setzeMailLeitung('', MAIL_ABSENDER, MAIL_ELTERN, '', Mail::BETREFF_VORGABE, Mail::TEXT_VORGABE, $jetzt);
-    gleich('Für das Team ist kein Verteiler eingetragen. Das machst du unter Einstellungen, Karte „Mail“.', wirft(static function () use ($nb, $jetzt): void {
-        $nb->mailSenden('team', 'Betreff', 'Text', $jetzt);
-    }));
-    wirft(static function () use ($nb, $jetzt): void {
-        $nb->mailSenden('alle', 'Betreff', 'Text', $jetzt);
-    }, 'Kein dritter Verteiler');
-    wirft(static function () use ($nb, $jetzt): void {
-        $nb->mailSenden('eltern', '', 'Text', $jetzt);
-    }, 'Ohne Betreff');
-    wirft(static function () use ($nb, $jetzt): void {
-        $nb->mailSenden('eltern', 'Betreff', "  \n ", $jetzt);
-    }, 'Ohne Text');
-    gleich(2, count($mit->gesendet), 'Abgelehnt geht nichts raus');
+    // Die Seite „Tag“: der Stand statt der Formulare, dazu „Nochmal senden“.
+    $tag = mailAnsicht($nb, '2026-12-02 07:45')->adminTag('2026-12-02', '2026-12-02', null, MAIL_ADRESSE_APP);
+    enthaelt('<p class="leise">Mail gesendet um 07:40 Uhr an die Eltern und das Team.</p>', $tag);
+    enthaelt('name="aktion" value="mail_nochmal"', $tag);
+    enthaelt('>Nochmal senden</button>', $tag);
+    enthaeltNicht('<details class="mail">', $tag, 'Keine Formulare für die Mail mehr');
+    enthaeltNicht('name="betreff"', $tag, 'Kein Feld für den Betreff');
+    enthaelt('Zuletzt per Mail: 02.12.2026, 07:40 Uhr an das Team · 02.12.2026, 07:40 Uhr an die Eltern', $tag, 'Beim Link auf der Seite „Tag“');
+    wahr($tagId > 0, 'Der Tag ist angelegt');
 });
 
-test('Nie von selbst: Auslösen, Gelb und freie Plätze schicken keine Mail', function (): void {
+test('Nur einmal je Datum: der zweite Bereich, Gelb, freie Plätze und Sperren schicken keine neue; ein neuer roter Tag schon', function (): void {
     mailHilfen();
     $nb = mailApp(true, true, $mit);
     $jetzt = zeit('2026-12-02 07:00');
     $nb->setzeGelb('2026-12-02', true, 'Vielleicht', '2026-12-02');
+    gleich([], $mit->gesendet, 'Gelb schickt keine Mail');
     $tagId = $nb->ausloesen('2026-12-02', 'U3', 2, $jetzt);
-    $nb->ausloesen('2026-12-03', 'UE3', 2, $jetzt);
+    gleich(2, count($mit->gesendet));
+    $nb->ausloesen('2026-12-02', 'UE3', 2, $jetzt->modify('+5 minutes'));
     $sicher = mitPlatz($nb, $tagId, 'sicher');
     $nb->schritt($tagId, $sicher[0], 'abgabe', 'eltern', $jetzt);
     $nb->sperren($tagId, $jetzt);
-    gleich([], $mit->gesendet, 'Keine Mail ohne Knopfdruck der Leitung');
+    $nb->schliessen($jetzt->modify('+1 hour'));
+    gleich(2, count($mit->gesendet), 'Für dasselbe Datum keine zweite Mail');
+    gleich(null, $nb->mailBeiRot('2026-12-02', $jetzt), 'Auch ein zweiter Aufruf nicht');
+    // Ein Tag, der nicht rot ist: nichts.
+    gleich(null, $nb->mailBeiRot('2026-12-03', $jetzt));
+    // Der nächste rote Tag bekommt seine eigene Mail.
+    $nb->ausloesen('2026-12-03', 'U3', 2, $jetzt);
+    gleich(['Notbetreuung 03.12.2026', 'Notbetreuung 03.12.2026'], array_column(array_slice($mit->gesendet, 2), 'betreff'));
+    // Läuft das Senden gerade (in einer anderen Anfrage), geht nichts doppelt raus.
+    $nb->setze('mail_gesendet', (string) json_encode(['2026-12-02' => ['zeit' => '2026-12-02 07:59:30', 'bis' => '2026-12-02', 'an' => ['eltern' => 'sendet', 'team' => 'sendet'], 'fehler' => '']]));
+    gleich(null, $nb->mailBeiRot('2026-12-02', zeit('2026-12-02 08:00')), 'Sperre gegen doppeltes Senden');
+    gleich(4, count($mit->gesendet));
 });
 
-test('Vorlage: Datum, Bereich und Link werden eingesetzt; fehlt {link}, steht der Link unten; die Leitung kann alles ändern', function (): void {
+test('Strecke: mehrere Tage auf einmal: eine Mail je Verteiler, Betreff mit dem ersten bis letzten Tag, der Text nennt den ersten bis letzten; der Stand gilt für jeden Tag', function (): void {
+    mailHilfen();
+    $nb = mailApp(true, true, $mit);
+    $jetzt = zeit('2026-12-02 07:00');
+    $ergebnis = $nb->zeitraumAusloesen('2026-12-02', '2026-12-08', 'U3', 2, $jetzt);
+    gleich(['2026-12-02', '2026-12-03', '2026-12-04', '2026-12-07', '2026-12-08'], $ergebnis['angelegt']);
+    gleich('2026-12-02', $ergebnis['mail']);
+    gleich([MAIL_ELTERN, MAIL_TEAM], $mit->an(), 'Eine Mail je Verteiler für die ganze Strecke');
+    gleich('Notbetreuung 02.12. bis 08.12.2026', $mit->gesendet[0]['betreff'], 'Der erste bis letzte Tag im Betreff');
+    gleich($mit->gesendet[0]['betreff'], $mit->gesendet[1]['betreff'], 'Beide Verteiler gleich');
+    enthaelt('für Mittwoch, 2. Dezember 2026 bis Dienstag, 8. Dezember 2026 ist die Notbetreuung ausgelöst (U3)', $mit->gesendet[0]['text']);
+    enthaelt(mailLink($nb, '2026-12-02', '2026-12-02 07:00'), $mit->gesendet[0]['text'], 'Der Link gilt für die ganze Strecke');
+    gleich('2026-12-02', $nb->mailStandAm('2026-12-07')['datum'] ?? null, 'Ein späterer Tag der Strecke gehört zur selben Mail');
+    $tag = mailAnsicht($nb, '2026-12-03 07:00')->adminTag('2026-12-03', '2026-12-03', null, MAIL_ADRESSE_APP);
+    enthaelt('Mail gesendet am 02.12.2026 um 07:00 Uhr an die Eltern und das Team.', $tag, 'Am nächsten Tag: mit Datum');
+
+    // „Nochmal senden“ an einem späteren Tag der Strecke: derselbe Betreff wie die erste Mail.
+    $nb->mailNochmal('2026-12-03', zeit('2026-12-03 07:00'));
+    gleich([MAIL_ELTERN, MAIL_TEAM], array_slice($mit->an(), 2), 'Nochmal an beide');
+    gleich(['Notbetreuung 02.12. bis 08.12.2026', 'Notbetreuung 02.12. bis 08.12.2026'], array_column(array_slice($mit->gesendet, 2), 'betreff'), 'Derselbe Betreff wie die erste Mail');
+    enthaelt('für Mittwoch, 2. Dezember 2026 bis Dienstag, 8. Dezember 2026', $mit->gesendet[2]['text'], 'Derselbe Text');
+    $mit->gesendet = array_slice($mit->gesendet, 0, 2);
+
+    // Ein Zeitraum für den anderen Bereich über schon gemailte Tage: die Mail für den ersten neuen Tag.
+    $nb->ausloesen('2026-12-09', 'UE3', 2, $jetzt);
+    gleich(2, count($mit->gesendet), 'Weiter weg als morgen: noch keine Mail');
+    $ergebnis = $nb->zeitraumAusloesen('2026-12-02', '2026-12-03', 'UE3', 2, $jetzt);
+    gleich(null, $ergebnis['mail'], 'Beide Tage gehören zur Strecke, die ihre Mail schon hat (einmal je Datum, nicht je Bereich)');
+    $nb->ausloesen('2026-12-04', 'UE3', 2, $jetzt);
+    gleich(2, count($mit->gesendet), 'Auch ein einzelner Tag der Strecke nicht');
+});
+
+test('Weiter weg als morgen: die Mail wartet auf den Link und geht am Vortag raus; ist der Tag nicht mehr rot, entfällt sie', function (): void {
+    mailHilfen();
+    $nb = mailApp(true, true, $mit);
+    $nb->ausloesen('2026-12-07', 'U3', 2, zeit('2026-12-02 07:00'));
+    gleich([], $mit->gesendet, 'Noch kein Link, noch keine Mail');
+    gleich(['eltern' => 'wartet', 'team' => 'wartet'], $nb->mailStandAm('2026-12-07')['an'] ?? null);
+    gleich('Die Mail an die Eltern und das Team geht am 06.12.2026 raus, sobald es den Link gibt.',
+        Ansicht::mailStandSatz((array) $nb->mailStandAm('2026-12-07'), zeit('2026-12-02 07:00')));
+    $nb->schliessen(zeit('2026-12-05 23:59'));
+    gleich([], $mit->gesendet, 'Zwei Tage vorher noch nicht');
+    // Der erste Aufruf am Vortag (oder der tägliche Lauf) schickt sie, mit dem Link für morgen.
+    $nb->schliessen(zeit('2026-12-06 00:05'));
+    gleich([MAIL_ELTERN, MAIL_TEAM], $mit->an());
+    gleich('Notbetreuung 07.12.2026', $mit->gesendet[0]['betreff']);
+    enthaelt(mailLink($nb, '2026-12-07', '2026-12-06 00:05'), $mit->gesendet[0]['text']);
+    $nb->schliessen(zeit('2026-12-06 08:00'));
+    gleich(2, count($mit->gesendet), 'Nur einmal');
+    gleich(['eltern' => 'gesendet', 'team' => 'gesendet'], $nb->mailStandAm('2026-12-07')['an'] ?? null);
+
+    // Ein roter Tag, der vor dem Vortag wieder aufgehoben wird: keine Mail.
+    $tagId = $nb->ausloesen('2026-12-14', 'U3', 2, zeit('2026-12-06 08:00'));
+    $nb->tagLoeschen($tagId, zeit('2026-12-08 08:00'));
+    $nb->schliessen(zeit('2026-12-13 07:00'));
+    gleich(2, count($mit->gesendet), 'Nicht mehr rot: die Mail entfällt');
+    gleich([], $nb->mailStandAm('2026-12-14')['an'] ?? [], 'und wartet nicht mehr');
+});
+
+test('Fehler: das Auslösen geht trotzdem, die Seite „Tag“ zeigt den Fehler, „Nochmal senden“ schickt nur an den gescheiterten Verteiler', function (): void {
+    mailHilfen();
+    $nb = mailApp(true, true, $mit);
+    $jetzt = zeit('2026-12-02 07:00');
+    $mit->fehler = new MailFehler('Server antwortet 550 bei Empfänger');
+    $mit->fehlerAn = MAIL_TEAM;
+    $tagId = $nb->ausloesen('2026-12-02', 'U3', 2, $jetzt);
+    wahr($nb->tagNachId($tagId) !== null && $nb->ampel('2026-12-02') === 'rot', 'Der Tag ist trotzdem rot');
+    gleich(['eltern' => 'gesendet', 'team' => 'fehler'], $nb->mailStandAm('2026-12-02')['an'] ?? null);
+    gleich(['zeit' => '2026-12-02 07:00:00', 'art' => 'Server antwortet 550 bei Empfänger'], $nb->mailLetzterFehler());
+    gleich('mail_team_fehler', $nb->technikVerlauf(1)[0]['was']);
+    $tag = mailAnsicht($nb, '2026-12-02 07:05')->adminTag('2026-12-02', '2026-12-02', null, MAIL_ADRESSE_APP);
+    enthaelt('<p class="meldung fehler">Mail gesendet um 07:00 Uhr an die Eltern. Mail an das Team nicht gesendet: Server antwortet 550 bei Empfänger.</p>', $tag);
+    enthaelt('Zuletzt per Mail: 02.12.2026, 07:00 Uhr an das Team (nicht gesendet)', $tag);
+    $technik = mailTechnikSeite($nb);
+    enthaelt('Letzter Fehler beim Senden: 02.12.2026, 07:00 Uhr: Server antwortet 550 bei Empfänger.', mailTechnikKarte($technik));
+    enthaelt('Mail an das Team nicht gesendet, Fehler beim Senden', $technik);
+
+    // Scheitert es wieder, ein Satz für die Leitung; klappt es, nur an das Team.
+    gleich('Die Mail ist nicht an alle gesendet. Den Fehler siehst du oben bei der Mail. Versuch es später noch einmal oder schick den Link selbst.',
+        wirft(static function () use ($nb): void {
+            $nb->mailNochmal('2026-12-02', zeit('2026-12-02 07:10'));
+        }));
+    gleich([MAIL_ELTERN, MAIL_TEAM, MAIL_TEAM], $mit->an(), 'Nur an den gescheiterten Verteiler');
+    $mit->fehler = null;
+    $nb->mailNochmal('2026-12-02', zeit('2026-12-02 07:20'));
+    gleich([MAIL_ELTERN, MAIL_TEAM, MAIL_TEAM, MAIL_TEAM], $mit->an());
+    gleich(['eltern' => 'gesendet', 'team' => 'gesendet'], $nb->mailStandAm('2026-12-02')['an'] ?? null);
+    gleich($mit->gesendet[0]['text'], $mit->gesendet[3]['text'], 'Dieselbe feste Mail');
+    // Alles gesendet: „Nochmal senden“ schickt an beide.
+    $nb->mailNochmal('2026-12-02', zeit('2026-12-02 07:30'));
+    gleich([MAIL_ELTERN, MAIL_TEAM], array_slice($mit->an(), 4));
+    gleich('mail_team', $nb->technikVerlauf(1)[0]['was']);
+    gleich('mail_nochmal', $nb->technikVerlauf(3)[2]['was'], '„Nochmal senden“ steht im Verlauf');
+    // Nur für heute und morgen, nur bei Rot.
+    gleich('Dieser Link gilt nicht mehr. Lade die Seite bitte neu.', wirft(static function () use ($nb): void {
+        $nb->mailNochmal('2026-12-01', zeit('2026-12-02 07:30'));
+    }));
+    gleich('An diesem Tag ist keine Notbetreuung ausgelöst. Die Mail geht nur bei Rot raus.', wirft(static function () use ($nb): void {
+        $nb->mailNochmal('2026-12-03', zeit('2026-12-02 07:30'));
+    }));
+
+    // Ein anderer Fehler: eine allgemeine Art, nie seine Meldung (sie könnte das Passwort enthalten).
+    $mit->fehler = new RuntimeException('geheim ' . MAIL_PASSWORT);
+    $mit->fehlerAn = null;
+    $nb->ausloesen('2026-12-03', 'U3', 2, zeit('2026-12-02 08:00'));
+    gleich('Fehler beim Senden', $nb->mailLetzterFehler()['art'] ?? null);
+    enthaeltNicht(MAIL_PASSWORT, $nb->einstellung('mail_fehler'));
+    enthaeltNicht(MAIL_PASSWORT, $nb->einstellung('mail_gesendet'));
+    enthaeltNicht(MAIL_PASSWORT, mailTechnikSeite($nb));
+    // Das nächste Auslösen an diesem Datum versucht es noch einmal (wie Ntfy).
+    $mit->fehler = null;
+    $nb->ausloesen('2026-12-03', 'UE3', 2, zeit('2026-12-02 08:10'));
+    gleich(['eltern' => 'gesendet', 'team' => 'gesendet'], $nb->mailStandAm('2026-12-03')['an'] ?? null);
+
+    // Ohne Adresse der App (nie ein Schritt der Leitung im Netz): kein Link, also keine Mail, ein Fehler.
+    $ohne = neueApp();
+    $ohne->setzeMailSender($mit2 = new MailMitschrift());
+    $ohne->setzeMailServer(MAIL_SERVER, '587', 'starttls', '', '', false, $jetzt);
+    $ohne->setzeMailLeitung('', MAIL_ABSENDER, MAIL_ELTERN, '', Mail::TEXT_VORGABE, Mail::ABBINDER_VORGABE, $jetzt);
+    beispielKinder($ohne, 2, 2, 2);
+    $ohne->ausloesen('2026-12-02', 'U3', 1, $jetzt);
+    gleich([], $mit2->gesendet);
+    gleich('Adresse der App unbekannt', $ohne->mailStandAm('2026-12-02')['fehler'] ?? null);
+
+    // Probe der Technik: an die Absender-Adresse, nur reiner Text, mit Fehler ein klarer Satz.
+    $mit->fehler = new MailFehler('Anmeldung abgelehnt (535): Benutzer oder Passwort stimmt nicht');
+    gleich('Die Probe ist nicht gesendet: Anmeldung abgelehnt (535): Benutzer oder Passwort stimmt nicht.', wirft(static function () use ($nb, $jetzt): void {
+        $nb->mailProbe($jetzt);
+    }));
+    $mit->fehler = null;
+    $nb->mailProbe($jetzt);
+    $probe = $mit->gesendet[count($mit->gesendet) - 1];
+    gleich([MAIL_ABSENDER, 'Probe der Notbetreuung', null], [$probe['an'], $probe['betreff'], $probe['html']], 'Die Probe geht an den Absender, nicht an einen Verteiler');
+    gleich('mail_probe', $nb->technikVerlauf(1)[0]['was']);
+    $leer = mailApp(true, false);
+    gleich('Die Probe geht an die Absender-Adresse der Leitung. Die hat sie noch nicht eingetragen.', wirft(static function () use ($leer, $jetzt): void {
+        $leer->mailProbe($jetzt);
+    }));
+});
+
+test('Verteiler leer: nur an den eingetragenen; ohne Verteiler, ohne Absender oder ohne Server keine Mail und kein Stand', function (): void {
+    mailHilfen();
+    $nb = mailApp(true, false, $mit);
+    $nb->setzeMailLeitung('', MAIL_ABSENDER, '', MAIL_TEAM, Mail::TEXT_VORGABE, Mail::ABBINDER_VORGABE, zeit('2026-12-01 09:00'));
+    $nb->ausloesen('2026-12-02', 'U3', 2, zeit('2026-12-02 07:00'));
+    gleich([MAIL_TEAM], $mit->an(), 'Nur an das Team');
+    gleich(['team' => 'gesendet'], $nb->mailStandAm('2026-12-02')['an'] ?? null);
+    enthaelt('Mail gesendet um 07:00 Uhr an das Team.', mailAnsicht($nb, '2026-12-02 07:05')->adminTag('2026-12-02', '2026-12-02', null, MAIL_ADRESSE_APP));
+
+    foreach (['ohne Verteiler' => mailApp(true, false, $mitLeer), 'ohne Server' => mailApp(false, false, $mitLeer)] as $was => $leer) {
+        if ($was === 'ohne Verteiler') {
+            $leer->setzeMailLeitung('', MAIL_ABSENDER, '', '', Mail::TEXT_VORGABE, Mail::ABBINDER_VORGABE, zeit('2026-12-01 09:00'));
+        }
+        $leer->ausloesen('2026-12-02', 'U3', 2, zeit('2026-12-02 07:00'));
+        $leer->zeitraumAusloesen('2026-12-03', '2026-12-04', 'U3', 2, zeit('2026-12-02 07:00'));
+        gleich([], $mitLeer->gesendet, $was . ': keine Mail');
+        gleich('', $leer->einstellung('mail_gesendet'), $was . ': kein Stand');
+        $tag = mailAnsicht($leer, '2026-12-02 07:05')->adminTag('2026-12-02', '2026-12-02', null, MAIL_ADRESSE_APP);
+        enthaeltNicht('mail_nochmal', $tag, $was . ': kein Knopf');
+        enthaeltNicht('Mail an die Verteiler', $tag, $was . ': keine Zeile mit „?“');
+        gleich('Es ist kein Verteiler eingetragen. Das machst du unter Einstellungen, Karte „Mail“.', wirft(static function () use ($leer): void {
+            $leer->mailNochmal('2026-12-02', zeit('2026-12-02 07:10'));
+        }), $was);
+    }
+    // Server ausgetragen: Karte und Knopf weg, Absender und Verteiler bleiben.
+    $nb->setzeMailServer('', '', 'starttls', '', '', false, zeit('2026-12-02 08:00'));
+    enthaeltNicht('mail_nochmal', mailAnsicht($nb)->adminTag('2026-12-02', '2026-12-02', null));
+    enthaeltNicht('<h2>Mail</h2>', mailAnsicht($nb)->adminEinstellungen('http://notbetreuung.test/', null));
+    gleich(MAIL_TEAM, $nb->mailVerteiler('team'));
+    $nb->ausloesen('2026-12-03', 'U3', 2, zeit('2026-12-02 08:00'));
+    gleich([MAIL_TEAM], $mit->an(), 'Ohne Server keine weitere Mail');
+});
+
+test('Text und Abbinder: Datum, Bereich und Abholzeiten werden eingesetzt; der Link steht immer dazwischen und lässt sich nicht ändern', function (): void {
     mailHilfen();
     $nb = mailApp();
     $link = 'https://notbetreuung.test/l/beispiel';
     $leer = $nb->mailEntwurf('2026-12-02', $link);
-    gleich('Notbetreuung am Mittwoch, 2. Dezember 2026', $leer['betreff']);
-    enthaelt('für Mittwoch, 2. Dezember 2026 (U3 und Ü3):', $leer['text'], 'Kein Bereich rot: alle Bereiche');
-    enthaelt("\n\n" . $link . "\n\n", $leer['text'], 'Der Link steht in der Mail');
+    enthaelt('für Mittwoch, 2. Dezember 2026 ist die Notbetreuung ausgelöst (U3 und Ü3).', $leer['text'], 'Kein Bereich rot: alle Bereiche');
     $nb->ausloesen('2026-12-02', 'UE3', 2, zeit('2026-12-02 07:00'));
-    enthaelt('(Ü3):', $nb->mailEntwurf('2026-12-02', $link)['text'], 'Nur Ü3 rot');
+    enthaelt('(Ü3).', $nb->mailEntwurf('2026-12-02', $link)['text'], 'Nur Ü3 rot');
     foreach (Mail::PLATZHALTER as $p) {
         enthaeltNicht($p, implode(' ', $nb->mailEntwurf('2026-12-02', $link)), 'Kein Platzhalter bleibt stehen: ' . $p);
     }
 
-    // Eigene Vorlage ohne {link}: der Link kommt unten an.
-    $nb->setzeMailLeitung('Kita Beispiel', MAIL_ABSENDER, MAIL_ELTERN, MAIL_TEAM, 'Rot: {bereich} am {datum}', "Liebe Eltern,\r\nbitte schaut in die Liste.", zeit('2026-12-02 07:10'));
+    // Eigener Text und Abbinder: der Link kommt dazwischen, auf eigener Zeile.
+    $nb->setzeMailLeitung('Kita Beispiel', MAIL_ABSENDER, MAIL_ELTERN, MAIL_TEAM, "Liebe Eltern,\r\nbitte schaut am {datum} in die Liste.", "Bis bald\r\nEure Kita", zeit('2026-12-02 07:10'));
     $eigen = $nb->mailEntwurf('2026-12-02', $link);
-    gleich('Rot: Ü3 am Mittwoch, 2. Dezember 2026', $eigen['betreff']);
-    gleich("Liebe Eltern,\nbitte schaut in die Liste.\n\n" . $link, $eigen['text'], 'Zeilen als \n, der Link unten');
-    gleich("Liebe Eltern,\nbitte schaut in die Liste.", $nb->mailText(), 'Die Vorlage bleibt, wie die Leitung sie schreibt');
-    // Zurück zur Vorgabe: dann steht nichts Eigenes mehr in der Datenbank.
-    $nb->setzeMailLeitung('Kita Beispiel', MAIL_ABSENDER, MAIL_ELTERN, MAIL_TEAM, Mail::BETREFF_VORGABE, Mail::TEXT_VORGABE, zeit('2026-12-02 07:11'));
-    gleich(['', ''], [$nb->einstellung('mail_betreff'), $nb->einstellung('mail_text')]);
+    gleich("Liebe Eltern,\nbitte schaut am Mittwoch, 2. Dezember 2026 in die Liste.\n\n" . $link . "\n\nBis bald\nEure Kita", $eigen['text'], 'Text, Link, Abbinder; Zeilen als \n');
+    gleich('Notbetreuung 02.12.2026', $eigen['betreff'], 'Der Betreff bleibt fest');
+    gleich(["Liebe Eltern,\nbitte schaut am {datum} in die Liste.", "Bis bald\nEure Kita"], [$nb->mailText(), $nb->mailAbbinder()]);
+    // Abbinder leer: dann steht der Link am Ende.
+    $nb->setzeMailLeitung('Kita Beispiel', MAIL_ABSENDER, MAIL_ELTERN, MAIL_TEAM, 'Hallo', '', zeit('2026-12-02 07:11'));
+    gleich("Hallo\n\n" . $link, $nb->mailEntwurf('2026-12-02', $link)['text']);
+    // {link} geht nicht mehr, weder im Text noch im Abbinder: den Link setzt die App.
+    foreach ([['Hier: {link}', 'Grüße'], ['Hallo', 'Link {LINK}']] as [$text, $abbinder]) {
+        enthaelt('Den Link setzt die App selbst', (string) wirft(static function () use ($nb, $text, $abbinder): void {
+            $nb->setzeMailLeitung('Kita Beispiel', MAIL_ABSENDER, MAIL_ELTERN, MAIL_TEAM, $text, $abbinder, zeit('2026-12-02 07:12'));
+        }));
+    }
+    gleich(['Hallo', ''], [$nb->mailText(), $nb->mailAbbinder()], 'Abgelehnt: nichts gespeichert');
+    // Zurück zum Vorschlag: der Text steht dann nicht mehr eigens in der Datenbank; der Abbinder wie vorgeschlagen.
+    $nb->setzeMailLeitung('Kita Beispiel', MAIL_ABSENDER, MAIL_ELTERN, MAIL_TEAM, Mail::TEXT_VORGABE, Mail::ABBINDER_VORGABE, zeit('2026-12-02 07:13'));
+    gleich(['', Mail::ABBINDER_VORGABE], [$nb->einstellung('mail_text'), $nb->mailAbbinder()]);
+    gleich("Viele Grüße\nDie Leitung", Mail::ABBINDER_VORGABE, 'Die Vorgabe des Abbinders');
 
-    // Die Seite „Tag“: der Entwurf steht ausgefüllt in den Feldern, je Link (heute, morgen).
-    $tag = mailAnsicht($nb, '2026-12-02 07:30')->adminTag('2026-12-02', '2026-12-02', null, 'https://notbetreuung.test');
-    gleich(2, substr_count($tag, '<summary>Mail an die Eltern</summary>'), 'Heute und morgen je ein Knopf für die Eltern');
-    gleich(2, substr_count($tag, '<summary>Mail an das Team</summary>'), 'und für das Team');
-    $heute = Notbetreuung::linkAnzeige($nb->elternLink('2026-12-02', zeit('2026-12-02 07:30')));
-    enthaelt('value="Notbetreuung am Mittwoch, 2. Dezember 2026"', $tag, 'Betreff ausgefüllt');
-    enthaelt(e('https://notbetreuung.test/l/' . $heute), substr($tag, (int) strpos($tag, '<textarea name="text"')), 'Der Link des Tages im Text');
-    enthaelt('name="link_datum" value="2026-12-03"', $tag, 'Der Link für morgen hat seine eigene Mail');
-    enthaelt('Geht an den Verteiler ' . MAIL_ELTERN . ', von ' . MAIL_ABSENDER . '.', $tag);
+    // Die Karte „Mail“: Text und Abbinder zum Ändern, kein Feld für Betreff oder Link.
+    $einst = mailAnsicht($nb)->adminEinstellungen('http://notbetreuung.test/', null);
+    enthaelt('<textarea name="text" rows="6" maxlength="' . Mail::TEXT_MAX . '" required>' . e(Mail::TEXT_VORGABE) . '</textarea>', $einst);
+    enthaelt('<textarea name="abbinder" rows="3" maxlength="' . Mail::ABBINDER_MAX . '">' . e(Mail::ABBINDER_VORGABE) . '</textarea>', $einst);
+    enthaelt('Unter dem Text setzt die App den Link des Tages, fett und auf eigener Zeile; den kannst du nicht ändern.', $einst);
+    enthaeltNicht('name="link"', $einst);
+    // „Nochmal senden“ nimmt keine Felder: das Formular hat nur seine festen Felder.
+    $nb->setzeAdresse(MAIL_ADRESSE_APP);
+    $tag = mailAnsicht($nb, '2026-12-02 07:30')->adminTag('2026-12-02', '2026-12-02', null, MAIL_ADRESSE_APP);
+    $a = (int) strpos($tag, '<div class="mail">');
+    $form = substr($tag, $a, (int) strpos($tag, '</div>', $a) - $a);
+    preg_match_all('/name="([^"]+)"/', $form, $m);
+    gleich(['schutz', 'seite', 'datum', 'aktion', 'link_datum'], $m[1], 'Nur feste Felder, kein Text, kein Betreff, kein Link');
 });
 
-test('Knöpfe nur mit Verteiler, Karte „Mail“ nur mit Server', function (): void {
+test('Beide Teile der Mail: multipart/alternative mit reinem Text und schlichtem HTML; der Link fett, kein Bild, nichts zum Nachladen', function (): void {
     mailHilfen();
-    // Ohne Server: keine Karte, keine Knöpfe; die Leitung kann nichts speichern.
-    $nb = mailApp(false, false, $mit);
-    gleich(false, strpos(mailAnsicht($nb)->adminEinstellungen('http://notbetreuung.test/', null), '<h2>Mail</h2>') !== false, 'Ohne Server keine Karte');
-    enthaeltNicht('Mail an die', mailAnsicht($nb)->adminTag('2026-12-02', '2026-12-02', null));
-    gleich('Mail ist noch nicht eingerichtet. Das macht die Person, die die Technik betreut.', wirft(static function () use ($nb): void {
-        $nb->setzeMailLeitung('', MAIL_ABSENDER, MAIL_ELTERN, '', 'B', 'T', zeit('2026-12-02 07:00'));
-    }));
+    $nb = mailApp();
+    $nb->ausloesen('2026-12-02', 'U3', 2, zeit('2026-12-02 07:00'), null, false, '14:00');
+    $link = 'https://notbetreuung.test/l/ABCD-2345';
+    $nb->setzeMailLeitung('Kita Beispiel', MAIL_ABSENDER, MAIL_ELTERN, MAIL_TEAM, "Hallo <b>alle</b> & \"Äpfel\",\n.Punkt am Anfang", "Viele Grüße\nDie Leitung", zeit('2026-12-02 07:10'));
+    $mail = $nb->mailEntwurf('2026-12-02', $link);
+    $n = Mail::nachricht('Kita Beispiel', MAIL_ABSENDER, MAIL_ELTERN, $mail['betreff'], $mail['text'], zeit('2026-12-02 07:00'), $mail['html']);
+    [$kopf, $rumpf] = explode("\r\n\r\n", $n, 2);
+    wahr(preg_match('/^Content-Type: multipart\/alternative; boundary="(=_[0-9a-f]{24})"$/m', $kopf, $g) === 1, 'multipart/alternative mit Grenze');
+    $grenze = $g[1];
+    enthaeltNicht('Content-Transfer-Encoding', $kopf, 'Die Art der Kodierung steht in den Teilen');
+    gleich(3, substr_count($rumpf, '--' . $grenze), 'Zwei Teile und das Ende');
+    wahr(strpos($rumpf, 'text/plain') < strpos($rumpf, 'text/html'), 'Zuerst der reine Text, dann das HTML');
+    wahr(substr($rumpf, -strlen('--' . $grenze . "--\r\n")) === '--' . $grenze . "--\r\n", 'Ende der Teile');
+    gleich($mail['text'], mailTeil($n, 'text/plain'), 'Der Text-Teil kommt unverändert an');
+    enthaelt("\n\n" . $link . "\n\n", mailTeil($n, 'text/plain'), 'Der Link auf eigener Zeile');
+    $html = mailTeil($n, 'text/html');
+    gleich($mail['html'], $html, 'Der HTML-Teil kommt unverändert an');
+    enthaelt('<p><strong><a href="' . $link . '">' . $link . '</a></strong></p>', $html, 'Der Link fett und klickbar');
+    enthaelt('Hallo &lt;b&gt;alle&lt;/b&gt; &amp; &quot;Äpfel&quot;,<br>', $html, 'Der Text der Leitung bleibt Text');
+    enthaelt('<p>U3: Abholung bis 14:00</p>', $html);
+    enthaelt("<p>Viele Grüße<br>\nDie Leitung</p>", $html, 'Der Abbinder unter dem Link');
+    wahr(strpos($html, $link) < strpos($html, 'Viele Grüße') && strpos($html, 'Hallo') < strpos($html, $link), 'Text, Link, Abbinder');
+    foreach (['<img', 'src=', '<link', '<script', '<style', 'url(', 'http://'] as $nicht) {
+        enthaeltNicht($nicht, $html, 'Nichts zum Nachladen: ' . $nicht);
+    }
+    gleich(2, preg_match_all('~https?://~', $html), 'Keine andere Adresse: nur der Link, im href und als Text');
+    // Ohne HTML (die Probe) bleibt sie reiner Text.
+    enthaelt('Content-Type: text/plain; charset=UTF-8', Mail::nachricht('', MAIL_ABSENDER, MAIL_ELTERN, 'Probe', 'Text', zeit('2026-12-02 07:00')));
+});
 
-    // Mit Server, ohne Eintrag der Leitung: die Karte, aber keine Knöpfe.
-    $nb = mailApp(true, false);
-    $einst = mailAnsicht($nb)->adminEinstellungen('http://notbetreuung.test/', null);
-    enthaelt('<h2>Mail</h2>', $einst, 'Mit Server die Karte');
-    enthaelt('name="absender"', $einst);
-    enthaelt('<textarea name="text" rows="9"', $einst, 'Die Vorlage zum Ändern');
-    enthaeltNicht('Mail an die', mailAnsicht($nb)->adminTag('2026-12-02', '2026-12-02', null), 'Ohne Absender und Verteiler keine Knöpfe');
+test('Umzug alter Vorlagen: Text mit {link} wird ohne Verlust Text und Abbinder; die alte Vorlage und der alte Betreff bleiben stehen', function (): void {
+    mailHilfen();
+    gleich(['text' => "Hallo,\n\nhier ist der Link für {datum}:", 'abbinder' => "Gib ihn bitte nicht weiter.\n\nViele Grüße\nDie Leitung"],
+        Mail::vorlageTeilen("Hallo,\r\n\r\nhier ist der Link für {datum}:\r\n\r\n{link}\r\n\r\nGib ihn bitte nicht weiter.\r\n\r\nViele Grüße\r\nDie Leitung"));
+    gleich(['text' => "Liebe Eltern,\nschaut rein.", 'abbinder' => ''], Mail::vorlageTeilen("Liebe Eltern,\nschaut rein."), 'Ohne {link} stand der Link unten');
+    gleich(['text' => 'Vorher', 'abbinder' => "Nachher\n\nnoch mal"], Mail::vorlageTeilen("Vorher {link} Nachher\n\n{link}noch mal"), 'Ein zweites {link} fällt weg');
 
-    // Nur der Verteiler der Eltern: nur sein Knopf.
-    $nb->setzeMailLeitung('', MAIL_ABSENDER, MAIL_ELTERN, '', Mail::BETREFF_VORGABE, Mail::TEXT_VORGABE, zeit('2026-12-02 07:00'));
-    $tag = mailAnsicht($nb)->adminTag('2026-12-02', '2026-12-02', null);
-    enthaelt('<summary>Mail an die Eltern</summary>', $tag);
-    enthaeltNicht('Mail an das Team', $tag, 'Ohne Verteiler des Teams kein Knopf');
-    gleich([true, false], [$nb->mailBereit('eltern'), $nb->mailBereit('team')]);
-    // Die Hilfe nennt nur den Knopf, der dasteht.
-    $hilfe = implode(' ', mailAnsicht($nb)->hilfeTexte()['mail_tag'][1]);
-    enthaelt('„Mail an die Eltern“ öffnet beim Link', $hilfe);
-    enthaeltNicht('„Mail an das Team“', $hilfe);
-    gleich(1, substr_count($tag, '<p class="hilfe-zeile">Mail an die Verteiler '), 'Die Zeile mit „?“ beim Link');
-    enthaeltNicht('Mail an die Verteiler', mailAnsicht(mailApp(false, false))->adminTag('2026-12-02', '2026-12-02', null), 'Ohne Mail keine Zeile dafür');
-    enthaeltNicht('Mail an', implode(' ', mailAnsicht(mailApp(false, false))->hilfeTexte()['eltern_link'][1]), 'Der Text zum Link nennt keine Mail-Knöpfe');
+    $ordner = sys_get_temp_dir() . '/nb-mail-umzug-' . bin2hex(random_bytes(6));
+    mkdir($ordner, 0700);
+    try {
+        $faelle = [
+            'mit {link}' => ["Hallo {bereich},\n\n{link}\n\n{abholung}\n\nGrüße", "Hallo {bereich},", "{abholung}\n\nGrüße"],
+            'ohne {link}' => ["Liebe Eltern,\nschaut rein.", "Liebe Eltern,\nschaut rein.", ''],
+            'mit {link} am Anfang' => ["{link}\n\nGrüße", '', 'Grüße'],
+        ];
+        foreach ($faelle as $was => [$alt, $text, $abbinder]) {
+            $datei = $ordner . '/' . md5($was) . '.sqlite';
+            $db = nb_db_oeffnen($datei);
+            $db->exec("INSERT INTO einstellungen (name, wert) VALUES ('mail_text', " . $db->quote($alt) . "), ('mail_betreff', 'Rot am {datum}')");
+            $db = null;
+            $nb = new Notbetreuung(nb_db_oeffnen($datei));
+            gleich([$text, $abbinder, $alt, 'Rot am {datum}'], [$nb->einstellung('mail_text'), $nb->mailAbbinder(), $nb->einstellung('mail_text_alt'), $nb->einstellung('mail_betreff')], $was);
+            if ($text === '') {
+                gleich(Mail::TEXT_VORGABE, $nb->mailText(), $was . ': ohne Text gilt der Vorschlag');
+            }
+            // Ein zweites Öffnen ändert nichts, auch nicht, nachdem die Leitung den Text geändert hat.
+            $nb->setze('mail_text', 'Neu');
+            $nb = new Notbetreuung(nb_db_oeffnen($datei));
+            gleich(['Neu', $abbinder, $alt], [$nb->einstellung('mail_text'), $nb->mailAbbinder(), $nb->einstellung('mail_text_alt')], $was . ': ein zweites Öffnen ändert nichts');
+            gleich(NB_DB_STAND, $nb->datenbankStand(), 'Kein neuer Stand der Datenbank');
+            $nb = null;
+        }
+        // Die Vorgabe (mail_text leer): nichts zu teilen, der Abbinder ist der vorgeschlagene.
+        $datei = $ordner . '/vorgabe.sqlite';
+        $nb = new Notbetreuung(nb_db_oeffnen($datei));
+        $nb = new Notbetreuung(nb_db_oeffnen($datei));
+        gleich(['', Mail::ABBINDER_VORGABE, ''], [$nb->einstellung('mail_text'), $nb->mailAbbinder(), $nb->einstellung('mail_text_alt')]);
+        // Ein neuer Text der Leitung mit dem vorgeschlagenen Abbinder ist keine alte Vorlage.
+        $nb->setzeMailServer(MAIL_SERVER, '587', 'starttls', '', '', false, zeit('2026-12-01 09:00'));
+        $nb->setzeMailLeitung('', MAIL_ABSENDER, MAIL_ELTERN, '', 'Eigener Text', Mail::ABBINDER_VORGABE, zeit('2026-12-01 09:01'));
+        $nb = new Notbetreuung(nb_db_oeffnen($datei));
+        gleich(['Eigener Text', Mail::ABBINDER_VORGABE, ''], [$nb->einstellung('mail_text'), $nb->mailAbbinder(), $nb->einstellung('mail_text_alt')]);
+        $nb = null;
+    } finally {
+        foreach (glob($ordner . '/*') ?: [] as $rest) {
+            unlink($rest);
+        }
+        rmdir($ordner);
+    }
+});
 
-    // Ausgetragen durch die Technik: Karte und Knöpfe weg, Absender und Verteiler bleiben.
-    $nb->setzeMailServer('', '', 'starttls', '', '', false, zeit('2026-12-02 07:05'));
-    enthaeltNicht('Mail an die', mailAnsicht($nb)->adminTag('2026-12-02', '2026-12-02', null));
-    enthaeltNicht('<h2>Mail</h2>', mailAnsicht($nb)->adminEinstellungen('http://notbetreuung.test/', null));
-    gleich(MAIL_ELTERN, $nb->mailVerteiler('eltern'));
+test('Technik-Seite: nur der Mail-Server, kein Feld für Text, Abbinder oder Betreff', function (): void {
+    mailHilfen();
+    $karte = mailTechnikKarte(mailTechnikSeite(mailApp()));
+    foreach (['text', 'abbinder', 'betreff', 'eltern', 'team', 'absender'] as $feld) {
+        enthaeltNicht('name="' . $feld . '"', $karte, 'Kein Feld ' . $feld);
+    }
+    enthaeltNicht('<textarea', $karte);
+    enthaelt('Absender, Verteiler und den Text trägt die Leitung in ihren Einstellungen ein.', $karte);
+    gleich([], array_values(array_filter(['text', 'abbinder', 'betreff'], static function (string $feld): bool {
+        return strpos(mailTechnikSeite(mailApp()), 'name="' . $feld . '"') !== false;
+    })), 'Auch sonst auf der Seite der Technik nicht');
 });
 
 test('Kein Zeilenumbruch in Betreff, Name oder Adresse: keine eingeschleusten Kopfzeilen', function (): void {
     mailHilfen();
     $nb = mailApp(true, true, $mit);
     $jetzt = zeit('2026-12-02 07:00');
-    foreach (["Rot\r\nBcc: fremd@example.org", "Rot\nBcc: fremd@example.org", "Rot\rBcc: fremd@example.org"] as $betreff) {
-        gleich('Der Betreff darf nur eine Zeile haben.', wirft(static function () use ($nb, $betreff, $jetzt): void {
-            $nb->mailSenden('eltern', $betreff, 'Text', $jetzt);
-        }), 'Betreff mit Umbruch');
-    }
-    gleich([], $mit->gesendet, 'Nichts gesendet');
     $vorher = [$nb->mailName(), $nb->mailAbsender(), $nb->mailVerteiler('eltern'), $nb->mailVerteiler('team')];
     foreach ([
         ["Kita\r\nBcc: fremd@example.org", MAIL_ABSENDER, MAIL_ELTERN, ''],
@@ -282,13 +604,11 @@ test('Kein Zeilenumbruch in Betreff, Name oder Adresse: keine eingeschleusten Ko
         ['Kita', 'keine-adresse', MAIL_ELTERN, ''],
     ] as [$name, $von, $eltern, $team]) {
         wirft(static function () use ($nb, $name, $von, $eltern, $team, $jetzt): void {
-            $nb->setzeMailLeitung($name, $von, $eltern, $team, Mail::BETREFF_VORGABE, Mail::TEXT_VORGABE, $jetzt);
+            $nb->setzeMailLeitung($name, $von, $eltern, $team, Mail::TEXT_VORGABE, Mail::ABBINDER_VORGABE, $jetzt);
         }, 'Abgelehnt: ' . json_encode([$name, $von, $eltern, $team]));
     }
     gleich($vorher, [$nb->mailName(), $nb->mailAbsender(), $nb->mailVerteiler('eltern'), $nb->mailVerteiler('team')], 'Nichts gespeichert');
-    wirft(static function () use ($nb, $jetzt): void {
-        $nb->setzeMailLeitung('Kita', MAIL_ABSENDER, MAIL_ELTERN, '', "Rot\nBcc: x@example.org", Mail::TEXT_VORGABE, $jetzt);
-    }, 'Vorlage des Betreffs mit Umbruch');
+    gleich([], $mit->gesendet, 'Nichts gesendet');
 
     // Auch Mail::nachricht selbst lässt keinen Umbruch durch, wer sie auch aufruft.
     foreach ([
@@ -333,54 +653,12 @@ test('Kein Zeilenumbruch in Betreff, Name oder Adresse: keine eingeschleusten Ko
     enthaelt('From: ' . MAIL_ABSENDER . "\r\n", $kopf, 'Ohne Name nur die Adresse');
 });
 
-test('Senden scheitert: die Leitung bekommt einen Satz, die Technik sieht den Fehler ohne Passwort; der Verlauf sagt „nicht gesendet“', function (): void {
-    mailHilfen();
-    $nb = mailApp(true, true, $mit);
-    $jetzt = zeit('2026-12-02 07:00');
-    $mit->fehler = new MailFehler('Server antwortet 550 bei Empfänger');
-    gleich('Die Mail an die Eltern ist nicht gesendet. Den Fehler sieht die Technik. Versuch es später noch einmal oder schick den Link selbst.',
-        wirft(static function () use ($nb, $jetzt): void {
-            $nb->mailSenden('eltern', 'Betreff', 'Text', $jetzt);
-        }));
-    gleich(['zeit' => '2026-12-02 07:00:00', 'art' => 'Server antwortet 550 bei Empfänger'], $nb->mailLetzterFehler());
-    gleich('mail_eltern_fehler', $nb->technikVerlauf(1)[0]['was']);
-    $technik = mailTechnikSeite($nb);
-    enthaelt('Letzter Fehler beim Senden: 02.12.2026, 07:00 Uhr: Server antwortet 550 bei Empfänger.', mailTechnikKarte($technik));
-    enthaelt('Mail an die Eltern nicht gesendet, Fehler beim Senden', $technik);
-    enthaelt('Zuletzt per Mail: 02.12.2026, 07:00 Uhr an die Eltern (nicht gesendet)', mailAnsicht($nb)->adminTag('2026-12-02', '2026-12-02', null));
-
-    // Ein anderer Fehler: eine allgemeine Art, nie seine Meldung (sie könnte das Passwort enthalten).
-    $mit->fehler = new RuntimeException('geheim ' . MAIL_PASSWORT);
-    wirft(static function () use ($nb, $jetzt): void {
-        $nb->mailSenden('team', 'Betreff', 'Text', $jetzt);
-    });
-    gleich('Fehler beim Senden', $nb->mailLetzterFehler()['art'] ?? null);
-    enthaeltNicht(MAIL_PASSWORT, $nb->einstellung('mail_fehler'));
-    enthaeltNicht(MAIL_PASSWORT, mailTechnikSeite($nb));
-
-    // Probe der Technik: an die Absender-Adresse, mit Fehler ein klarer Satz.
-    $mit->fehler = new MailFehler('Anmeldung abgelehnt (535): Benutzer oder Passwort stimmt nicht');
-    gleich('Die Probe ist nicht gesendet: Anmeldung abgelehnt (535): Benutzer oder Passwort stimmt nicht.', wirft(static function () use ($nb, $jetzt): void {
-        $nb->mailProbe($jetzt);
-    }));
-    $mit->fehler = null;
-    $nb->mailProbe($jetzt);
-    $probe = $mit->gesendet[count($mit->gesendet) - 1];
-    gleich([MAIL_ABSENDER, 'Probe der Notbetreuung'], [$probe['an'], $probe['betreff']], 'Die Probe geht an den Absender, nicht an einen Verteiler');
-    gleich('mail_probe', $nb->technikVerlauf(1)[0]['was']);
-    // Ohne Absender keine Probe.
-    $ohne = mailApp(true, false);
-    gleich('Die Probe geht an die Absender-Adresse der Leitung. Die hat sie noch nicht eingetragen.', wirft(static function () use ($ohne, $jetzt): void {
-        $ohne->mailProbe($jetzt);
-    }));
-});
-
 test('Das Passwort steht auf keiner Seite, nicht in der Datensicherung, nicht im Verlauf', function (): void {
     mailHilfen();
     $nb = mailApp(true, true, $mit);
     $jetzt = zeit('2026-12-02 07:00');
     $nb->ausloesen('2026-12-02', 'U3', 3, $jetzt);
-    $nb->mailSenden('eltern', 'Betreff', 'Text', $jetzt);
+    gleich(2, count($mit->gesendet), 'Bei Rot gesendet');
     $seiten = [
         'technik' => mailTechnikSeite($nb),
         'einstellungen' => mailAnsicht($nb)->adminEinstellungen('http://notbetreuung.test/', null),
@@ -526,8 +804,12 @@ test('Die Datenbank bekommt keinen neuen Aufbau: Mail sind Zeilen bei den Einste
     $mit = new MailMitschrift();
     $nb->setzeMailSender($mit);
     $nb->setzeMailServer(MAIL_SERVER, '587', 'starttls', MAIL_BENUTZER, MAIL_PASSWORT, false, zeit('2026-12-02 07:00'));
-    $nb->setzeMailLeitung('Kita', MAIL_ABSENDER, MAIL_ELTERN, MAIL_TEAM, Mail::BETREFF_VORGABE, Mail::TEXT_VORGABE, zeit('2026-12-02 07:00'));
-    $nb->mailSenden('eltern', 'Betreff', 'Text', zeit('2026-12-02 07:01'));
+    $nb->setzeAdresse(MAIL_ADRESSE_APP);
+    $nb->setzeMailLeitung('Kita', MAIL_ABSENDER, MAIL_ELTERN, MAIL_TEAM, Mail::TEXT_VORGABE, Mail::ABBINDER_VORGABE, zeit('2026-12-02 07:00'));
+    beispielKinder($nb, 2, 2, 2);
+    $nb->zeitraumAusloesen('2026-12-02', '2026-12-08', 'U3', 1, zeit('2026-12-02 07:01'));
+    $nb->mailNochmal('2026-12-02', zeit('2026-12-02 07:02'));
+    gleich(4, count($mit->gesendet));
     $nb->mailProbe(zeit('2026-12-02 07:02'));
     gleich($vorher, $schema(), 'Aufbau unverändert');
     gleich($stand, $nb->datenbankStand(), 'Stand der Datenbank unverändert');
@@ -539,7 +821,7 @@ test('Durch die Seiten: die Technik trägt den Server ein, das Passwort ist dana
     mailHilfen();
     $cgi = seitenCgi();
     if ($cgi === null) {
-        echo "        (übersprungen: php-cgi fehlt)\n";
+        uebersprungen('php-cgi fehlt');
         return;
     }
     $app = technikApp($cgi);
@@ -570,32 +852,31 @@ test('Durch die Seiten: die Technik trägt den Server ein, das Passwort ist dana
     $einst = $app->anfrage('l', 'GET', '/admin?seite=einstellungen')['text'];
     enthaelt('<h2>Mail</h2>', $einst);
     $felder = ['aktion' => 'mail', 'seite' => 'einstellungen', 'name' => 'Kita Beispiel', 'absender' => MAIL_ABSENDER, 'eltern' => MAIL_ELTERN, 'team' => '',
-        'betreff' => Mail::BETREFF_VORGABE, 'text' => Mail::TEXT_VORGABE];
+        'text' => Mail::TEXT_VORGABE, 'abbinder' => Mail::ABBINDER_VORGABE];
     $antwort = $app->anfrage('l', 'POST', '/admin', ['eltern' => "x@example.org\r\nBcc: y@example.org"] + $felder + ['schutz' => $app->schutz('l', '/admin?seite=einstellungen')]);
     enthaelt('fehler: Der Verteiler der Eltern ist keine gültige Mail-Adresse.', aussehenMeldung($app, 'l', $antwort), 'Umbruch in der Adresse abgelehnt');
     $antwort = $app->anfrage('l', 'POST', '/admin', $felder + ['schutz' => $app->schutz('l', '/admin?seite=einstellungen')]);
-    enthaelt('ok: Gespeichert. Auf der Seite „Tag“', aussehenMeldung($app, 'l', $antwort));
+    enthaelt('ok: Gespeichert. Springt ein Tag auf Rot, geht die Mail von selbst', aussehenMeldung($app, 'l', $antwort));
+    // {link} im Text: abgelehnt, nichts gespeichert.
+    $antwort = $app->anfrage('l', 'POST', '/admin', ['text' => 'Hier: {link}'] + $felder + ['schutz' => $app->schutz('l', '/admin?seite=einstellungen')]);
+    enthaelt('fehler: Den Link setzt die App selbst', aussehenMeldung($app, 'l', $antwort));
+    gleich(Mail::TEXT_VORGABE, $app->nb()->mailText());
     gleich([MAIL_ABSENDER, MAIL_ELTERN, ''], [$app->nb()->mailAbsender(), $app->nb()->mailVerteiler('eltern'), $app->nb()->mailVerteiler('team')]);
 
-    // Die Seite „Tag“: der Knopf für die Eltern mit dem Link, keiner für das Team.
+    // Die Seite „Tag“ ohne roten Tag: kein Stand, kein Knopf, keine Formulare zum Schreiben einer Mail.
     $tag = $app->anfrage('l', 'GET', '/admin')['text'];
-    enthaelt('<summary>Mail an die Eltern</summary>', $tag);
-    enthaeltNicht('Mail an das Team', $tag);
-    $link = Notbetreuung::linkAnzeige($app->nb()->elternLink(nb_jetzt()->format('Y-m-d'), nb_jetzt()));
-    enthaelt('/l/' . $link, substr($tag, (int) strpos($tag, '<textarea name="text"')), 'Der Link des Tages im Text der Mail');
+    enthaeltNicht('mail_nochmal', $tag);
+    enthaeltNicht('<summary>Mail an die Eltern</summary>', $tag);
 
-    // Senden, das vor dem Senden abgelehnt wird (nie ein echter Server): Team ohne Verteiler,
-    // unbekannter Verteiler, alter Link, leerer Betreff, Umbruch im Betreff.
+    // „Nochmal senden“, das vor dem Senden abgelehnt wird (nie ein echter Server): alter Link, kein Rot;
+    // ein mitgeschickter Betreff oder Text ändert daran nichts.
     $heute = nb_jetzt()->format('Y-m-d');
-    $senden = ['aktion' => 'mail_senden', 'seite' => 'tag', 'an' => 'eltern', 'link_datum' => $heute, 'betreff' => 'Betreff', 'text' => 'Text'];
+    $senden = ['aktion' => 'mail_nochmal', 'seite' => 'tag', 'link_datum' => $heute, 'betreff' => 'Eigener Betreff', 'text' => 'Eigener Text'];
     $faelle = [
-        'Team ohne Verteiler' => [['an' => 'team'], 'fehler: Für das Team ist kein Verteiler eingetragen.'],
-        'Unbekannter Verteiler' => [['an' => 'alle'], 'fehler: Diesen Verteiler gibt es nicht.'],
-        'Fremde Adresse statt Verteiler' => [['an' => 'fremd@example.org'], 'fehler: Diesen Verteiler gibt es nicht.'],
         'Alter Link' => [['link_datum' => nb_tag_weiter($heute, -1)], 'fehler: Dieser Link gilt nicht mehr.'],
-        'Leerer Betreff' => [['betreff' => ''], 'fehler: Schreib bitte einen Betreff.'],
-        'Umbruch im Betreff' => [['betreff' => "Rot\r\nBcc: fremd@example.org"], 'fehler: Der Betreff darf nur eine Zeile haben.'],
-        'Leerer Text' => [['text' => ' '], 'fehler: Schreib bitte einen Text für die Mail.'],
+        'Kein Datum' => [['link_datum' => 'alle'], 'fehler: Dieser Link gilt nicht mehr.'],
+        'Kein Rot' => [[], 'fehler: An diesem Tag ist keine Notbetreuung ausgelöst.'],
+        'Der alte Schritt' => [['aktion' => 'mail_senden', 'an' => 'eltern'], 'fehler: Unbekannter Schritt.'],
     ];
     foreach ($faelle as $was => [$anders, $erwartet]) {
         $antwort = $app->anfrage('l', 'POST', '/admin', $anders + $senden + ['schutz' => $app->schutz('l', '/admin')]);
@@ -619,7 +900,7 @@ test('Durch die Seiten: die Leitung kann den Server nicht setzen, die Technik ke
     mailHilfen();
     $cgi = seitenCgi();
     if ($cgi === null) {
-        echo "        (übersprungen: php-cgi fehlt)\n";
+        uebersprungen('php-cgi fehlt');
         return;
     }
     $app = technikApp($cgi);
@@ -635,8 +916,8 @@ test('Durch die Seiten: die Leitung kann den Server nicht setzen, die Technik ke
     };
     $vorher = $stand();
     $server = ['aktion' => 'mail_server', 'server' => 'fremd.example.org', 'port' => '25', 'art' => 'starttls', 'benutzer' => 'fremd', 'passwort' => 'fremd_erfunden'];
-    $leitung = ['aktion' => 'mail', 'name' => 'Fremd', 'absender' => 'fremd@example.org', 'eltern' => 'fremd@example.org', 'team' => '', 'betreff' => 'B', 'text' => 'T'];
-    $senden = ['aktion' => 'mail_senden', 'an' => 'eltern', 'link_datum' => nb_jetzt()->format('Y-m-d'), 'betreff' => '', 'text' => 'T'];
+    $leitung = ['aktion' => 'mail', 'name' => 'Fremd', 'absender' => 'fremd@example.org', 'eltern' => 'fremd@example.org', 'team' => '', 'text' => 'T', 'abbinder' => 'A'];
+    $senden = ['aktion' => 'mail_nochmal', 'link_datum' => nb_jetzt()->format('Y-m-d')];
 
     // Die Leitung baut die Anfrage der Technik nach: unbekannter Schritt.
     $app->anmelden('l');

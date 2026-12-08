@@ -179,7 +179,9 @@ test('Die Datenbank bekommt keinen neuen Aufbau: Farben, Datenschutz und Verlauf
 
 $cgi = seitenCgi();
 if ($cgi === null) {
-    echo "\nHinweis: php-cgi fehlt, die Seitentests zum Aussehen werden übersprungen.\n";
+    test('Die Seitentests zum Aussehen', static function (): void {
+        uebersprungen('php-cgi fehlt');
+    });
     return;
 }
 

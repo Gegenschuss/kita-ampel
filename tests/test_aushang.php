@@ -23,7 +23,7 @@ function aushangHilfen(): void
     }
 }
 
-const AUSHANG_ADRESSE = 'https://notbetreuung.kita-beispiel.de/';
+const AUSHANG_ADRESSE = 'https://notbetreuung.example/';
 
 /** GF(256) mit x^8 + x^4 + x^3 + x^2 + 1, wie in der Norm; eigener Weg, nicht aus Qr. */
 function aushangMal(int $a, int $b): int
@@ -200,7 +200,7 @@ test('Aushang: ohne Anmeldung nicht erreichbar; für die Leitung A4 mit Kita-Nam
     aushangHilfen();
     $cgi = seitenCgi();
     if ($cgi === null) {
-        echo "        (übersprungen: php-cgi fehlt)\n";
+        uebersprungen('php-cgi fehlt');
         return;
     }
     $app = new SeitenApp($cgi);

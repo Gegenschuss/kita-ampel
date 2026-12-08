@@ -33,15 +33,21 @@ server/einrichten.sh
 Danach ist auf dem Server eingestellt:
 
 - Sicherheits-Updates kommen von selbst; wenn nötig, startet der Server nachts um 03:30 neu.
-- Die Firewall lässt nur SSH, 80 und 443 herein, für IPv4 und IPv6.
+- Die Firewall lässt nur SSH, 80 und 443 (TCP) herein, für IPv4 und IPv6; alles andere bleibt draußen (Vorgabe `deny incoming`), hinaus darf der Server.
 - Die Anmeldung geht nur noch per Schlüssel. Ist für `root` kein Schlüssel hinterlegt, bleibt das Passwort an, damit sich niemand aussperrt.
-- Webserver ist Apache (`mpm_event`, PHP über `php-fpm`, kein `mod_php`). Das Modul `mod_md` holt und erneuert die
+- Webserver ist Apache (`mpm_event`, PHP über `php-fpm`, kein `mod_php`). An sind nur die Module, die die Apps brauchen
+  (Liste `APACHE_MODULE` in `server/remote/server-einrichten.sh`); alle anderen, etwa `status` und `autoindex`, schaltet
+  das Skript aus. Das Modul `mod_md` holt und erneuert die
   HTTPS-Zertifikate bei Let's Encrypt selbst. Ein neues Zertifikat gilt, sobald Apache neu geladen ist: beim ersten Mal
   wartet `app-anlegen.sh` bis zu 2 min darauf, sonst lädt der Timer `apps-apache-neuladen.timer` Apache jede Nacht um
   04:30 neu. Steht `MAIL` in der Ziel-Datei, bekommt Let's Encrypt diese Adresse (`MDContactEmail`), sonst keine.
 - Apache, PHP und alle anderen Pakete kommen aus dem Bereich `main` von Ubuntu; für ihn gibt es Sicherheits-Updates ohne
   Ubuntu Pro. Es wird keine fremde Paketquelle eingetragen. Fehlt ein Paket oder kommt eines nicht aus `main` (das zeigt
-  `apt-cache policy`), bricht das Skript ab, auch schon im Probelauf.
+  `apt-cache policy`), bricht das Skript ab, auch schon im Probelauf. Die einzigen Ausnahmen sind `php8.5-fpm` und
+  `php8.5-intl`: Ubuntu 26.04 hat sie nur in `universe`. Sie kommen aus demselben Quellpaket `php8.5` wie `php8.5-cli`
+  (`main`), Sicherheits-Updates gibt es über `resolute-security`. Das Skript nennt die Ausnahme in seiner Ausgabe; aus
+  `multiverse` oder einer anderen Quelle bricht es auch für diese beiden ab. `unattended-upgrades` spielt mit der Vorgabe
+  von Ubuntu die Sicherheits-Updates aller Bereiche ein, also auch aus `universe`; das Skript schränkt das nicht ein.
 - Jede Nacht um 02:30 werden die Datenbanken nach `/var/backups/apps/` gesichert. Sicherungen, die älter als 30 Tage sind, werden entfernt.
   Ausgenommen ist eine App, deren Code die Datei `keine-nachtsicherung` mitbringt (siehe „Apps ohne nächtliche Sicherung“).
 - Die Zeitzone ist `Europe/Berlin`.
@@ -116,7 +122,9 @@ Was dabei geschieht:
    `privat/kita/` auf dem Mac, lesbar für die App (Dateien 644). Gibt es `privat/kita/` nicht, bleibt der Ordner auf
    dem Server, wie er ist.
 4. Der Code wird nach `/srv/apps/NAME/app/` übertragen: Ordner 755, Dateien 644, Besitzer `root` (Besitzer und Gruppe
-   vom Mac werden nicht mitgenommen).
+   vom Mac werden nicht mitgenommen). Nicht mit kommen `server/`, `tests/`, `docs/`, `kita-beispiel/`, die `*.md` im
+   obersten Ordner und `.gitignore`; liegen sie von früher noch auf dem Server, werden sie dort entfernt. Neue Dateien
+   gelten alle auf einmal am Ende der Übertragung, alte verschwinden erst danach.
 5. PHP wird neu geladen, und die Seite wird aufgerufen. Als Erfolg zählt nur eine Antwort ohne 403, und
    `/robots.txt` muss mit 200 kommen; sonst kann der Webserver den Code nicht lesen, und das Skript bricht mit Hinweis ab.
 
@@ -199,6 +207,7 @@ Die anderen Apps werden dabei nicht angefasst.
 /srv/apps/NAME/kita/      Ordner der Kita: logo.png, kita.txt (kommt beim Einspielen aus privat/kita/)
 /etc/systemd/system/app-NAME-taeglich.{service,timer}   der tägliche Lauf um 04:10
 /var/backups/apps/NAME/   die Sicherungen (mit dem Schalter nur die Kopien vor dem Einspielen, höchstens 2 Tage lang)
+/var/lib/apache2/md/      die HTTPS-Zertifikate aller Apps (mod_md; nicht unter /etc, dort darf Apache nicht schreiben)
 ```
 
 Jede App läuft unter einem eigenen Benutzer `app-NAME` und sieht nur ihren eigenen Ordner.

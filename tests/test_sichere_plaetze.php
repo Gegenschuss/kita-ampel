@@ -217,7 +217,7 @@ test('Einstellungen: das Feld steht auf der Karte „Tag“ und ist mit der eing
 test('Seiten: die Leitung speichert die Zahl je Bereich, 0 geht, 100 und Buchstaben werden abgelehnt, ein neuer Tag rechnet damit', function (): void {
     $cgi = spCgi();
     if ($cgi === null) {
-        echo "        (übersprungen: php-cgi fehlt)\n";
+        uebersprungen('php-cgi fehlt');
         return;
     }
     $app = new SeitenApp($cgi);

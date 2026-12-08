@@ -153,8 +153,11 @@ test('Wieder öffnen: ein gesperrter Tag geht auch nach der Schließzeit wieder 
     gleich('offen', (string) $nb->tagNachId($tag)['status']);
     gleich(0.0, array_sum(alleZaehler($nb)));
 
-    // Offen heißt offen: Eltern können wieder ändern.
-    $nb->schritt($tag, $sichere[0], 'abgabe', 'eltern', zeit('2026-12-03 09:00'));
+    // Offen, aber vorbei: Eltern ändern nur Tage ab heute, die Leitung ändert ihn weiter.
+    wirft(static function () use ($nb, $tag, $sichere): void {
+        $nb->schritt($tag, $sichere[0], 'abgabe', 'eltern', zeit('2026-12-03 09:00'));
+    }, 'Eltern am Tag danach');
+    $nb->schritt($tag, $sichere[0], 'abgabe', 'leitung', zeit('2026-12-03 09:00'));
 
     gleich(1, $nb->schliessen(zeit('2026-12-03 18:00')), 'zur nächsten Schließzeit schließt er von selbst');
     gleich('geschlossen', (string) $nb->tagNachId($tag)['status']);

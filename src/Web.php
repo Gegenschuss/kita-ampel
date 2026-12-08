@@ -49,13 +49,18 @@ final class Web
             $jetzt = nb_jetzt();
             if (!$nb->adminPasswortGesetzt() || !$nb->technikPasswortGesetzt()) {
                 $env = nb_env_lesen(nb_env_datei());
+                // Die Regeln für neue Passwörter gelten auch hier; ein abgelehntes steht nur in error_log.
                 $erstes = $env['ADMIN_PASSWORT'] ?? '';
-                if (!$nb->adminPasswortGesetzt() && strlen($erstes) >= Notbetreuung::ADMIN_PASSWORT_MIN && strlen($erstes) <= 200) {
-                    $nb->setzeAdminPasswort($erstes);
+                if (!$nb->adminPasswortGesetzt() && $erstes !== '') {
+                    try {
+                        $nb->setzeAdminPasswort($erstes);
+                    } catch (Hinweis $e) {
+                        error_log('Notbetreuung: ADMIN_PASSWORT nicht übernommen: ' . $e->getMessage());
+                    }
                 }
                 // Das erste Passwort der Technik, auf demselben Weg.
                 $technik = $env['TECHNIK_PASSWORT'] ?? '';
-                if (!$nb->technikPasswortGesetzt() && strlen($technik) >= Notbetreuung::TECHNIK_PASSWORT_MIN && strlen($technik) <= 200) {
+                if (!$nb->technikPasswortGesetzt() && $technik !== '') {
                     try {
                         $nb->setzeTechnikPasswort($technik);
                     } catch (Hinweis $e) {
@@ -232,6 +237,11 @@ final class Web
         header('X-Content-Type-Options: nosniff');
         header('X-Frame-Options: DENY');
         header('Cache-Control: no-store');
+        // Nur über HTTPS: der Browser nimmt ein Jahr lang nur noch HTTPS für diese Adresse.
+        // Ohne includeSubDomains, die App weiß nichts über andere Adressen derselben Domain.
+        if (self::httpsAnfrage()) {
+            header('Strict-Transport-Security: max-age=31536000');
+        }
     }
 
     private function verteilen(): void
@@ -339,6 +349,11 @@ final class Web
 
     private function https(): bool
     {
+        return self::httpsAnfrage();
+    }
+
+    private static function httpsAnfrage(): bool
+    {
         $https = $_SERVER['HTTPS'] ?? '';
         return is_string($https) && $https !== '' && strtolower($https) !== 'off';
     }
@@ -386,14 +401,15 @@ final class Web
      * Die Kennung erst dort anlegen, wo ein Formular sie braucht: auf der
      * Eltern-Seite mit Zugang, beim Öffnen eines gültigen Links, auf den Seiten
      * und Anmelde-Seiten von Leitung und Technik. Ein Browser, der sie schon
-     * hat, behält sie.
+     * hat, behält sie; ihr Cookie läuft dann wieder KEKS_TAGE ab heute. So bleibt ein
+     * Gerät, das regelmäßig kommt, bekannt (Gesamtbremse) und behält den Formular-Schutz.
      */
     private function geraetSichern(): void
     {
         if ($this->geraet === '') {
             $this->geraet = bin2hex(random_bytes(16));
-            $this->keksSetzen('nb_g', $this->geraet, self::KEKS_TAGE);
         }
+        $this->keksSetzen('nb_g', $this->geraet, self::KEKS_TAGE);
     }
 
     private function siegel(string $was): string
@@ -401,10 +417,18 @@ final class Web
         return hash_hmac('sha256', $was, $this->geheim);
     }
 
-    /** Formular-Schutz: Wert, der in jedem Formular mitgeschickt wird. */
+    /**
+     * Formular-Schutz: Wert, der in jedem Formular mitgeschickt wird. Er hängt an der
+     * Kennung des Browsers (nb_g) und, wo der Browser eine Anmeldung mitschickt (nb_a
+     * unter /admin, nb_t unter /technik), auch an ihr. Eine fremde Seite, die dem Browser
+     * ein eigenes nb_g unterschiebt (etwa von einer Nachbar-Adresse derselben Domain),
+     * kennt die Anmeldung nicht und kann für Leitung und Technik nichts abschicken.
+     * Ohne Anmeldung bleibt der Wert wie bisher; die Kennung des Browsers bleibt dieselbe.
+     */
     public function formularSchutz(): string
     {
-        return $this->siegel('formular|' . $this->geraet);
+        $sitzung = $this->keks('nb_a') . '|' . $this->keks(self::TECHNIK_KEKS);
+        return $this->siegel('formular|' . $this->geraet . ($sitzung !== '|' ? '|' . hash('sha256', $sitzung) : ''));
     }
 
     private function schutzStimmt(): bool
@@ -1374,10 +1398,25 @@ final class Web
         return $eingaben;
     }
 
+    /**
+     * Eine Platzzahl aus dem Formular: nur Ziffern (höchstens drei), sonst eine Meldung.
+     * So wird „1e1“ nicht still zu 10 und „4a“ nicht zu 4; den Bereich prüft dann die App.
+     */
+    private function platzZahl(string $feld): int
+    {
+        $wert = $this->p($feld);
+        if (preg_match('/^\d{1,3}$/', $wert) !== 1) {
+            throw new Hinweis('Gib die Plätze bitte als ganze Zahl an, zum Beispiel 12.');
+        }
+        return (int) $wert;
+    }
+
     /** Führt einen Schritt der Leitung aus und gibt die Erfolgsmeldung zurück. */
     private function adminSchritt(string $aktion, string $datum): string
     {
         $nb = $this->nb;
+        // Für den Link in der Mail bei Rot: die Adresse, unter der die angemeldete Leitung die App aufruft.
+        $nb->setzeAdresse($this->basisAdresse());
         switch ($aktion) {
             case 'ausloesen':
                 if ($datum === '') {
@@ -1393,11 +1432,17 @@ final class Web
                 if ($this->p('bis_zeit') !== '') {
                     $bis = ($this->p('bis_datum') !== '' ? $this->p('bis_datum') : $this->jetzt->format('Y-m-d')) . ' ' . $this->p('bis_zeit');
                 }
+                $plaetze = $this->platzZahl('plaetze');
                 // Mit „Rot bis“ ein Zeitraum: Tag für Tag, ohne Samstag und Sonntag und ohne schon rote Tage.
-                $bisTag = nb_datum_gueltig($this->p('bis_tag')) ? $this->p('bis_tag') : '';
+                // Leer = nur dieser Tag; ein Wert, der kein Datum ist, wird nicht still übergangen.
+                $bisTag = $this->p('bis_tag');
+                if ($bisTag !== '' && !nb_datum_gueltig($bisTag)) {
+                    throw new Hinweis('„Rot bis“ ist kein gültiges Datum. Wähl es bitte im Kalender aus oder lass das Feld leer.');
+                }
                 $zeitraum = '';
+                $ntfyDatum = $datum;
                 if ($bisTag !== '' && $bisTag !== $datum) {
-                    $ergebnis = $nb->zeitraumAusloesen($datum, $bisTag, $bereich, (int) $this->p('plaetze'), $this->jetzt, $bis, $this->p('abholen'));
+                    $ergebnis = $nb->zeitraumAusloesen($datum, $bisTag, $bereich, $plaetze, $this->jetzt, $bis, $this->p('abholen'));
                     $angelegt = $ergebnis['angelegt'];
                     $tagId = (int) ((array) $nb->tag($angelegt[0], $bereich))['id'];
                     $zeitraum = ' Rot an ' . count($angelegt) . (count($angelegt) === 1 ? ' Tag' : ' Tagen') . ': '
@@ -1405,17 +1450,24 @@ final class Web
                         . (count($ergebnis['schon']) > 0 ? ' Schon rot und übersprungen: ' . implode(', ', array_map('nb_datum_kurz', $ergebnis['schon'])) . '.' : '')
                         . ' Samstag und Sonntag sind ausgelassen. Jeder Tag hat seine eigene Liste.';
                     $datum = $angelegt[0];
+                    // Die Mitteilung ging für den ersten noch nicht gemeldeten Tag (oder für keinen).
+                    $ntfyDatum = $ergebnis['ntfy'] ?? $datum;
                 } else {
-                    $tagId = $nb->ausloesen($datum, $bereich, (int) $this->p('plaetze'), $this->jetzt, $bis, true, $this->p('abholen'));
+                    $tagId = $nb->ausloesen($datum, $bereich, $plaetze, $this->jetzt, $bis, true, $this->p('abholen'));
                 }
                 $tag = (array) $nb->tagNachId($tagId);
                 // Ist Ntfy an: ob die Mitteilung für diesen Tag rausging.
                 $ntfy = '';
-                $stand = $nb->ntfyAn() ? $nb->ntfyStandAm($datum) : null;
+                $stand = $nb->ntfyAn() ? $nb->ntfyStandAm($ntfyDatum) : null;
                 if ($stand !== null) {
                     $ntfy = $stand['stand'] === 'gesendet'
                         ? ' Die Mitteilung über Ntfy ist gesendet.'
                         : ' Die Mitteilung über Ntfy ist nicht gesendet; den Fehler sieht die Technik.';
+                }
+                // Gehen Mails an die Verteiler: ob sie raus sind oder auf den Link warten.
+                $mail = $nb->mailVerteilerBereit() !== [] ? $nb->mailStandAm($datum) : null;
+                if ($mail !== null) {
+                    $ntfy .= ' ' . Ansicht::mailStandSatz($mail, $this->jetzt);
                 }
                 if ($nb->anmeldenLaeuft($tag)) {
                     return nb_bereich_name($bereich) . ' ist ausgelöst.' . self::sicherSatz($nb, $tag) . ' Für die freien Plätze können sich die Eltern bis '
@@ -1446,7 +1498,7 @@ final class Web
                     ? 'Gelb ist vorgemerkt. Die Eltern sehen weiter Rot, solange die Notbetreuung ausgelöst ist.'
                     : 'Die Ampel steht für die Eltern auf Gelb.';
             case 'plaetze':
-                $plaetze = (int) $this->p('plaetze');
+                $plaetze = $this->platzZahl('plaetze');
                 $weg = $nb->plaetzeAendern((int) $this->p('tag_id'), $plaetze, $this->p('lage'), $this->jetzt);
                 if ($weg === []) {
                     return 'Die Platzzahl ist geändert.';
@@ -1556,6 +1608,16 @@ final class Web
                 }
                 $nb->kindLoeschen((int) $this->p('id'));
                 return 'Das Kind ist ganz gelöscht.';
+            case 'ausgetragene_loeschen':
+                if ($this->p('sicher') !== '1') {
+                    throw new Hinweis('Setze bitte das Häkchen, wenn du alle ausgetragenen Kinder ganz löschen willst.');
+                }
+                $ergebnis = $nb->ausgetrageneLoeschen();
+                $zahl = count($ergebnis['geloescht']);
+                return ($zahl === 1 ? '1 ausgetragenes Kind ist' : $zahl . ' ausgetragene Kinder sind') . ' ganz gelöscht.'
+                    . (count($ergebnis['geblieben']) > 0
+                        ? ' Geblieben, weil sie noch bei einem Tag stehen, der nicht geschlossen ist: ' . implode(', ', $ergebnis['geblieben']) . '.'
+                        : '');
             case 'import':
                 $ergebnis = $nb->importieren($this->p('liste'));
                 $text = $ergebnis['neu'] . ' Kinder neu, ' . $ergebnis['vorhanden'] . ' schon vorhanden, '
@@ -1571,7 +1633,8 @@ final class Web
                 }
                 return $text;
             case 'abwesend_neu':
-                $nb->abwesenheitAnlegen((int) $this->p('kind_id'), $this->p('von'), $this->p('bis') !== '' ? $this->p('bis') : $this->p('von'), $this->p('grund'));
+                // Ohne Grund: ein mitgeschicktes Feld „grund“ wird überlesen (die Seite „Datenschutz“ sagt „ohne Grund“).
+                $nb->abwesenheitAnlegen((int) $this->p('kind_id'), $this->p('von'), $this->p('bis') !== '' ? $this->p('bis') : $this->p('von'), 'abwesend');
                 return 'Die Abwesenheit ist eingetragen.';
             case 'abwesend_setzen':
                 $nb->abwesenheitSetzen((int) $this->p('kind_id'), $this->p('von'), $this->p('bis'), $this->p('art'));
@@ -1593,12 +1656,17 @@ final class Web
                         $sicherNeu[$bereich] = $this->sicherZahl('sichere_' . $bereich, 'Gib bei den sicheren Plätzen für ' . $name . ' bitte eine Zahl zwischen 0 und 99 an.');
                     }
                 }
-                foreach ($sicherNeu as $bereich => $zahl) {
-                    $nb->setzeSicherePlaetze($bereich, $zahl);
-                }
-                $nb->setzeSchliesszeit($this->p('schliesszeit'));
-                $nb->setzeVorgabePlaetze('U3', (int) $this->p('plaetze_U3'));
-                $nb->setzeVorgabePlaetze('UE3', (int) $this->p('plaetze_UE3'));
+                $vorgabe = ['U3' => $this->platzZahl('plaetze_U3'), 'UE3' => $this->platzZahl('plaetze_UE3')];
+                // Alles in einem Zug: lehnt eine Prüfung ab, bleibt alles, wie es war.
+                $nb->schreiben(function () use ($nb, $sicherNeu, $vorgabe): void {
+                    foreach ($sicherNeu as $bereich => $zahl) {
+                        $nb->setzeSicherePlaetze($bereich, $zahl);
+                    }
+                    $nb->setzeSchliesszeit($this->p('schliesszeit'));
+                    foreach ($vorgabe as $bereich => $zahl) {
+                        $nb->setzeVorgabePlaetze($bereich, $zahl);
+                    }
+                });
                 $sicherJetzt = [];
                 foreach (NB_BEREICHE as $bereich => $name) {
                     $sicherJetzt[$bereich] = $nb->sicherePlaetze($bereich);
@@ -1609,7 +1677,8 @@ final class Web
                 return 'Die Einstellungen sind gespeichert. Die neue Zahl der sicheren Plätze gilt ab dem nächsten Auslösen; '
                     . 'Tage, die schon ausgelöst sind, behalten ihre sicheren Plätze.';
             case 'vergabe':
-                $nb->setzeVergabe($this->p('art'), (int) $this->p('minuten'));
+                // Ohne Auswahl bei „Anmelden bis“ (ältere Seite) bleibt sie, wie sie ist.
+                $nb->setzeVergabe($this->p('art'), (int) $this->p('minuten'), $this->p('anmelden_art') === '' ? null : $this->p('anmelden_art'), $this->p('uhrzeit'));
                 return 'Gespeichert. Das gilt ab dem nächsten Auslösen; Tage, die schon ausgelöst sind, bleiben, wie sie sind.';
             case 'link_erneuern':
                 // Neuer Link für heute oder morgen; der alte gilt sofort nicht mehr.
@@ -1644,21 +1713,12 @@ final class Web
                     ? 'Gespeichert. Springt die Ampel auf Rot, geht einmal am Tag dein Text über Ntfy raus.'
                     : 'Gespeichert. Ntfy ist ausgeschaltet, es geht nichts raus.';
             case 'mail':
-                $nb->setzeMailLeitung($this->p('name'), $this->p('absender'), $this->p('eltern'), $this->p('team'), $this->p('betreff'), $this->p('text'), $this->jetzt);
-                return 'Gespeichert. Auf der Seite „Tag“ stehen die Knöpfe für die Mail bei jedem Verteiler, den du eingetragen hast.';
-            case 'mail_senden':
-                // Nur an einen der zwei Verteiler, nur mit dem Link für heute oder morgen.
-                $an = $this->p('an');
-                if (!isset(Mail::VERTEILER[$an])) {
-                    throw new Hinweis('Diesen Verteiler gibt es nicht.');
-                }
-                $heute = $this->jetzt->format('Y-m-d');
-                $fuer = $this->p('link_datum');
-                if ($fuer !== $heute && $fuer !== nb_tag_weiter($heute, 1)) {
-                    throw new Hinweis('Dieser Link gilt nicht mehr. Lade die Seite bitte neu.');
-                }
-                $nb->mailSenden($an, $this->p('betreff'), $this->p('text'), $this->jetzt);
-                return 'Die Mail an ' . Mail::VERTEILER[$an] . ' ist gesendet (an ' . $nb->mailVerteiler($an) . ').';
+                $nb->setzeMailLeitung($this->p('name'), $this->p('absender'), $this->p('eltern'), $this->p('team'), $this->p('text'), $this->p('abbinder'), $this->jetzt);
+                return 'Gespeichert. Springt ein Tag auf Rot, geht die Mail von selbst an jeden Verteiler, den du eingetragen hast.';
+            case 'mail_nochmal':
+                // Dieselbe feste Mail noch einmal, nur mit dem Link für heute oder morgen.
+                $nb->mailNochmal($this->p('link_datum'), $this->jetzt);
+                return 'Die Mail ist noch einmal gesendet.';
             case 'namen_verstecken':
                 $an = $this->p('an') === '1';
                 $nb->setzeNamenVerstecken($an);
@@ -1666,9 +1726,7 @@ final class Web
                     ? 'Die Namen auf der Eltern-Seite sind jetzt versteckt. Eltern sehen nur die Zahlen und tippen den Vornamen ihres Kindes ein.'
                     : 'Die Namen auf der Eltern-Seite sind wieder zu sehen.';
             case 'admin_passwort':
-                if (!$nb->adminPasswortStimmt($this->p('alt'))) {
-                    throw new Hinweis('Das bisherige Passwort stimmt nicht.');
-                }
+                $this->bisherigesPasswortPruefen('admin', [$nb, 'adminPasswortStimmt']);
                 if ($this->p('neu') !== $this->p('neu2')) {
                     throw new Hinweis('Die beiden neuen Eingaben sind nicht gleich.');
                 }
@@ -1679,6 +1737,24 @@ final class Web
                 throw new Hinweis('Unbekannter Schritt.');
         }
     }
+
+    /**
+     * Beim Ändern des eigenen Passworts das bisherige prüfen, mit derselben Bremse je IP wie
+     * die Anmeldung ($art 'admin' oder 'technik'): gebremst wird keins geprüft, ein falsches zählt mit.
+     */
+    private function bisherigesPasswortPruefen(string $art, callable $stimmt): void
+    {
+        $zeit = time();
+        if ($this->nb->gebremst($art, $this->ip(), $zeit)) {
+            throw new Hinweis(self::PASSWORT_GEBREMST_SATZ);
+        }
+        if (!$stimmt($this->p('alt'))) {
+            $this->nb->fehlversuch($art, $this->ip(), $zeit);
+            throw new Hinweis('Das bisherige Passwort stimmt nicht.');
+        }
+    }
+
+    public const PASSWORT_GEBREMST_SATZ = 'Zu viele falsche Versuche. Versuch es bitte später noch einmal, frühestens in einer Viertelstunde.';
 
     // ------------------------------------------------------------- Technik
     //
@@ -1829,9 +1905,7 @@ final class Web
                 $this->nb->leitungPasswortNeu($this->p('neu'), $this->jetzt);
                 return 'Das Passwort der Leitung ist neu gesetzt. Das alte gilt nicht mehr, alle Geräte der Leitung sind abgemeldet. Du bleibst angemeldet.';
             case 'technik_passwort':
-                if (!$this->nb->technikPasswortStimmt($this->p('alt'))) {
-                    throw new Hinweis('Das bisherige Passwort stimmt nicht.');
-                }
+                $this->bisherigesPasswortPruefen('technik', [$this->nb, 'technikPasswortStimmt']);
                 if ($this->p('neu') !== $this->p('neu2')) {
                     throw new Hinweis('Die beiden neuen Eingaben sind nicht gleich.');
                 }

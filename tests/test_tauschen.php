@@ -513,7 +513,7 @@ function tauschMein(string $text): string
 test('Seiten: Anbieten mit Rückfrage, das andere Gerät sieht es an beiden Tagen und nimmt mit Rückfrage an; fremde Geräte und Anfragen ohne Schutz ändern nichts', function (): void {
     $cgi = tauschCgi();
     if ($cgi === null) {
-        echo "        (übersprungen: php-cgi fehlt)\n";
+        uebersprungen('php-cgi fehlt');
         return;
     }
     $s = tauschSeiten($cgi);
@@ -615,7 +615,7 @@ test('Seiten: Anbieten mit Rückfrage, das andere Gerät sieht es an beiden Tage
 test('Seiten: Namen versteckt: Tag aus der Auswahl, Vorname und Gruppe eintippen, keine Nummer, keine Liste anderer Kinder', function (): void {
     $cgi = tauschCgi();
     if ($cgi === null) {
-        echo "        (übersprungen: php-cgi fehlt)\n";
+        uebersprungen('php-cgi fehlt');
         return;
     }
     $s = tauschSeiten($cgi, true);

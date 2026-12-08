@@ -27,7 +27,7 @@ while [ $# -gt 0 ]; do
       shift
       ;;
     -h | --help)
-      sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'
+      hilfe "$0"
       exit 0
       ;;
     *) abbruch "Unbekannte Angabe: $1 (Hilfe: --help)" ;;
@@ -42,7 +42,9 @@ lies_ziel "$ZIEL_DATEI"
 pruefe_ziel
 
 # Startet ein Skript aus server/remote/ auf dem Server. Es wird über die
-# Verbindung gereicht und dort nicht abgelegt.
+# Verbindung gereicht und dort nicht abgelegt. Die Skripte dort fassen ihren Ablauf
+# in haupt() und starten ihn erst in der letzten Zeile: Reißt die Verbindung ab,
+# läuft nichts davon.
 auf_dem_server() {
   local skript="$1"
   shift

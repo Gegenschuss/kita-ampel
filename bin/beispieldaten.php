@@ -4,8 +4,9 @@
 // Legt die Gruppen Eulen und Igel (U3) und Füchse (Ü3) an. Läuft nur, solange
 // noch keine Kinder in der Datenbank stehen, damit nichts überschrieben wird.
 //
-// Alle Namen sind erfunden und mit Absicht keine Vornamen (Pflanzen), damit
-// keiner zufällig der Name eines echten Kindes ist.
+// Die Namen sind gewöhnliche Vornamen, wie sie in vielen Kitas vorkommen.
+// Erfunden ist die Zuordnung: die Kinder, ihre Gruppen und alles, was die Demo
+// mit ihnen spielt, gibt es so nicht.
 
 declare(strict_types=1);
 
@@ -25,54 +26,54 @@ if (count($nb->kinder(null, false)) > 0) {
 
 $liste = <<<'LISTE'
 ## Eulen (U3)
-- Ahorn
-- Birke
-- Mohn; K.
-- Mohn; T.
-- Distel
-- Efeu
-- Farn
-- Ginster
-- Hasel
-- Kiefer
+- Anna
+- Ben
+- Emma; K.
+- Emma; T.
+- Fine
+- Hanna
+- Jonas
+- Lea
+- Leon
+- Mia
 
 ## Igel (U3)
-- Lärche
-- Moos
-- Nelke
-- Pappel
-- Quitte
-- Raps
-- Salbei
-- Tanne
-- Ulme
+- Noah
+- Clara
+- Paul
+- Lina
+- Felix
+- Ida
+- Jannik
+- Marie
+- Elias
 
 ## Füchse (Ü3)
-- Buche
-- Clematis
-- Dill
-- Eibe
-- Fichte
-- Holunder
-- Kastanie
-- Kerbel
-- Kresse
-- Lavendel
-- Minze
-- Orchidee
-- Primel
-- Schilf
-- Thymian
-- Veilchen
-- Wacholder
-- Weide
-- Zeder
-- Zimt
+- Emil
+- Frieda
+- Henri
+- Greta
+- Jakob
+- Lotta
+- Karl
+- Mila
+- Luis
+- Nils
+- Matteo
+- Oskar
+- Romy
+- Samuel
+- Sophie
+- Tom
+- Wilma
+- Anton
+- Zoe
+- Juna
 LISTE;
 
 $ergebnis = $nb->importieren($liste);
 
-echo $ergebnis['neu'] . ' Kinder in ' . $ergebnis['gruppen'] . " Gruppen angelegt (erfundene Namen).\n";
+echo $ergebnis['neu'] . ' Kinder in ' . $ergebnis['gruppen'] . " Gruppen angelegt (Beispiel-Namen).\n";
 foreach ($ergebnis['fehler'] as $fehler) {
     echo 'Nicht verstanden: ' . $fehler . "\n";
 }
