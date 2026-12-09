@@ -293,6 +293,71 @@ server/einrichten.sh --nur-app --ziel privat/ziel-andere-app.env
 
 Die anderen Apps werden dabei nicht angefasst.
 
+## Umzug auf einen neuen Server
+
+Eine Checkliste für den Tag, an dem die App auf einen neuen Server zieht, in dieser Reihenfolge. Bei jedem Schritt
+steht, wer ihn macht. Der Agent arbeitet nur im Chat-Lauf und nur über `agent_server.py` (siehe „Über
+agent_server.py“); `SERVER` ist der Name des neuen Servers beim Starter (`agent_server.py list`), `NAME` der Name der
+App. Jeder Schritt des Agenten läuft zuerst mit `--probe`, der echte Lauf erst, wenn der Probelauf sauber ist. Den
+alten Server erst abschalten, wenn der neue läuft und geprüft ist (letzter Punkt der Liste).
+
+- [ ] **Betreiber:** Den Server beim Anbieter anlegen (Ubuntu 26.04, siehe „Noch nie gelaufen“) und den öffentlichen
+  Schlüssel des Agenten für `root` eintragen.
+- [ ] **Betreiber:** Das DNS der Adresse der App auf den neuen Server zeigen lassen. Ohne das gibt es kein
+  HTTPS-Zertifikat (siehe „Voraussetzungen“); früh erledigen, weil die Änderung Zeit braucht.
+- [ ] **Betreiber:** Die Ziel-Datei in `privat/` anpassen (Muster: `server/ziel.beispiel.env`), mit `MAIL`. Der Agent
+  liest die Ziel-Datei nicht, weil sie eine Env-Datei ist; `NAME`, die Adresse und `MAIL` nennt der Betreiber ihm im Chat.
+- [ ] **Betreiber:** Den Server in den Einstellungen des Agenten unter „Server-Zugang“ auf der Stufe „Einrichten“
+  eintragen.
+- [ ] **Agent (im Chat-Lauf):** Den Server einrichten (was dabei eingestellt wird: „Einmal: Server einrichten“):
+
+  ```bash
+  agent_server.py SERVER -- bash -s -- --mail MAIL --probe < server/remote/server-einrichten.sh
+  ```
+
+  Danach derselbe Befehl ohne `--probe`.
+- [ ] **Agent (im Chat-Lauf):** Die App anlegen. Der echte Lauf wartet bis zu 2 min auf das HTTPS-Zertifikat:
+
+  ```bash
+  agent_server.py SERVER -- bash -s -- --name NAME --domain DOMAIN --probe < server/remote/app-anlegen.sh
+  ```
+
+  Danach derselbe Befehl ohne `--probe`.
+- [ ] **Agent (im Chat-Lauf):** Den Betriebs-Benutzer anlegen (eigene Aufgabe „Betriebs-Benutzer“; die Anleitung kommt
+  mit ihr in diese Datei).
+- [ ] **Betreiber:** Die Passwörter in `/srv/apps/NAME/config/env` am Server schreiben (siehe „Einmal je App: die ersten
+  Passwörter“). Sie gehören nicht in den Chat.
+- [ ] **Agent (im Chat-Lauf):** Die App einspielen, in den Schritten aus „Über agent_server.py“: zuerst
+  `server/einspielen.sh --agent SERVER --app NAME --domain DOMAIN --nur-paket`, dann die genannten Befehle
+  `agent_server.py SERVER put …` und `agent_server.py SERVER -- bash -s -- … < server/remote/paket-einspielen.sh`,
+  das Skript am Server zuerst mit `--probe`.
+- [ ] **Agent (im Chat-Lauf):** Die Seite prüfen:
+  `server/einspielen.sh --agent SERVER --app NAME --domain DOMAIN --nur-pruefen`, danach
+  `rm -f .einspielen/einspielen-NAME.tar.gz`. Leitung und Technik melden sich gleich danach je einmal an (siehe
+  „Gleich danach einmal anmelden“ unter „Einmal je App: die ersten Passwörter“).
+- [ ] **Betreiber:** Liegen auf dem alten Server schon echte Daten, kommen sie jetzt herüber. Dafür gibt es noch kein
+  Verfahren (siehe „Noch nie gelaufen“).
+- [ ] **Betreiber:** Das Backup beim Anbieter von Hand einschalten (siehe „Apps ohne nächtliche Sicherung“).
+- [ ] **Agent (im Chat-Lauf), nur nach einer Karte:** Den Schlüssel des Agenten bei `root` entfernen. Erst wenn der
+  Betriebs-Benutzer läuft.
+- [ ] **Betreiber:** Den Server in den Einstellungen des Agenten auf die Stufe „Betrieb“ stellen.
+- [ ] **Betreiber:** Erst jetzt, wenn der neue Server läuft und geprüft ist, den alten Server abschalten.
+
+### Noch nie gelaufen
+
+Diese drei Punkte sind bisher auf keinem Server geprüft:
+
+1. **HTTPS-Zertifikat:** Auf `ampel` gibt es bewusst keins (siehe „Testserver ohne Zertifikat“). Auf dem neuen
+   Server holt `mod_md` zum ersten Mal echt eins. Vorher muss das DNS stimmen und `MAIL` gesetzt sein. Kommt in 2 min keins, nennt `app-anlegen.sh` die letzte Zeile zur Adresse aus
+   `/var/log/apache2/error.log` (siehe „Einmal: Server einrichten“).
+2. **Andere Ubuntu-Version:** Die Skripte sind auf Ubuntu 26.04 und PHP 8.5 abgestimmt. Auf einer anderen Version
+   warnt `server-einrichten.sh`, und die Paket-Prüfung kann abbrechen, weil die Pakete und die Ausnahmen `php8.5-fpm`
+   und `php8.5-intl` fest auf PHP 8.5 stehen.
+3. **Echte Daten umziehen:** Dafür gibt es kein Skript. Liegen beim Wechsel schon echte Daten auf dem alten Server,
+   kommt der Schritt oben dazu. Der nächstliegende Weg ist „Eine Sicherung zurückholen“: eine Sicherung des alten
+   Servers auf dem neuen einspielen. Wie die Sicherung vom alten auf den neuen Server kommt, ist nicht geprüft; ein
+   Skript dafür wäre eine eigene Aufgabe.
+
 ## Aufbau auf dem Server
 
 ```text
