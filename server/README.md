@@ -63,7 +63,9 @@ Danach ist auf dem Server eingestellt:
   Ausgenommen ist eine App, deren Code die Datei `keine-nachtsicherung` mitbringt (siehe „Apps ohne nächtliche Sicherung“).
 - Die Zeitzone ist `Europe/Berlin`.
 - Je App eine Datei `/etc/apache2/sites-available/app-NAME.conf`: Im Netz ist nur `public/`, HTTP leitet auf HTTPS um,
-  HSTS ist an, eine fremde Adresse im Host-Kopf bekommt 403. Ein Zugriffsprotokoll gibt es nicht (es würde die
+  HSTS ist an, `X-Content-Type-Options: nosniff` gilt auch für die festen Dateien (CSS, JS, `robots.txt`), die Apache
+  ohne PHP ausliefert (je genau einmal, auch wenn die App sie selbst sendet), eine fremde Adresse im Host-Kopf bekommt
+  403. Ein Zugriffsprotokoll gibt es nicht (es würde die
   IP-Adressen speichern); Fehler von Apache stehen in `/var/log/apache2/error.log`, das Ubuntu nach 14 Tagen löscht.
 - Apache gibt langsamen Verbindungen Fristen (TLS-Handschlag und Kopfzeilen je 10 s, Inhalt einer Anfrage 30 s, auf eine
   Antwort höchstens 2 min). Je App nimmt Apache Anfragen bis 2 MB an (`ANFRAGE_MB` in `server/remote/app-anlegen.sh`),
@@ -223,8 +225,8 @@ nehmen die Option über `agent_server.py ampel -- bash -s -- … --ohne-zertifik
 
 - `MAIL` (`--mail`) ist nicht Pflicht. Fehlt sie, steht in `apps.conf` keine Zeile `MDContactEmail`.
 - `app-anlegen.sh` schreibt die Seite der App nur für Port 80: kein `MDomain`, keine Umleitung auf HTTPS, kein
-  `*:443`, kein HSTS. Es wartet auf kein Zertifikat und prüft keins. Der Rest der Seite (nur `public/`, fremde Adresse
-  im Host-Kopf 403, PHP über den eigenen Bereich, 2 MB) ist derselbe wie mit HTTPS.
+  `*:443`, kein HSTS. Es wartet auf kein Zertifikat und prüft keins. Der Rest der Seite (nur `public/`, `nosniff`,
+  fremde Adresse im Host-Kopf 403, PHP über den eigenen Bereich, 2 MB) ist derselbe wie mit HTTPS.
 - `einspielen.sh` prüft `http://DOMAIN/` und `http://DOMAIN/robots.txt` statt `https://`. Leitet `robots.txt` um, hat
   die App am Server noch die Seite mit HTTPS; `server/einrichten.sh --nur-app --ohne-zertifikat` schreibt sie neu.
 - Die App selbst kommt mit HTTP zurecht: Das Sitzungs-Cookie ist nur über HTTPS `Secure`, HSTS sendet sie nur über HTTPS.

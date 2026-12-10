@@ -1102,6 +1102,14 @@ pruefe "Apache: kein eigenes Zertifikat (mod_md, kein Certbot)" enthaelt_nicht "
 pruefe "Apache: HSTS" enthaelt "$SEITE" '^	Header always set Strict-Transport-Security "max-age=[0-9]{8,}"$'
 pruefe "Apache: HSTS nur einmal (die der App wird ersetzt, nicht ergänzt)" \
   bash -c '[ "$(grep -c "Strict-Transport-Security" "$1")" -eq 2 ] && grep -q "^	Header onsuccess unset Strict-Transport-Security$" "$1" && ! grep -Eq "Header (always )?(add|append|merge) Strict" "$1"' _ "$SEITE"
+# nosniff auch für die festen Dateien in public/ (CSS, JS, robots.txt), die Apache ohne PHP ausliefert.
+# Die App sendet die Kopfzeile auch: Sie soll genau einmal ankommen (ersetzt, nicht ergänzt).
+nosniff_pruefen() {
+  pruefe "Apache ($2): nosniff für jede Datei" enthaelt "$1" '^	Header always set X-Content-Type-Options "nosniff"$'
+  pruefe "Apache ($2): nosniff nur einmal (die der App wird ersetzt, nicht ergänzt)" \
+    bash -c '[ "$(grep -c "X-Content-Type-Options" "$1")" -eq 2 ] && grep -q "^	Header onsuccess unset X-Content-Type-Options$" "$1" && ! grep -Eq "Header (always )?(add|append|merge) X-Content" "$1"' _ "$1"
+}
+nosniff_pruefen "$SEITE" "mit HTTPS"
 pruefe "Apache: im Netz nur public/" enthaelt "$SEITE" '^	DocumentRoot /srv/apps/beispiel-app/app/public$'
 pruefe "Apache: Rechte nur für public/" [ "$(grep -c 'Require all granted' "$SEITE")" = 1 ]
 pruefe "Apache: der Ordner-Abschnitt ist public/" enthaelt "$SEITE" '^	<Directory /srv/apps/beispiel-app/app/public>$'
@@ -1215,6 +1223,7 @@ pruefe "ohne Zertifikat: die Seite sagt, dass sie nur für Testdaten ist" enthae
 # Ab „Nur diese Adresse“ sind beide Seiten gleich: Host-Kopf, public/, PHP, Grenzen.
 pruefe "ohne Zertifikat: dieselben Regeln wie mit HTTPS (Host-Kopf, public/, PHP, 2 MB)" \
   bash -c 'diff <(sed -n "/# Nur diese Adresse/,\$p" "$1") <(sed -n "/# Nur diese Adresse/,\$p" "$2") >/dev/null && grep -q "^	DocumentRoot /srv/apps/beispiel-app/app/public$" "$2" && grep -q "^	LimitRequestBody 2097152$" "$2"' _ "$SEITE" "$SEITE_HTTP"
+nosniff_pruefen "$SEITE_HTTP" "ohne Zertifikat"
 apache_configtest "$SEITE_HTTP" http
 
 # app-anlegen.sh: Probelauf mit der Option; ein zweiter Lauf ohne sie schreibt wieder die Seite mit HTTPS.

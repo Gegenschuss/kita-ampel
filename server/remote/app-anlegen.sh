@@ -131,6 +131,12 @@ EOF
 fi
 cat <<EOF
 
+	# nosniff genau einmal, auch für die festen Dateien (CSS, JS, robots.txt), die Apache selbst
+	# ausliefert. Die App sendet die Kopfzeile auch; wie bei HSTS ersetzt "always" die von PHP,
+	# und die Zeile mit unset räumt die andere Tabelle.
+	Header onsuccess unset X-Content-Type-Options
+	Header always set X-Content-Type-Options "nosniff"
+
 	# Nur diese Adresse: Eine fremde im Host-Kopf käme sonst in Links, Mails und QR-Codes der App.
 	RewriteEngine on
 	RewriteCond %{HTTP_HOST} !=$DOMAIN [NC]
