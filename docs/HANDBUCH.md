@@ -119,6 +119,8 @@ Darin liegen:
   nicht. Aus dem Ordner wird nur gelesen, nie Code ausgeführt.
 - `woerter.txt` (freiwillig, nur für den Test): Wörter, die nie im Repository stehen dürfen (Name der Kita samt Teilen,
   Gruppen, Verein, Personen), eine Zeile je Wort.
+- `kinder.txt` (freiwillig, nur für den Test): die Vornamen der echten Kinder, einer je Zeile (leere Zeilen und Zeilen
+  mit `#` vorn zählen nicht). Keiner davon darf im Repository stehen; der Test meldet nur die Dateien, nie einen Namen.
 
 Ohne Angabe, ohne Ordner oder wenn eine Datei fehlt, leer oder kaputt ist, läuft die App trotzdem: kein Logo, der
 neutrale Name „Kita“, kein eigener Satz der Kita. Eine Vorlage mit erfundenem Namen liegt in `kita-beispiel/`.
@@ -157,6 +159,9 @@ allein schlägt weiter an.
 ```bash
 APP_KITA_DIR=/pfad/zum/ordner/der/kita php tests/run.php
 ```
+
+Der Ordner muss **außerhalb** des Repositorys liegen. Liegt er darin (auch in einem Unterordner, den Git nicht mitführt),
+überspringt der Test die Suche nach den Wörtern und den Vornamen aus `kinder.txt` und sagt es nur als Hinweis.
 
 Die übrigen Tests laufen nie gegen diesen Ordner, sondern gegen `kita-beispiel/` oder einen Wegwerf-Ordner.
 
