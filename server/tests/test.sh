@@ -67,10 +67,28 @@ EOF
 # eine ältere Version aus universe, die nicht zählt. ATTRAPPE_OHNE_PAKET=NAME: das Paket fehlt;
 # ATTRAPPE_UNIVERSE="NAME ...": der Kandidat dieser Pakete kommt aus universe, ATTRAPPE_MULTIVERSE="NAME ...":
 # aus multiverse; ATTRAPPE_INSTALLIERT=1: mit ***.
+# ATTRAPPE_FREMD="NAME ...": der Kandidat dieser Pakete kommt aus einer fremden Quelle, die ihren Bereich
+# ebenfalls „main“ nennt (Ursprung o=Fremd); ATTRAPPE_FREMD_URSPRUNG=Ubuntu: sie gibt sich als Ubuntu aus.
+# Ohne Paket (apt-cache policy) die Liste der Paketquellen mit ihrem Ursprung (o=) wie auf Ubuntu.
 # ATTRAPPE_VIEL=1: danach noch viele ältere Versionen (mehr als ein Pipe-Puffer), wie auf dem echten Server:
 # Wer die Ausgabe nicht ganz liest, lässt apt-cache an SIGPIPE enden.
 cat >"$ATTRAPPEN/apt-cache" <<'EOF'
 #!/usr/bin/env bash
+if [ $# -eq 1 ]; then
+  printf 'Package files:\n 100 /var/lib/dpkg/status\n     release a=now\n'
+  for quelle in "http://archive.ubuntu.com/ubuntu resolute" "http://archive.ubuntu.com/ubuntu resolute-updates" \
+    "http://security.ubuntu.com/ubuntu resolute-security"; do
+    for teil in main universe multiverse; do
+      suite="${quelle#* }"
+      printf ' 500 %s/%s amd64 Packages\n     release v=26.04,o=Ubuntu,a=%s,n=resolute,l=Ubuntu,c=%s,b=amd64\n     origin %s\n' \
+        "$quelle" "$teil" "$suite" "$teil" "$(printf '%s' "$quelle" | sed 's#^http://##; s#/.*##')"
+    done
+  done
+  printf ' 500 http://pakete.example.org/ubuntu resolute/main amd64 Packages\n     release o=%s,a=resolute,n=resolute,l=Fremd,c=main,b=amd64\n     origin pakete.example.org\n' \
+    "${ATTRAPPE_FREMD_URSPRUNG-Fremd}"
+  printf 'Pinned packages:\n'
+  exit 0
+fi
 if [ "$2" = "${ATTRAPPE_OHNE_PAKET:-}" ]; then
   printf '%s:\n  Installed: (none)\n  Candidate: (none)\n  Version table:\n' "$2"
   exit 0
@@ -82,6 +100,10 @@ stern="    "
 [ "${ATTRAPPE_INSTALLIERT:-0}" = 1 ] && stern=" ***"
 printf '%s:\n  Installed: (none)\n  Candidate: 1.2.3-1ubuntu1.2\n  Version table:\n' "$2"
 printf '%s 1.2.3-1ubuntu1.2 500\n' "$stern"
+if [[ " ${ATTRAPPE_FREMD:-} " == *" $2 "* ]]; then
+  printf '        500 http://pakete.example.org/ubuntu resolute/main amd64 Packages\n'
+  exit 0
+fi
 printf '        500 http://archive.ubuntu.com/ubuntu resolute-updates/%s amd64 Packages\n' "$bereich"
 printf '        500 http://security.ubuntu.com/ubuntu resolute-security/%s amd64 Packages\n' "$bereich"
 [ "${ATTRAPPE_INSTALLIERT:-0}" = 1 ] && printf '        100 /var/lib/dpkg/status\n'
@@ -890,6 +912,26 @@ for paket in php8.5-fpm php8.5-intl; do
   pruefe "  und nennt Paket und Bereich" enthaelt "$aus" "^ABBRUCH: .* $paket \\(multiverse\\)"
   pruefe "  und richtet nichts ein" enthaelt_nicht "$aus" 'apt-get install|a2enmod'
 done
+
+# Eine fremde Paketquelle, die ihre Pakete ebenfalls „main“ nennt: Es zählt der Ursprung (o=Ubuntu), nicht der Name.
+for paket in apache2 php8.5-fpm; do
+  leeren
+  ATTRAPPE_FREMD="$paket" OS_RELEASE_DATEI="$OS" ROOT_SCHLUESSEL_DATEI="$ARBEIT/leer" \
+    bash "$SERVER_ORDNER/remote/server-einrichten.sh" --probe --mail "$TEST_MAIL" >"$aus" 2>&1
+  pruefe "server-einrichten: bricht ab, wenn $paket aus einer fremden Quelle mit Bereich main käme (auch im Probelauf)" [ $? -ne 0 ]
+  pruefe "  und nennt Paket und Ursprung" enthaelt "$aus" "^ABBRUCH: .* $paket \\(main \\(Ursprung Fremd\\)\\)"
+  pruefe "  und richtet nichts ein" enthaelt_nicht "$aus" 'apt-get install|a2enmod'
+done
+leeren
+ATTRAPPE_FREMD=apache2 ATTRAPPE_FREMD_URSPRUNG=Ubuntu OS_RELEASE_DATEI="$OS" ROOT_SCHLUESSEL_DATEI="$ARBEIT/leer" \
+  bash "$SERVER_ORDNER/remote/server-einrichten.sh" --probe --mail "$TEST_MAIL" >"$aus" 2>&1
+pruefe "server-einrichten: eine Quelle mit Ursprung Ubuntu (etwa ein Spiegel) zählt als main" [ $? -eq 0 ]
+pruefe "  und nennt apache2 als main" enthaelt "$aus" '^  apache2: 1\.2\.3-1ubuntu1\.2 \(main\)$'
+leeren
+ATTRAPPE_FREMD=apache2 ATTRAPPE_FREMD_URSPRUNG= OS_RELEASE_DATEI="$OS" ROOT_SCHLUESSEL_DATEI="$ARBEIT/leer" \
+  bash "$SERVER_ORDNER/remote/server-einrichten.sh" --probe --mail "$TEST_MAIL" >"$aus" 2>&1
+pruefe "server-einrichten: bricht ab, wenn der Ursprung einer Quelle fehlt" [ $? -ne 0 ]
+pruefe "  und sagt es" enthaelt "$aus" "^ABBRUCH: .* apache2 \\(main \\(Ursprung unbekannt\\)\\)"
 
 leeren
 printf 'ID=debian\nVERSION_ID="13"\n' >"$ARBEIT/os-fremd"

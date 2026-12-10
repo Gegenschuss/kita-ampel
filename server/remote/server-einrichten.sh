@@ -77,10 +77,31 @@ kandidat() {
   LC_ALL=C apt-cache policy "$1" 2>/dev/null | awk '/Candidate:/ && !gesehen {print $2; gesehen = 1}'
 }
 
+# herkuenfte: je Paketquelle aus apt-cache policy (ohne Paket) eine Zeile
+# „URL Suite/Bereich Architektur<Tab>Ursprung“; der Ursprung ist das Feld o= aus der Release-Datei
+# der Quelle (Ubuntu und seine Spiegel: „Ubuntu“). Die Zeile mit /var/lib/dpkg/status zählt nicht.
+herkuenfte() {
+  LC_ALL=C apt-cache policy 2>/dev/null | awk '
+    /^ *-?[0-9]+ / { quelle = ($2 ~ /^\// ? "" : $2 " " $3 " " $4); next }
+    quelle != "" && /^ +release / {
+      r = $0; sub(/^ +release /, "", r)
+      o = ""; n = split(r, feld, ",")
+      for (i = 1; i <= n; i++) if (feld[i] ~ /^o=/) o = substr(feld[i], 3)
+      print quelle "\t" o
+      quelle = ""
+    }'
+}
+
 # bereiche PAKET: die Bereiche (main, universe, ...), aus denen die Version kommt, die apt
 # installieren würde; eine Zeile je Paketquelle. Die Zeile mit /var/lib/dpkg/status zählt nicht.
+# Ist der Ursprung der Quelle nicht Ubuntu (siehe herkuenfte, in HERKUENFTE), steht er dahinter:
+# „main (Ursprung Fremd)“. Eine fremde Quelle, die ihre Pakete auch „main“ nennt, zählt so nicht als main.
 bereiche() {
-  LC_ALL=C apt-cache policy "$1" 2>/dev/null | awk '
+  LC_ALL=C apt-cache policy "$1" 2>/dev/null | HERKUENFTE="${HERKUENFTE:-}" awk '
+    BEGIN {
+      n = split(ENVIRON["HERKUENFTE"], zeile, "\n")
+      for (i = 1; i <= n; i++) if (split(zeile[i], t, "\t") == 2) ursprung[t[1]] = t[2]
+    }
     /^  Candidate:/ { kandidat = $2; next }
     /^  Version table:/ { tabelle = 1; next }
     !tabelle { next }
@@ -88,7 +109,11 @@ bereiche() {
     drin && /^        [0-9-]+ / {
       if ($2 ~ /^\//) next
       n = split($3, teil, "/")
-      print (n >= 2 ? teil[n] : "?")
+      b = (n >= 2 ? teil[n] : "?")
+      q = $2 " " $3 " " $4
+      if (!(q in ursprung) || ursprung[q] == "") b = b " (Ursprung unbekannt)"
+      else if (ursprung[q] != "Ubuntu") b = b " (Ursprung " ursprung[q] ")"
+      print b
     }'
 }
 
@@ -158,6 +183,8 @@ fi
 schritt "Pakete aus den Ubuntu-Quellen"
 
 # Nur Pakete aus dem Bereich „main“: Für sie gibt es Sicherheits-Updates ohne Ubuntu Pro.
+# Dazu muss die Quelle von Ubuntu sein (Ursprung o=Ubuntu in ihrer Release-Datei, auch bei Spiegeln),
+# nicht nur ihr Bereich „main“ heißen: Den Namen des Bereichs kann sich jede fremde Quelle geben.
 # mod_md (HTTPS-Zertifikate) steckt in apache2. Kein mod_php: PHP läuft als php-fpm.
 # php8.5-intl: Normalizer, damit Namen gleich verglichen werden (NFC, src/kern.php).
 # Die echten Paketnamen statt der Metapakete php-fpm, php-mbstring, php-intl: die liegen in universe.
@@ -169,6 +196,8 @@ AUSNAHMEN_UNIVERSE="php8.5-fpm php8.5-intl"
 AUSNAHME_GRUND="gleiches Quellpaket wie php8.5-cli (main), Sicherheits-Updates über resolute-security"
 
 tu apt-get update -q
+# Der Ursprung jeder Paketquelle, einmal für alle Pakete (siehe bereiche).
+HERKUENFTE="$(herkuenfte)"
 
 fehlend=""
 nicht_main=""
@@ -186,7 +215,7 @@ for paket in $PAKETE; do
     sag "  $paket: $version (universe, zugelassen: $AUSNAHME_GRUND)"
   else
     nicht_main="$nicht_main $paket (${bereich:-Bereich unbekannt})"
-    sag "  $paket: $version, NICHT aus main: ${bereich:-Bereich unbekannt}"
+    sag "  $paket: $version, NICHT aus main von Ubuntu: ${bereich:-Bereich unbekannt}"
   fi
 done
 # Auch im Probelauf ein Abbruch: Genau das soll der Probelauf vorher zeigen.

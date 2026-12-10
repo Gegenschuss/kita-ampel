@@ -52,7 +52,9 @@ Danach ist auf dem Server eingestellt:
   gilt es nach `systemctl reload apache2` auf dem Server, sonst nachts von selbst.
 - Apache, PHP und alle anderen Pakete kommen aus dem Bereich `main` von Ubuntu; für ihn gibt es Sicherheits-Updates ohne
   Ubuntu Pro. Es wird keine fremde Paketquelle eingetragen. Fehlt ein Paket oder kommt eines nicht aus `main` (das zeigt
-  `apt-cache policy`), bricht das Skript ab, auch schon im Probelauf. Die einzigen Ausnahmen sind `php8.5-fpm` und
+  `apt-cache policy`), bricht das Skript ab, auch schon im Probelauf. Dabei zählt auch der Ursprung der Quelle: `o=Ubuntu`
+  in ihrer Release-Datei (so auch bei Spiegeln von Ubuntu). Eine fremde Quelle, die ihren Bereich ebenfalls `main` nennt,
+  lässt das Skript abbrechen, ebenso eine Quelle ohne Ursprung. Die einzigen Ausnahmen sind `php8.5-fpm` und
   `php8.5-intl`: Ubuntu 26.04 hat sie nur in `universe`. Sie kommen aus demselben Quellpaket `php8.5` wie `php8.5-cli`
   (`main`), Sicherheits-Updates gibt es über `resolute-security`. Das Skript nennt die Ausnahme in seiner Ausgabe; aus
   `multiverse` oder einer anderen Quelle bricht es auch für diese beiden ab. `unattended-upgrades` spielt mit der Vorgabe
