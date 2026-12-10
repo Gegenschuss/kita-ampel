@@ -153,6 +153,8 @@ mkdir -p "$REPO/public" "$REPO/server" "$REPO/privat"
   printf 'NAME=Kita Beispiel\n' >privat/kita/kita.txt
   printf 'Igelbau\n' >privat/kita/woerter.txt
   chmod 600 privat/kita/logo.png privat/kita/kita.txt
+  # Ein erweitertes Attribut wie com.apple.provenance auf dem Mac: Es darf nicht ins Paket.
+  if command -v xattr >/dev/null 2>&1; then xattr -w com.example.probe 1 privat/kita/kita.txt; fi
   git branch leer
   git checkout -q leer
   git rm -q -r public
@@ -535,6 +537,11 @@ if [ -s "$REPO/.einspielen/einspielen-beispiel-app.tar.gz" ]; then
   pruefe "  im Paket: app/ ohne Ausschlüsse, kita/ nur logo.png und kita.txt" \
     [ "$inhalt" = "app/VERSION app/bin/lauf.sh app/public/index.php app/public/robots.txt kita/kita.txt kita/logo.png " ]
   pruefe "  keine ._-Dateien vom Mac im Paket" bash -c '! tar -tzf "$1" | grep "/\._" >/dev/null' _ "$REPO/.einspielen/einspielen-beispiel-app.tar.gz"
+  if command -v xattr >/dev/null 2>&1; then
+    pruefe "  (kita.txt im Ordner der Kita trägt ein erweitertes Attribut)" xattr -p com.example.probe "$REPO/privat/kita/kita.txt"
+  fi
+  pruefe "  keine erweiterten Attribute im Paket (keine Köpfe LIBARCHIVE.xattr, keine Warnung am Server)" \
+    bash -c '! gzip -dc "$1" | grep -aq "LIBARCHIVE\.xattr"' _ "$REPO/.einspielen/einspielen-beispiel-app.tar.gz"
 fi
 rm -rf "$REPO/.einspielen"
 

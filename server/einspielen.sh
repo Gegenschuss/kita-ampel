@@ -256,7 +256,9 @@ chmod 755 "$INHALT"
 install -d -m 700 "$REPO/.einspielen"
 PAKET_DATEI="$REPO/.einspielen/$SERVER_PAKET"
 # COPYFILE_DISABLE: tar auf dem Mac legt sonst ._-Dateien mit Zusatzdaten ins Paket.
-COPYFILE_DISABLE=1 tar -czf "$PAKET_DATEI" -C "$INHALT" .
+# --no-xattrs: und die erweiterten Attribute (etwa com.apple.provenance) als Köpfe LIBARCHIVE.xattr.*;
+# tar am Server überspringt sie mit einer Warnung je Datei, die echte Meldungen verdeckt.
+COPYFILE_DISABLE=1 tar --no-xattrs -czf "$PAKET_DATEI" -C "$INHALT" .
 chmod 600 "$PAKET_DATEI"
 SUMME="$(pruefsumme "$PAKET_DATEI")"
 sag "  $PAKET_DATEI ($(wc -c <"$PAKET_DATEI" | tr -d ' ') Bytes, SHA-256 $SUMME)"
