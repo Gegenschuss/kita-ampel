@@ -2,8 +2,9 @@
 // Mail an die Verteiler (Eltern, Team) mit dem Link des Tages.
 //
 // - Springt ein Tag auf Rot, geht die Mail von selbst an beide Verteiler, je
-//   Verteiler eine eigene, beide gleich: einmal je Datum, bei einem Zeitraum
-//   einmal für die Strecke; liegt der Tag weiter weg als morgen, am Vortag.
+//   Verteiler eine eigene: einmal je Datum, bei einem Zeitraum einmal für die
+//   Strecke; liegt der Tag weiter weg als morgen, am Vortag. Den Link der
+//   Eltern bekommen nur die Eltern; das Team den Team-Link oder keinen.
 // - Der Betreff ist fest („Notbetreuung 08.12.2026“); Text und Abbinder setzt
 //   die Leitung, den Link setzt die App fett dazwischen (multipart/alternative).
 // - Ein Fehler beim Senden hält das Auslösen nicht auf; die Seite „Tag“ zeigt
@@ -208,7 +209,7 @@ test('Strecke über den Jahreswechsel: eine Mail, Betreff mit Jahr bei beiden Ta
     gleich($mit->gesendet[0]['betreff'], $mit->gesendet[1]['betreff'], 'Beide Verteiler gleich');
 });
 
-test('Bei Rot von selbst: je Verteiler eine eigene Mail, beide gleich, fester Betreff, mit den Angaben der Technik; im Verlauf nur wann und an wen', function (): void {
+test('Bei Rot von selbst: je Verteiler eine eigene Mail, fester Betreff, mit den Angaben der Technik; im Verlauf nur wann und an wen', function (): void {
     mailHilfen();
     $nb = mailApp(true, true, $mit);
     $jetzt = zeit('2026-12-02 07:40');
@@ -217,8 +218,9 @@ test('Bei Rot von selbst: je Verteiler eine eigene Mail, beide gleich, fester Be
     gleich([MAIL_ELTERN, MAIL_TEAM], $mit->an(), 'Je Verteiler eine eigene Mail, keine Adresse der anderen Liste');
     [$eltern, $team] = $mit->gesendet;
     gleich([MAIL_ABSENDER, 'Kita Beispiel', 'Notbetreuung 02.12.2026'], [$eltern['von'], $eltern['name'], $eltern['betreff']]);
-    gleich([$eltern['betreff'], $eltern['text'], $eltern['html']], [$team['betreff'], $team['text'], $team['html']], 'Eltern und Team bekommen dieselbe Mail');
+    gleich($eltern['betreff'], $team['betreff'], 'Derselbe Betreff');
     $link = mailLink($nb, '2026-12-02', '2026-12-02 07:40');
+    enthaeltNicht($link, $team['text'] . $team['html'], 'Das Team bekommt den Link der Eltern nicht');
     gleich("Hallo,\n\nfür Mittwoch, 2. Dezember 2026 ist die Notbetreuung ausgelöst (U3). Hier ist der Link dazu. Gib ihn bitte nicht weiter.\n\n"
         . $link . "\n\nViele Grüße\nDie Leitung", $eltern['text'], 'Text, Link, Abbinder');
     enthaelt('<p><strong><a href="' . $link . '">' . $link . '</a></strong></p>', (string) $eltern['html'], 'Der Link fett im HTML-Teil');
@@ -244,6 +246,63 @@ test('Bei Rot von selbst: je Verteiler eine eigene Mail, beide gleich, fester Be
     enthaeltNicht('name="betreff"', $tag, 'Kein Feld für den Betreff');
     enthaelt('Zuletzt per Mail: 02.12.2026, 07:40 Uhr an das Team · 02.12.2026, 07:40 Uhr an die Eltern', $tag, 'Beim Link auf der Seite „Tag“');
     wahr($tagId > 0, 'Der Tag ist angelegt');
+});
+
+test('Mail an das Team: nie der Link der Eltern; mit Team-Link steht der darin, ohne keiner; die Mail an die Eltern bleibt, wie sie war', function (): void {
+    mailHilfen();
+    $elternLinks = static function (string $mail): int {
+        return preg_match_all('~/l/~', $mail);
+    };
+
+    // Ohne Team-Link: die Mail ans Team hat den Text und den Abbinder, aber keinen Link.
+    $nb = mailApp(true, true, $mit);
+    $nb->ausloesen('2026-12-02', 'U3', 2, zeit('2026-12-02 07:40'));
+    [$eltern, $team] = $mit->gesendet;
+    gleich([MAIL_ELTERN, MAIL_TEAM], [$eltern['an'], $team['an']]);
+    $link = mailLink($nb, '2026-12-02', '2026-12-02 07:40');
+    gleich("Hallo,\n\nfür Mittwoch, 2. Dezember 2026 ist die Notbetreuung ausgelöst (U3). Hier ist der Link dazu. Gib ihn bitte nicht weiter.\n\n"
+        . $link . "\n\nViele Grüße\nDie Leitung", $eltern['text'], 'Die Mail an die Eltern unverändert');
+    gleich("Hallo,\n\nfür Mittwoch, 2. Dezember 2026 ist die Notbetreuung ausgelöst (U3). Hier ist der Link dazu. Gib ihn bitte nicht weiter.\n\n"
+        . Mail::TEAM_OHNE_LINK_SATZ . "\n\nViele Grüße\nDie Leitung", $team['text'], 'Ans Team: derselbe Text, statt des Links ein Satz');
+    gleich(0, $elternLinks($team['text'] . $team['html']), 'Kein Link der Eltern ans Team');
+    gleich(0, preg_match_all('~https?://~', $team['text'] . $team['html']), 'Ohne Team-Link gar kein Link');
+    enthaelt('<p>' . e(Mail::TEAM_OHNE_LINK_SATZ) . '</p>', (string) $team['html']);
+    $tag = mailAnsicht($nb, '2026-12-02 07:45')->adminTag('2026-12-02', '2026-12-02', null, MAIL_ADRESSE_APP);
+    enthaelt('Die Mail an das Team hat denselben Text, aber keinen Link', $tag, 'Die Seite „Tag“ sagt, was das Team bekommt');
+    enthaelt('Darunter in der Mail an die Eltern, nur zum Ansehen:', $tag);
+
+    // Mit Team-Link: er steht fett darin, mit dem festen Satz davor; „Nochmal senden“ gibt jedem seine eigene Mail.
+    $code = $nb->teamLinkNeu(zeit('2026-12-02 07:50'));
+    $teamLink = MAIL_ADRESSE_APP . '/team/' . $code;
+    $nb->mailNochmal('2026-12-02', zeit('2026-12-02 07:55'));
+    [$eltern2, $team2] = array_slice($mit->gesendet, 2);
+    gleich([MAIL_ELTERN, MAIL_TEAM], [$eltern2['an'], $team2['an']]);
+    gleich($eltern['text'], $eltern2['text'], 'Nochmal: die Eltern bekommen ihre Mail wie zuvor');
+    enthaelt("\n\n" . Mail::TEAM_LINK_SATZ . "\n" . $teamLink . "\n\nViele Grüße", $team2['text'], 'Der Team-Link mit dem Satz davor');
+    enthaelt('<p><strong><a href="' . $teamLink . '">' . $teamLink . '</a></strong></p>', (string) $team2['html'], 'Der Team-Link fett und klickbar');
+    gleich(0, $elternLinks($team2['text'] . $team2['html']), 'Nochmal: kein Link der Eltern ans Team');
+    enthaeltNicht('/team/', $eltern2['text'] . $eltern2['html'], 'Die Eltern bekommen den Team-Link nicht');
+    $tag = mailAnsicht($nb, '2026-12-02 08:00')->adminTag('2026-12-02', '2026-12-02', null, MAIL_ADRESSE_APP);
+    enthaelt('statt dieses Links aber den Team-Link, der nur zum Lesen ist', $tag);
+
+    // Das Nachholen (der Tag liegt weiter weg als morgen): auch dort jedem seine eigene Mail.
+    $nb2 = mailApp(true, true, $mit2);
+    $code2 = $nb2->teamLinkNeu(zeit('2026-12-02 06:00'));
+    $nb2->ausloesen('2026-12-07', 'U3', 2, zeit('2026-12-02 07:00'));
+    gleich([], $mit2->gesendet, 'Noch kein Link, noch keine Mail');
+    $nb2->schliessen(zeit('2026-12-06 00:05'));
+    [$e, $t] = $mit2->gesendet;
+    gleich([MAIL_ELTERN, MAIL_TEAM], [$e['an'], $t['an']]);
+    enthaelt(mailLink($nb2, '2026-12-07', '2026-12-06 00:05'), $e['text'], 'Die Eltern mit ihrem Link');
+    gleich(0, $elternLinks($t['text'] . $t['html']), 'Nachgeholt: kein Link der Eltern ans Team');
+    enthaelt(MAIL_ADRESSE_APP . '/team/' . $code2, $t['text'], 'Nachgeholt: der Team-Link');
+
+    // Nur das Team eingetragen: keine Mail mit dem Link der Eltern, auch nicht beim Fehler-Nochmal.
+    $nb3 = mailApp(true, false, $mit3);
+    $nb3->setzeMailLeitung('', MAIL_ABSENDER, '', MAIL_TEAM, Mail::TEXT_VORGABE, Mail::ABBINDER_VORGABE, zeit('2026-12-01 09:00'));
+    $nb3->ausloesen('2026-12-02', 'U3', 2, zeit('2026-12-02 07:00'));
+    gleich([MAIL_TEAM], $mit3->an());
+    gleich(0, $elternLinks($mit3->gesendet[0]['text'] . $mit3->gesendet[0]['html']), 'Nur das Team: kein Link der Eltern');
 });
 
 test('Nur einmal je Datum: der zweite Bereich, Gelb, freie Plätze und Sperren schicken keine neue; ein neuer roter Tag schon', function (): void {
@@ -359,7 +418,7 @@ test('Fehler: das Auslösen geht trotzdem, die Seite „Tag“ zeigt den Fehler,
     $nb->mailNochmal('2026-12-02', zeit('2026-12-02 07:20'));
     gleich([MAIL_ELTERN, MAIL_TEAM, MAIL_TEAM, MAIL_TEAM], $mit->an());
     gleich(['eltern' => 'gesendet', 'team' => 'gesendet'], $nb->mailStandAm('2026-12-02')['an'] ?? null);
-    gleich($mit->gesendet[0]['text'], $mit->gesendet[3]['text'], 'Dieselbe feste Mail');
+    gleich($mit->gesendet[1]['text'], $mit->gesendet[3]['text'], 'Dieselbe feste Mail an das Team');
     // Alles gesendet: „Nochmal senden“ schickt an beide.
     $nb->mailNochmal('2026-12-02', zeit('2026-12-02 07:30'));
     gleich([MAIL_ELTERN, MAIL_TEAM], array_slice($mit->an(), 4));

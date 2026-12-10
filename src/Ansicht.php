@@ -1928,7 +1928,7 @@ final class Ansicht
         $inhalt .= self::abschnitt('Der Link des Tages', [
             'Die Eltern-Seite öffnet sich nur mit dem geheimen Link, den die Leitung verschickt. Ein Link gilt für seinen Tag, der für morgen schon ab dem Vorabend; '
             . 'sind mehrere Tage hintereinander rot, auch über ein Wochenende, gilt er bis zum letzten davon.',
-            'Springt die Ampel auf Rot, schickt die App den Link per Mail an den Verteiler der Eltern und an den des Teams, wenn die Leitung sie eingetragen hat. '
+            'Springt die Ampel auf Rot, schickt die App den Link per Mail an den Verteiler der Eltern, wenn die Leitung ihn eingetragen hat; das Team bekommt eine eigene Mail ohne diesen Link. '
             . 'Die App kennt dafür nur die Adressen der Verteiler, nicht deine. In der Mail stehen der Text der Leitung, das Datum und der Link, sonst nichts.',
             'Ohne Link zeigt die Adresse nur die Ampel: die Farbe für heute und für die nächsten Tage, die die Leitung schon gesetzt hat, und ihren Hinweis bei Gelb. '
             . 'Die Farbe sieht jeder, der die Adresse kennt. Namen, Kinder, Plätze und Kommentare stehen dort nicht, und diese Seite setzt kein Cookie.',
@@ -2179,7 +2179,7 @@ final class Ansicht
 
             // Die Zeile „Mail an die Verteiler“ auf derselben Karte, nur mit eingetragenem Verteiler
             'mail_tag' => ['Mail an die Verteiler', [
-                'Springt ein Tag auf Rot, geht die Mail mit dem Link von selbst an die Eltern und das Team; beim Link steht, wann sie raus ist oder was schiefging.',
+                'Springt ein Tag auf Rot, geht die Mail von selbst an die Eltern und das Team, den Link bekommen nur die Eltern; hier steht, wann sie raus ist oder was schiefging.',
                 'Liegt der rote Tag weiter weg als morgen, wartet sie und geht am Tag davor raus, weil es den Link erst dann gibt.',
                 'Den Text darunter änderst du hier nur für diesen Tag; Link und Abbinder stehen nur zum Ansehen da.',
                 'Der Knopf schickt die Mail mit diesem Text noch einmal, nach einem Fehler nur an den Verteiler, bei dem es nicht geklappt hat.',
@@ -2286,7 +2286,8 @@ final class Ansicht
             ]],
             'mail' => ['Mail', [
                 'Hier trägst du ein, von welcher Adresse die Mail kommt und an welche Verteiler sie geht: einen für die Eltern, einen für das Team.',
-                'Springt ein Tag auf Rot, schickt die App dieselbe Mail von selbst an beide Verteiler, die hier eingetragen sind.',
+                'Springt ein Tag auf Rot, schickt die App jedem Verteiler von selbst eine eigene Mail.',
+                'Den Link des Tages bekommen nur die Eltern, das Team den Team-Link (nur zum Lesen) oder, ohne Team-Link, keinen.',
                 'Den Text und den Abbinder schreibst du selbst; den Betreff und den Link dazwischen setzt die App, die kannst du nicht ändern.',
                 'So können Eltern und Team im Mailprogramm eine Filterregel für den Betreff anlegen.',
             ]],
@@ -2824,7 +2825,7 @@ final class Ansicht
      * Beim Link eines roten Tages (heute oder morgen) der Stand der Mail an die
      * Verteiler, darunter, nur mit eingetragenem Verteiler, die Mail: den Text
      * ändert die Leitung hier nur für diesen Tag, Link und Abbinder stehen nur
-     * zum Ansehen darunter. „Nochmal senden“ schickt die Mail mit dem Text,
+     * zum Ansehen darunter (und was das Team statt des Links bekommt). „Nochmal senden“ schickt die Mail mit dem Text,
      * „Nur speichern“ merkt ihn sich nur. Text und Abbinder für alle Tage
      * stehen unter Einstellungen.
      *
@@ -2839,6 +2840,10 @@ final class Ansicht
         $stand = $nb->mailStandAm($tag);
         $fehler = $stand !== null && in_array('fehler', $stand['an'], true);
         $abbinder = trim($nb->mailAbbinder());
+        // Das Team bekommt den Link der Eltern nie (Notbetreuung::mailLinkFuer).
+        $team = !$nb->mailBereit('team') ? '' : '<p class="leise">' . ($nb->teamLink() !== null
+            ? 'Die Mail an das Team hat denselben Text, statt dieses Links aber den Team-Link, der nur zum Lesen ist.'
+            : 'Die Mail an das Team hat denselben Text, aber keinen Link: Diesen bekommen nur die Eltern, und einen Team-Link gibt es noch nicht.') . '</p>';
         return '<div class="mail">'
             . '<p class="' . ($fehler ? 'meldung fehler' : 'leise') . '">' . e($stand === null ? 'Für diesen Tag ist noch keine Mail an die Verteiler gesendet.' : self::mailStandSatz($stand, $this->jetzt)) . '</p>'
             . $this->form(
@@ -2848,10 +2853,11 @@ final class Ansicht
                 . '<p class="leise">' . ($nb->mailTextAmEigen($tag)
                     ? 'Das ist der eigene Text für diesen Tag. Für die anderen Tage gilt der Text unter Einstellungen bei „Mail“.'
                     : 'Änderst du ihn hier, gilt er nur für diesen Tag. Für alle Tage stellst du ihn unter Einstellungen bei „Mail“ ein.') . '</p>'
-                . '<div class="mail-rest"><p class="leise">Darunter in der Mail, nur zum Ansehen:</p>'
+                . '<div class="mail-rest"><p class="leise">Darunter in der Mail' . ($team === '' ? '' : ' an die Eltern') . ', nur zum Ansehen:</p>'
                 . '<p><strong>' . e($link) . '</strong></p>'
                 . ($abbinder !== '' ? '<p>' . nl2br(e($abbinder), false) . '</p>' : '')
                 . '</div>'
+                . $team
                 . '<p class="knoepfe">' . self::knopf($stand === null ? 'Mail jetzt senden' : 'Nochmal senden', 'zweit klein')
                 . ' <button type="submit" class="knopf zweit klein" name="nur_speichern" value="1">Nur speichern</button></p>',
                 'stapel'
@@ -3832,8 +3838,10 @@ final class Ansicht
         // Mail an die Verteiler: nur, wenn die Technik den Server eingetragen hat.
         if ($nb->mailEingerichtet()) {
             $inhalt .= '<section class="karte">' . $this->hilfe('mail') . '<h2>Mail</h2>'
-                . '<p>Springt ein Tag auf Rot, schickt die App den Link des Tages von selbst per Mail an den Verteiler der Eltern und an den des Teams, '
+                . '<p>Springt ein Tag auf Rot, schickt die App von selbst eine Mail an den Verteiler der Eltern und eine an den des Teams, '
                 . 'also an Adressen, die die Mail an alle weitergeben. Einzelne Adressen von Eltern kennt die App nicht.</p>'
+                . '<p class="leise">Den Link des Tages bekommen nur die Eltern. In der Mail an das Team steht der Team-Link, der nur zum Lesen ist; '
+                . 'solange es keinen Team-Link gibt, steht dort kein Link.</p>'
                 . $this->form(
                     '/admin',
                     $felder + ['aktion' => 'mail'],
@@ -4272,7 +4280,7 @@ final class Ansicht
             $artWahl .= '<option value="' . e($wert) . '"' . ($nb->mailArt() === $wert ? ' selected' : '') . '>' . e($name) . '</option>';
         }
         $inhalt .= '<section class="karte"><h2>Mail (SMTP)</h2>'
-            . '<p>Über diesen Server schickt die App bei Rot den Link des Tages per Mail an den Verteiler der Eltern und an den des Teams. '
+            . '<p>Über diesen Server schickt die App bei Rot eine Mail an den Verteiler der Eltern (mit dem Link des Tages) und eine an den des Teams (mit dem Team-Link oder ohne Link). '
             . 'Absender, Verteiler und den Text trägt die Leitung in ihren Einstellungen ein. '
             . 'Gesendet wird immer verschlüsselt, mit STARTTLS oder TLS; das Zertifikat des Servers wird geprüft.</p>'
             . '<p class="leise">Viele Anbieter nehmen nur Mails an, deren Absender zum Benutzer passt. Trag dann als Benutzer die Absender-Adresse der Leitung ein.</p>'

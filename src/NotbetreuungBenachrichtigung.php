@@ -238,10 +238,13 @@ trait NotbetreuungBenachrichtigung
 
     // ------------------------------------------------------ Mail
     //
-    // Springt ein Tag auf Rot, schickt die App von selbst eine Mail mit dem
-    // Link für die Eltern an den Verteiler der Eltern und an den des Teams
-    // (mailBeiRot, gebaut wie ntfyBeiRot): je Verteiler eine eigene, beide
-    // gleich, einmal je Datum, bei einem Zeitraum einmal für die Strecke. Den
+    // Springt ein Tag auf Rot, schickt die App von selbst eine Mail an den
+    // Verteiler der Eltern und an den des Teams (mailBeiRot, gebaut wie
+    // ntfyBeiRot): je Verteiler eine eigene, einmal je Datum, bei einem
+    // Zeitraum einmal für die Strecke. Betreff, Text und Abbinder sind gleich;
+    // den Link der Eltern bekommen nur die Eltern (mit ihm ändert man Plätze),
+    // das Team den Team-Link (nur zum Lesen) oder, ohne Team-Link, keinen
+    // (mailLinkFuer). Den
     // Link gibt es erst ab dem Vortag (heute und morgen); liegt der rote Tag
     // weiter weg, wartet die Mail und geht am Vortag raus (mailNachholen, beim
     // nächsten Aufruf oder spätestens mit dem täglichen Lauf). Der Betreff ist
@@ -491,10 +494,11 @@ trait NotbetreuungBenachrichtigung
      * Bereich (die in der Zeit roten Bereiche, sonst alle) und den
      * Abholzeiten von $von (abholZeilen), dann der Link, dann der Abbinder.
      * Der Text ist der des Tages $textTag (ohne Angabe $von), siehe mailTextAm.
+     * $linkSatz steht vor dem Link (die Mail an das Team), ein leerer $link fällt weg.
      *
      * @return array{betreff:string,text:string,html:string}
      */
-    public function mailEntwurf(string $von, string $link, ?string $bis = null, ?string $textTag = null): array
+    public function mailEntwurf(string $von, string $link, ?string $bis = null, ?string $textTag = null, string $linkSatz = ''): array
     {
         $bis = $bis === null || $bis < $von ? $von : $bis;
         $rot = [];
@@ -512,6 +516,7 @@ trait NotbetreuungBenachrichtigung
             'datum' => $bis === $von ? nb_datum_lang($von) : nb_datum_lang($von) . ' bis ' . nb_datum_lang($bis),
             'bereich' => $bereich,
             'link' => $link,
+            'link_satz' => $linkSatz,
             'abholung' => self::abholZeilen($this->tageAm($von)),
             'betreff_datum' => $von,
             'betreff_bis' => $bis,
@@ -621,7 +626,7 @@ trait NotbetreuungBenachrichtigung
 
     /**
      * Ein Tag ist auf Rot gesprungen: einmal je Datum die Mail an beide
-     * Verteiler (nicht je Bereich), bei einem Zeitraum für $von bis $bis.
+     * Verteiler, jedem seine eigene (mailRaus; nicht je Bereich), bei einem Zeitraum für $von bis $bis.
      * Ist sie für das Datum (oder die Strecke einer früheren Mail, zu der es
      * gehört) schon gesendet, wartet sie oder läuft sie gerade, passiert
      * nichts; ist sie an einen Verteiler gescheitert, versucht es das nächste
@@ -737,7 +742,8 @@ trait NotbetreuungBenachrichtigung
 
     /**
      * Die Leitung drückt auf der Seite „Tag“ beim Link für $datum (heute oder
-     * morgen) „Nochmal senden“: dieselbe feste Mail noch einmal. Ist sie an
+     * morgen) „Nochmal senden“: dieselbe feste Mail noch einmal, jedem
+     * Verteiler seine eigene (mailRaus). Ist sie an
      * einen Verteiler gescheitert, nur an den (die anderen haben sie schon),
      * sonst an alle. Scheitert es, wirft es einen Hinweis.
      */
@@ -778,8 +784,26 @@ trait NotbetreuungBenachrichtigung
     }
 
     /**
-     * Schickt die Mail für den Eintrag $von an die Verteiler $an, mit dem Link
-     * für $linkDatum (heute oder morgen), und merkt sich je Verteiler das
+     * Link und Satz davor in der Mail an den Verteiler $wer: die Eltern
+     * bekommen ihren Link für $linkDatum, das Team nie diesen (mit ihm ändert
+     * man Plätze), sondern den Team-Link (nur zum Lesen) mit einem festen
+     * Satz davor; ohne Team-Link keinen Link, nur einen Satz.
+     *
+     * @return array{0:string,1:string} [Link, Satz davor]
+     */
+    private function mailLinkFuer(string $wer, string $adresse, string $linkDatum, DateTimeImmutable $jetzt): array
+    {
+        if ($wer !== 'team') {
+            return [$adresse . '/l/' . self::linkAnzeige($this->elternLink($linkDatum, $jetzt)), ''];
+        }
+        $code = $this->teamLink();
+        return $code === null ? ['', Mail::TEAM_OHNE_LINK_SATZ] : [$adresse . '/team/' . $code, Mail::TEAM_LINK_SATZ];
+    }
+
+    /**
+     * Schickt die Mail für den Eintrag $von an die Verteiler $an, jedem seine
+     * eigene (mailLinkFuer: die Eltern mit ihrem Link für $linkDatum, heute
+     * oder morgen, das Team ohne ihn), und merkt sich je Verteiler das
      * Ergebnis. Den Anfang der Adresse nimmt sie aus mail_adresse.
      *
      * @param array<int,string> $an
@@ -789,22 +813,26 @@ trait NotbetreuungBenachrichtigung
     {
         $eintrag = $this->mailGesendetRoh()[$von] ?? ['zeit' => '', 'bis' => $von, 'an' => [], 'fehler' => ''];
         $adresse = $this->einstellung('mail_adresse');
-        $mail = null;
+        $mails = [];
         $fehler = null;
         if (preg_match('#^https?://[^/\s]+$#', $adresse) !== 1) {
             $fehler = 'Adresse der App unbekannt';
             $this->mailFehlerMerken($fehler, $jetzt);
         } else {
             try {
-                $link = $adresse . '/l/' . self::linkAnzeige($this->elternLink($linkDatum, $jetzt));
-                $mail = $this->mailEntwurf($von, $link, $eintrag['bis'], $linkDatum);
+                foreach ($an as $wer) {
+                    [$link, $satz] = $this->mailLinkFuer($wer, $adresse, $linkDatum, $jetzt);
+                    $mails[$wer] = $this->mailEntwurf($von, $link, $eintrag['bis'], $linkDatum, $satz);
+                }
             } catch (Throwable $e) {
+                $mails = [];
                 $fehler = 'Mail ließ sich nicht bauen';
                 $this->mailFehlerMerken($fehler, $jetzt);
             }
         }
         $ergebnis = [];
         foreach ($an as $wer) {
+            $mail = $mails[$wer] ?? null;
             $art = $mail === null ? $fehler : $this->mailSendenRoh($this->mailVerteiler($wer), $mail['betreff'], $mail['text'], $jetzt, $mail['html']);
             $ergebnis[$wer] = $art;
             $this->technikVermerken($art === null ? 'mail_' . $wer : 'mail_' . $wer . '_fehler', $jetzt);

@@ -1,7 +1,10 @@
 <?php
 // Mail an die Verteiler: Springt ein Tag auf Rot, schickt die App von selbst
-// eine Mail mit dem Link für die Eltern an den Verteiler der Eltern und an den
-// des Teams, je Verteiler eine eigene, beide gleich (Notbetreuung::mailBeiRot).
+// an den Verteiler der Eltern und an den des Teams je eine eigene Mail
+// (Notbetreuung::mailBeiRot): Betreff, Text und Abbinder gleich, aber nur die
+// Eltern bekommen ihren Link des Tages. Das Team bekommt den Team-Link (nur zum
+// Lesen), wenn die Leitung einen angelegt hat, sonst keinen Link; mit dem Link
+// der Eltern könnte man Plätze ändern.
 // Den Mail-Server (SMTP) trägt die Technik ein, Absender, Verteiler, Text und
 // Abbinder die Leitung (siehe Notbetreuung, Abschnitt Mail). Nie an einzelne
 // Eltern: die App kennt nur die Adressen der zwei Verteiler.
@@ -9,7 +12,8 @@
 // Der Betreff ist fest („Notbetreuung 08.12.2026“, bei mehreren roten Tagen auf
 // einmal „Notbetreuung 08.12. bis 10.12.2026“), damit Eltern und Team im
 // Mailprogramm eine Filterregel anlegen können. Der Link steht immer fett
-// zwischen dem Text und dem Abbinder; die Leitung kann ihn nicht ändern. Darum
+// zwischen dem Text und dem Abbinder (beim Team mit einem festen Satz davor);
+// die Leitung kann ihn nicht ändern. Darum
 // ist die Mail multipart/alternative: reiner Text und dasselbe als schlichtes
 // HTML, ohne Bild und ohne etwas, das nachgeladen wird.
 //
@@ -62,6 +66,10 @@ final class Mail
     public const TEXT_VORGABE = "Hallo,\n\nfür {datum} ist die Notbetreuung ausgelöst ({bereich}). "
         . "Hier ist der Link dazu. Gib ihn bitte nicht weiter.";
     public const ABBINDER_VORGABE = "Viele Grüße\nDie Leitung";
+    /** In der Mail an das Team vor dem Team-Link (ihn setzt die App statt des Links der Eltern). */
+    public const TEAM_LINK_SATZ = 'Für das Team der Team-Link, nur zum Lesen:';
+    /** In der Mail an das Team statt eines Links, solange die Leitung keinen Team-Link angelegt hat. */
+    public const TEAM_OHNE_LINK_SATZ = 'Den Link für die Eltern bekommen nur die Eltern. Einen Team-Link gibt es noch nicht.';
     public const ABBINDER_MAX = 1000;
 
     /**
@@ -247,13 +255,14 @@ final class Mail
     /**
      * Die fertige Mail: Text der Leitung, darunter die Abholzeiten (steht
      * {abholung} nicht im Text oder Abbinder; ohne Abholzeit fällt {abholung}
-     * samt Leerzeile davor weg), dann der Link, dann der Abbinder. Den Link
-     * setzt immer die App. 'text' ist der reine Text, 'html' dasselbe als
+     * samt Leerzeile davor weg), dann der Link (mit 'link_satz' davor einen
+     * festen Satz; ein leerer Link fällt weg, dann steht nur der Satz da), dann
+     * der Abbinder. Link und Satz setzt immer die App. 'text' ist der reine Text, 'html' dasselbe als
      * schlichtes HTML mit dem Link fett und klickbar (ohne Bild, ohne
      * Nachladen), 'betreff' der feste Betreff (mit 'betreff_bis' für eine
      * Strecke vom ersten bis zum letzten Tag).
      *
-     * @param array{datum:string,bereich:string,link:string,abholung?:array<int,string>,betreff_datum:string,betreff_bis?:string} $werte
+     * @param array{datum:string,bereich:string,link:string,link_satz?:string,abholung?:array<int,string>,betreff_datum:string,betreff_bis?:string} $werte
      * @return array{betreff:string,text:string,html:string}
      */
     public static function ausfuellen(string $text, string $abbinder, array $werte): array
@@ -270,8 +279,12 @@ final class Mail
             }
             $teile[$name] = trim(strtr($wert, $ersetzen));
         }
-        $link = $werte['link'];
-        $reinerText = $teile['text'] . "\n\n" . $link . ($teile['abbinder'] === '' ? '' : "\n\n" . $teile['abbinder']);
+        $link = trim((string) $werte['link']);
+        $satz = trim((string) ($werte['link_satz'] ?? ''));
+        $mitte = implode("\n", array_filter([$satz, $link], static function (string $teil): bool {
+            return $teil !== '';
+        }));
+        $reinerText = $teile['text'] . ($mitte === '' ? '' : "\n\n" . $mitte) . ($teile['abbinder'] === '' ? '' : "\n\n" . $teile['abbinder']);
         $absaetze = static function (string $text): string {
             $html = '';
             foreach (preg_split('/\n{2,}/', $text) ?: [] as $absatz) {
@@ -284,7 +297,8 @@ final class Mail
         $l = htmlspecialchars($link, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
         $html = "<!DOCTYPE html>\n<html lang=\"de\"><head><meta charset=\"utf-8\"></head><body>\n"
             . $absaetze($teile['text'])
-            . '<p><strong><a href="' . $l . '">' . $l . "</a></strong></p>\n"
+            . ($satz === '' ? '' : '<p>' . htmlspecialchars($satz, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . "</p>\n")
+            . ($link === '' ? '' : '<p><strong><a href="' . $l . '">' . $l . "</a></strong></p>\n")
             . $absaetze($teile['abbinder'])
             . "</body></html>\n";
         return ['betreff' => self::betreff($werte['betreff_datum'], $werte['betreff_bis'] ?? null), 'text' => $reinerText, 'html' => $html];
