@@ -420,7 +420,7 @@ test('Hauptweg: importieren, auslösen, abgeben, Notplatz, Rückgängig, Komment
     // Leitung löscht den Kommentar
     $kommentare = $app->nb()->kommentare($datum);
     gleich(1, count($kommentare));
-    $seite = $app->schicken('l', '/admin?seite=tag&datum=' . $datum, ['aktion' => 'kommentar_loeschen', 'seite' => 'tag', 'datum' => $datum, 'id' => (string) $kommentare[0]['id']]);
+    $seite = $app->schicken('l', '/admin?seite=tag&datum=' . $datum, ['aktion' => 'kommentar_loeschen', 'seite' => 'tag', 'datum' => $datum, 'id' => (string) $kommentare[0]['id'], 'sicher' => '1']);
     enthaelt('Der Kommentar ist gelöscht', $seite['text']);
     gleich(0, count($app->nb()->kommentare($datum)));
 });
@@ -447,6 +447,9 @@ test('Ein vergangener, von selbst geschlossener Tag: die Leitung öffnet ihn wie
 
     // Wieder öffnen: Meldung, Zählung zurück
     $seite = $app->schicken('l', $adresse, ['aktion' => 'oeffnen', 'seite' => 'tag', 'datum' => $gestern, 'tag_id' => (string) $tagId]);
+    enthaelt('Dieser Tag ist schon vorbei', $seite['text'], 'Vergangener Tag: erst das Häkchen');
+    wahr((string) $app->nb()->tag($gestern, 'UE3')['status'] !== 'offen', 'Ohne Häkchen bleibt er zu');
+    $seite = $app->schicken('l', $adresse, ['aktion' => 'oeffnen', 'seite' => 'tag', 'datum' => $gestern, 'tag_id' => (string) $tagId, 'sicher' => '1']);
     enthaelt('Der Tag ist wieder offen, die Zählung ist zurückgenommen. Er schließt von selbst ', $seite['text']);
     enthaelt('Tag sperren und zählen', $seite['text']);
     gleich(0.0, zaehler($app->nb(), $sicher[0]));

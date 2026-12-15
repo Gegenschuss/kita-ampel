@@ -219,10 +219,10 @@ test('Seiten: Eltern und Leitung sehen die Kommentare der Strecke Fr bis Mo mit 
         $ids[(string) $k['datum']] = (string) $k['id'];
     }
     $mittwochId = (string) $app->nb()->kommentare($mittwoch)[0]['id'];
-    $seite = $app->schicken('l', $adresse, ['aktion' => 'kommentar_loeschen', 'seite' => 'tag', 'datum' => $montag, 'id' => $mittwochId])['text'];
+    $seite = $app->schicken('l', $adresse, ['aktion' => 'kommentar_loeschen', 'seite' => 'tag', 'datum' => $montag, 'id' => $mittwochId, 'sicher' => '1'])['text'];
     enthaelt('gibt es an diesem Tag nicht', $seite, 'Ein Kommentar eines anderen Tages');
     gleich(['Kommentar am Mittwoch'], ksTexte($app->nb(), $mittwoch));
-    $seite = $app->schicken('l', $adresse, ['aktion' => 'kommentar_loeschen', 'seite' => 'tag', 'datum' => $montag, 'id' => $ids[$freitag]])['text'];
+    $seite = $app->schicken('l', $adresse, ['aktion' => 'kommentar_loeschen', 'seite' => 'tag', 'datum' => $montag, 'id' => $ids[$freitag], 'sicher' => '1'])['text'];
     enthaelt('Der Kommentar ist gelöscht', $seite);
     gleich(['Kommentar am Montag'], ksTexte($app->nb(), $freitag), 'Auch am Freitag ist er weg');
     $seite = $app->schicken('l', $adresse, ['aktion' => 'kommentar_loeschen', 'seite' => 'tag', 'id' => $ids[$montag]])['text'];
