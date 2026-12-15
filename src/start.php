@@ -9,6 +9,7 @@ require_once __DIR__ . '/Ntfy.php';
 require_once __DIR__ . '/Qr.php';
 require_once __DIR__ . '/Mail.php';
 require_once __DIR__ . '/NotbetreuungAbholzeit.php';
+require_once __DIR__ . '/NotbetreuungAusloesen.php';
 require_once __DIR__ . '/NotbetreuungTauschen.php';
 require_once __DIR__ . '/NotbetreuungElternLink.php';
 require_once __DIR__ . '/NotbetreuungBenachrichtigung.php';
