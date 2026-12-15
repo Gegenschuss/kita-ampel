@@ -74,7 +74,7 @@ Danach ist auf dem Server eingestellt:
 ## Einmal je App: die ersten Passwörter
 
 `einrichten.sh` legt die Env-Datei `/srv/apps/NAME/config/env` leer an und überschreibt sie nie. Die ersten Passwörter
-trägt man dort selbst ein, auf dem Server als `root` (mindestens 10 Zeichen, zwei verschiedene; die Platzhalter durch
+trägt man dort selbst ein, auf dem Server als `root` (Leitung mindestens 10 Zeichen, Technik mindestens 14 Zeichen, jeweils zwei verschiedene; die Platzhalter durch
 die echten Passwörter ersetzen, die nur die beiden Personen kennen):
 
 ```bash
