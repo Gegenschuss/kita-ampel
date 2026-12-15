@@ -116,7 +116,7 @@ fi
 
 # Was die App nicht braucht (Skripte, Tests, Doku mit Demo, Beispiel-Kita), kommt nicht auf den
 # Server; liegt es von früher noch dort, wird es entfernt. Gilt für beide Wege zum Server.
-AUSSCHLUESSE=('/server/' '/tests/' '/docs/' '/kita-beispiel/' '/*.md' '/.gitignore')
+AUSSCHLUESSE=('/server/' '/tests/' '/docs/' '/kita-beispiel/' '/bin/beispieldaten.php' '/env.beispiel' '/*.md' '/.gitignore')
 
 # ---------------------------------------------------------------------------
 schritt "Stand $STAND aus dem Zweig \"$ZWEIG\" bereitlegen"
