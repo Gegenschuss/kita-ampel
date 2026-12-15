@@ -810,6 +810,13 @@ Worten. Die Karte ist zugeklappt, zu sehen ist nur die Zeile „Fragen und Antwo
 gerade gelten; darin ist jede Frage noch einmal für sich zugeklappt. Der Text steht in `Ansicht::faq()`; Platzzahlen, die Zahl der sicheren Plätze und die
 Schließzeit darin kommen aus den Einstellungen. Ändert sich eine Regel in `Vergabe.php` oder `Notbetreuung.php`, muss der Text dort mit geändert werden.
 
+## Titel ändern
+
+In den Einstellungen der Leitung: **„Titel"**. Der Text steht als Überschrift und im Tab des Browsers auf allen Seiten
+(Eltern, Team, Leitung, Technik, Aushang, Datenschutz, Impressum); die Zusätze „· Leitung", „· Team" und „· Technik" bleiben.
+Leer heißt „Notbetreuung", höchstens 40 Zeichen, eine Zeile. Der Betreff der Mail und die Sätze im Fließtext bleiben fest.
+Gespeichert ist er als Zeile `titel` bei den Einstellungen (`Notbetreuung::titel()`), am Aufbau der Datenbank ändert sich nichts.
+
 ## Namen verstecken
 
 In den Einstellungen der Leitung: **„Namen auf der Eltern-Seite verstecken"**. Vorgabe: **an** bei einer neuen

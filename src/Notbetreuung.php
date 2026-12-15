@@ -49,6 +49,10 @@ final class Notbetreuung
     /** Mindestlänge der Passwörter, in Zeichen (ein „ä“ zählt einmal). Gilt beim Setzen; bestehende Passwörter gelten weiter. */
     public const ADMIN_PASSWORT_MIN = 10;
     public const ELTERN_PASSWORT_MIN = 6;
+
+    /** Der Titel der App (Überschrift und Tab), solange die Leitung keinen eigenen eingetragen hat. */
+    public const TITEL_VORGABE = 'Notbetreuung';
+    public const TITEL_MAX = 40;
     /** Technik: länger als die Leitung, sie kann die Daten herunterladen und das Passwort der Leitung neu setzen. */
     public const TECHNIK_PASSWORT_MIN = 14;
     /**
@@ -3721,6 +3725,26 @@ final class Notbetreuung
     public function setzeNamenVerstecken(bool $an): void
     {
         $this->setze('namen_verstecken', $an ? '1' : '0');
+    }
+
+    /** Der Titel der App; leer oder nie gesetzt = „Notbetreuung“. */
+    public function titel(): string
+    {
+        $titel = trim($this->einstellung('titel'));
+        return $titel === '' ? self::TITEL_VORGABE : $titel;
+    }
+
+    /** Leer = zurück auf „Notbetreuung“; höchstens 40 Zeichen, eine Zeile. */
+    public function setzeTitel(string $titel): void
+    {
+        $titel = trim($titel);
+        if (preg_match('/[\x00-\x1F\x7F]/u', $titel) === 1) {
+            throw new Hinweis('Der Titel darf nur eine Zeile sein.');
+        }
+        if (mb_strlen($titel) > self::TITEL_MAX) {
+            throw new Hinweis('Der Titel ist zu lang. Höchstens ' . self::TITEL_MAX . ' Zeichen.');
+        }
+        $this->setze('titel', $titel);
     }
 
     // -------------------------------------------------- Datenschutz

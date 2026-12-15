@@ -46,6 +46,7 @@ final class Web
         try {
             $nb = new Notbetreuung(nb_db_oeffnen(nb_db_pfad()));
             Ansicht::farbenSetzen($nb->farbenStand());
+            Ansicht::titelSetzen($nb->titel());
             $jetzt = nb_jetzt();
             if (!$nb->adminPasswortGesetzt() || !$nb->technikPasswortGesetzt()) {
                 $env = nb_env_lesen(nb_env_datei());
@@ -1732,6 +1733,10 @@ final class Web
                 return $an
                     ? 'Die Namen auf der Eltern-Seite sind jetzt versteckt. Eltern sehen nur die Zahlen und tippen den Vornamen ihres Kindes ein.'
                     : 'Die Namen auf der Eltern-Seite sind wieder zu sehen.';
+            case 'titel':
+                $nb->setzeTitel($this->p('titel'));
+                Ansicht::titelSetzen($nb->titel());
+                return 'Der Titel ist gespeichert: ' . $nb->titel() . '.';
             case 'admin_passwort':
                 $this->bisherigesPasswortPruefen('admin', [$nb, 'adminPasswortStimmt']);
                 if ($this->p('neu') !== $this->p('neu2')) {

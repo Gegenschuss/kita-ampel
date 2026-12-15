@@ -19,6 +19,7 @@ final class Ansicht
         $this->nb = $nb;
         $this->jetzt = $jetzt;
         $this->schutz = $schutz;
+        self::titelSetzen($nb->titel());
     }
 
     // -------------------------------------------------------------- Rahmen
@@ -32,6 +33,14 @@ final class Ansicht
     public static function farbenSetzen(?int $stand): void
     {
         self::$farbenStand = $stand;
+    }
+
+    /** Der Titel der App (Überschrift und Tab); die Leitung ändert ihn in den Einstellungen, Web::start setzt ihn je Anfrage. */
+    private static string $titel = Notbetreuung::TITEL_VORGABE;
+
+    public static function titelSetzen(string $titel): void
+    {
+        self::$titel = $titel === '' ? Notbetreuung::TITEL_VORGABE : $titel;
     }
 
     /** Die Links unten auf jeder Seite: Adresse => Text. */
@@ -459,7 +468,7 @@ final class Ansicht
         foreach ($saetze as $satz) {
             $inhalt .= '<p>' . e($satz) . '</p>';
         }
-        return self::rahmen('Notbetreuung', $inhalt . '</section>');
+        return self::rahmen(self::$titel, $inhalt . '</section>');
     }
 
     /**
@@ -510,7 +519,7 @@ final class Ansicht
     public function elternOffen(string $datum, string $heute, array $daten): string
     {
         $nb = $this->nb;
-        $inhalt = '<header class="kopf"><h1>Notbetreuung</h1><p class="datum">' . e(nb_datum_lang($datum))
+        $inhalt = '<header class="kopf"><h1>' . e(self::$titel) . '</h1><p class="datum">' . e(nb_datum_lang($datum))
             . ($datum === $heute ? ' · heute' : '') . '</p></header>';
         $inhalt .= $this->tageLeiste('/', $datum, $daten, $heute);
         $farbe = $nb->ampel($datum);
@@ -549,7 +558,7 @@ final class Ansicht
             . '<p class="leise">' . e(self::OFFEN_SICHTBAR_SATZ) . '</p>'
             . ($nb->ntfyAn() && $nb->ntfyThema() !== '' ? '<p class="leise">' . e(self::OFFEN_NTFY_SATZ) . '</p>' : '')
             . '</section>';
-        return self::rahmen('Notbetreuung', $inhalt, 'offene-ampel');
+        return self::rahmen(self::$titel, $inhalt, 'offene-ampel');
     }
 
     /** Der Satz oben auf der Seite des Teams. */
@@ -565,7 +574,7 @@ final class Ansicht
     public function team(): string
     {
         $heute = $this->jetzt->format('Y-m-d');
-        $inhalt = '<header class="kopf"><h1>Notbetreuung · Team</h1>'
+        $inhalt = '<header class="kopf"><h1>' . e(self::$titel) . ' · Team</h1>'
             . '<p class="datum">Stand: ' . e(nb_uhrzeit($this->jetzt->format('Y-m-d H:i:s'))) . ' Uhr</p></header>'
             . '<p class="seite-zweck">' . e(self::TEAM_SATZ) . '</p>'
             . $this->teamTag($heute, 'Heute');
@@ -574,7 +583,7 @@ final class Ansicht
         $inhalt .= $naechster === nb_tag_weiter($heute, 1)
             ? $this->teamTag($naechster, 'Morgen')
             : $this->teamTag($naechster, 'Nächster Werktag');
-        return self::rahmen('Team · Notbetreuung', $inhalt, 'team');
+        return self::rahmen('Team · ' . self::$titel, $inhalt, 'team');
     }
 
     /** Ein Tag auf der Seite des Teams: je Bereich die Kinder mit sicherem und mit freiem Platz und die Abholzeit. */
@@ -625,7 +634,7 @@ final class Ansicht
 
     public function elternPasswort(string $basis, ?array $meldung): string
     {
-        $inhalt = '<header class="kopf"><h1>Notbetreuung</h1></header>' . self::meldung($meldung)
+        $inhalt = '<header class="kopf"><h1>' . e(self::$titel) . '</h1></header>' . self::meldung($meldung)
             . '<section class="karte"><h2>Passwort</h2>'
             . '<p>Diese Seite ist mit einem Passwort geschützt. Du findest es in der Elterngruppe.</p>'
             . $this->form(
@@ -636,7 +645,7 @@ final class Ansicht
                 'stapel'
             )
             . '</section>';
-        return self::rahmen('Notbetreuung', $inhalt);
+        return self::rahmen(self::$titel, $inhalt);
     }
 
     /**
@@ -720,7 +729,7 @@ final class Ansicht
         // Sind die Namen versteckt, steht ohne Eingabe kein Kindername auf der Seite.
         $versteckt = $nb->namenVersteckt();
 
-        $inhalt = self::neuHierHinweis() . '<header class="kopf"><h1>Notbetreuung</h1><p class="datum">' . e(nb_datum_lang($datum))
+        $inhalt = self::neuHierHinweis() . '<header class="kopf"><h1>' . e(self::$titel) . '</h1><p class="datum">' . e(nb_datum_lang($datum))
             . ($datum === $heute ? ' · heute' : '') . '</p></header>';
         $inhalt .= self::meldung($meldung);
 
@@ -789,7 +798,7 @@ final class Ansicht
 
         // Nur bei Rot gibt es etwas zu tun.
         if ($farbe !== 'rot') {
-            return self::rahmen('Notbetreuung', $inhalt . $this->soGehts('eltern', $versteckt, $arten) . $this->faq($versteckt, $arten, $plaetzeAmTag, $sicherAmTag) . $ntfy, 'ampel-' . $farbe, '/hinweis.js');
+            return self::rahmen(self::$titel, $inhalt . $this->soGehts('eltern', $versteckt, $arten) . $this->faq($versteckt, $arten, $plaetzeAmTag, $sicherAmTag) . $ntfy, 'ampel-' . $farbe, '/hinweis.js');
         }
 
         // Übersichten je Bereich
@@ -905,7 +914,7 @@ final class Ansicht
         $inhalt .= $this->faq($versteckt, $arten, $plaetzeAmTag, $sicherAmTag);
         $inhalt .= $ntfy;
         $inhalt .= '<footer class="fuss"><p>Die Leitung sieht alle Änderungen. Deine Auswahl „Mein Kind“ wird nur auf diesem Gerät gespeichert.</p></footer>';
-        return self::rahmen('Notbetreuung', $inhalt, 'ampel-rot', '/hinweis.js');
+        return self::rahmen(self::$titel, $inhalt, 'ampel-rot', '/hinweis.js');
     }
 
     /**
@@ -1956,7 +1965,7 @@ final class Ansicht
         $inhalt .= '<p class="leise">' . e(self::LIZENZ_SATZ) . '</p>';
 
         $inhalt .= '<p class="seiten-fuss"><a href="/">Zur Startseite</a></p>';
-        return self::rahmen('Datenschutz · Notbetreuung', $inhalt, '', '', '/datenschutz');
+        return self::rahmen('Datenschutz · ' . self::$titel, $inhalt, '', '', '/datenschutz');
     }
 
     /**
@@ -1972,7 +1981,7 @@ final class Ansicht
             . ($kontakt !== '' ? self::leitungText($kontakt) : '<p>' . e(self::VERANTWORTLICH_LEER) . '</p>')
             . '</section>'
             . '<p class="seiten-fuss"><a href="/">Zur Startseite</a></p>';
-        return self::rahmen('Impressum · Notbetreuung', $inhalt, '', '', '/impressum');
+        return self::rahmen('Impressum · ' . self::$titel, $inhalt, '', '', '/impressum');
     }
 
     // ------------------------------------------------------- Hilfe
@@ -2194,6 +2203,11 @@ final class Ansicht
                 'An einem neuen Kommentar steht dann statt des Vornamens nur die Gruppe; ältere Kommentare bleiben, wie sie sind.',
                 'Du siehst auf deinen Seiten weiter alle Namen.',
                 'Der Schalter wirkt sofort und unabhängig vom Eltern-Passwort.',
+            ]],
+            'titel' => ['Titel', [
+                'Der Titel steht als Überschrift und im Tab des Browsers auf allen Seiten, für Eltern, Team, Leitung und Technik.',
+                'Leer lassen heißt „' . Notbetreuung::TITEL_VORGABE . '“; höchstens ' . Notbetreuung::TITEL_MAX . ' Zeichen, nur eine Zeile.',
+                'Der Betreff der Mail und die Sätze im Text ändern sich nicht.',
             ]],
             'team_link' => ['Team-Link', [
                 'Der Team-Link zeigt deinem Team heute und den nächsten Werktag (am Freitag den Montag) je Bereich die Kinder mit sicherem und mit freiem Platz und die Abholzeit, nur zum Lesen.',
@@ -2435,17 +2449,17 @@ final class Ansicht
         }
         $nav .= '</nav>';
         $klasse = trim('seite-' . $aktiv . ' ' . $klasse); // Gestaltung je Seite auf breiten Bildschirmen
-        $kopf = '<header class="kopf"><h1>Notbetreuung · Leitung</h1></header>';
+        $kopf = '<header class="kopf"><h1>' . e(self::$titel) . ' · Leitung</h1></header>';
         $zweck = '<p class="seite-zweck">' . e(self::seitenZweck()[$aktiv] ?? '') . '</p>'; // der Satz oben je Seite
         if ($aktiv === 'tag') {
             $zweck .= $this->soGehts('leitung'); // darunter, zugeklappt: die kurze Anleitung
         }
-        return self::rahmen('Leitung · Notbetreuung', $kopf . $nav . $zweck . self::meldung($meldung) . $inhalt, trim('leitung ' . $klasse), $skript, '', true);
+        return self::rahmen('Leitung · ' . self::$titel, $kopf . $nav . $zweck . self::meldung($meldung) . $inhalt, trim('leitung ' . $klasse), $skript, '', true);
     }
 
     public function adminErsterStart(bool $lokal, ?array $meldung): string
     {
-        $inhalt = '<header class="kopf"><h1>Notbetreuung · Leitung</h1></header>' . self::meldung($meldung);
+        $inhalt = '<header class="kopf"><h1>' . e(self::$titel) . ' · Leitung</h1></header>' . self::meldung($meldung);
         if ($lokal) {
             $inhalt .= '<section class="karte"><h2>Erster Start</h2><p>Leg bitte ein Admin-Passwort fest (mindestens 10 Zeichen). Gespeichert wird nur ein Hash.</p>'
                 . $this->form(
@@ -2460,12 +2474,12 @@ final class Ansicht
             $inhalt .= '<section class="karte"><h2>Noch nicht eingerichtet</h2><p>Es ist noch kein Admin-Passwort gesetzt. '
                 . 'Es kommt aus der Env-Datei des Servers (Zeile <code>ADMIN_PASSWORT=…</code>, mindestens 10 Zeichen).</p></section>';
         }
-        return self::rahmen('Leitung · Notbetreuung', $inhalt, 'leitung', '', '', true);
+        return self::rahmen('Leitung · ' . self::$titel, $inhalt, 'leitung', '', '', true);
     }
 
     public function adminAnmeldung(?array $meldung): string
     {
-        $inhalt = '<header class="kopf"><h1>Notbetreuung · Leitung</h1></header>' . self::meldung($meldung)
+        $inhalt = '<header class="kopf"><h1>' . e(self::$titel) . ' · Leitung</h1></header>' . self::meldung($meldung)
             . '<section class="karte"><h2>Anmelden</h2>'
             . $this->form(
                 '/admin',
@@ -2474,7 +2488,7 @@ final class Ansicht
                 . self::knopf('Anmelden'),
                 'stapel'
             ) . '</section>';
-        return self::rahmen('Leitung · Notbetreuung', $inhalt, 'leitung', '', '', true);
+        return self::rahmen('Leitung · ' . self::$titel, $inhalt, 'leitung', '', '', true);
     }
 
     /** @param string $basis Anfang der Adresse für die Links der Eltern, z. B. "https://…" */
@@ -3310,19 +3324,19 @@ final class Ansicht
                 : '')
             . '</section>';
         if ($adresse === '') {
-            return self::rahmen('Aushang · Notbetreuung', $steuerung . '<section class="karte"><p>Die Adresse der App ließ sich aus dieser Anfrage nicht lesen. '
+            return self::rahmen('Aushang · ' . self::$titel, $steuerung . '<section class="karte"><p>Die Adresse der App ließ sich aus dieser Anfrage nicht lesen. '
                 . 'Öffne die Seite bitte über die normale Adresse der App.</p></section>', 'leitung aushang');
         }
         $blatt = '<article class="aushang-blatt">'
             . '<p class="aushang-kita">' . e($kita['name']) . '</p>'
-            . '<h1>Notbetreuung</h1>'
+            . '<h1>' . e(self::$titel) . '</h1>'
             . Qr::svg($adresse, 'QR-Code: ' . $adresse)
             . '<p class="aushang-adresse">' . e($adresse) . '</p>';
         foreach (self::AUSHANG_SAETZE as $satz) {
             $blatt .= '<p class="aushang-satz">' . e($satz) . '</p>';
         }
         $blatt .= '</article>';
-        return self::rahmen('Aushang · Notbetreuung', $steuerung . $blatt, 'leitung aushang');
+        return self::rahmen('Aushang · ' . self::$titel, $steuerung . $blatt, 'leitung aushang');
     }
 
     public function adminKinder(?array $meldung): string
@@ -3711,6 +3725,18 @@ final class Ansicht
                 'stapel'
             ) . '</section>';
 
+        $inhalt .= '<section class="karte">' . $this->hilfe('titel') . '<h2>Titel</h2>'
+            . '<p>Der Titel steht als Überschrift und im Tab des Browsers, auf allen Seiten. Leer lassen heißt „' . e(Notbetreuung::TITEL_VORGABE) . '“. '
+            . 'Der Betreff der Mail und die Sätze im Text bleiben, wie sie sind.</p>'
+            . $this->form(
+                '/admin',
+                $felder + ['aktion' => 'titel'],
+                '<label>Titel (höchstens ' . Notbetreuung::TITEL_MAX . ' Zeichen) <input type="text" name="titel" maxlength="' . Notbetreuung::TITEL_MAX . '"'
+                . ' placeholder="' . e(Notbetreuung::TITEL_VORGABE) . '" value="' . e($nb->einstellung('titel')) . '"></label>'
+                . self::knopf('Speichern'),
+                'stapel'
+            ) . '</section>';
+
         $inhalt .= $this->teamLinkKarte($basis, $felder);
 
         // Ntfy senden: nur, wenn die Technik ein Thema eingetragen hat.
@@ -3886,8 +3912,8 @@ final class Ansicht
 
     private static function technikRahmen(string $inhalt, ?array $meldung, string $klasse = ''): string
     {
-        $kopf = '<header class="kopf"><h1>Notbetreuung · Technik</h1></header>';
-        return self::rahmen('Technik · Notbetreuung', $kopf . self::meldung($meldung) . $inhalt, trim('leitung ' . $klasse));
+        $kopf = '<header class="kopf"><h1>' . e(self::$titel) . ' · Technik</h1></header>';
+        return self::rahmen('Technik · ' . self::$titel, $kopf . self::meldung($meldung) . $inhalt, trim('leitung ' . $klasse));
     }
 
     public function technikErsterStart(bool $lokal, ?array $meldung): string
