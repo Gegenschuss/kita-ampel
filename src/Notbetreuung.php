@@ -2742,19 +2742,36 @@ final class Notbetreuung
 
     /**
      * Die Gesamtbremse ist angesprungen: ein Eintrag im Verlauf der Technik,
-     * ohne IP, höchstens einer je Art in BREMSE_MINUTEN.
+     * ohne IP. Hält der Anschlag an (der letzte Fehlversuch dieser Art liegt
+     * höchstens BREMSE_MINUTEN zurück), wird derselbe Eintrag fortgeschrieben
+     * (Zähler 'n' und Zeit des letzten Versuchs 'bis') statt eines neuen alle
+     * 15 Minuten; so füllt ein Daueranschlag den Verlauf nicht.
      */
     private function gesamtbremseVermerken(string $art, int $jetzt): void
     {
-        $zone = nb_zeitzone();
         $was = 'gesamtbremse_' . $art;
-        $grenze = (new DateTimeImmutable('@' . ($jetzt - self::BREMSE_MINUTEN * 60)))->setTimezone($zone)->format('Y-m-d H:i:s');
-        foreach ($this->technikVerlaufRoh() as $eintrag) {
-            if ($eintrag['was'] === $was && $eintrag['zeit'] > $grenze) {
-                return;
+        $this->schreiben(function () use ($was, $art, $jetzt): void {
+            $liste = $this->technikVerlaufRoh();
+            for ($i = count($liste) - 1; $i >= 0; $i--) {
+                if ($liste[$i]['was'] !== $was) {
+                    continue;
+                }
+                if (($liste[$i]['bis'] ?? 0) > $jetzt - self::BREMSE_MINUTEN * 60) {
+                    $liste[$i]['n'] = ($liste[$i]['n'] ?? self::GESAMT_VERSUCHE) + 1;
+                    $liste[$i]['bis'] = $jetzt;
+                    $this->setze('technik_verlauf', (string) json_encode($liste));
+                    return;
+                }
+                break;
             }
-        }
-        $this->technikVermerken($was, (new DateTimeImmutable('@' . $jetzt))->setTimezone($zone));
+            $liste[] = [
+                'zeit' => (new DateTimeImmutable('@' . $jetzt))->setTimezone(nb_zeitzone())->format('Y-m-d H:i:s'),
+                'was' => $was,
+                'n' => $this->versucheGesamt($art, $jetzt),
+                'bis' => $jetzt,
+            ];
+            $this->setze('technik_verlauf', (string) json_encode(array_slice($liste, -self::TECHNIK_VERLAUF_MAX)));
+        });
     }
 
     /**
@@ -3241,20 +3258,25 @@ final class Notbetreuung
         });
     }
 
-    /** @return array<int,array{zeit:string,was:string}> */
+    /** @return array<int,array{zeit:string,was:string,n?:int,bis?:int}> */
     private function technikVerlaufRoh(): array
     {
         $daten = json_decode($this->einstellung('technik_verlauf', '[]'), true);
         $liste = [];
         foreach (is_array($daten) ? $daten : [] as $eintrag) {
             if (is_array($eintrag) && is_string($eintrag['zeit'] ?? null) && in_array($eintrag['was'] ?? null, self::TECHNIK_SCHRITTE, true)) {
-                $liste[] = ['zeit' => $eintrag['zeit'], 'was' => $eintrag['was']];
+                $zeile = ['zeit' => $eintrag['zeit'], 'was' => $eintrag['was']];
+                if (is_int($eintrag['n'] ?? null) && is_int($eintrag['bis'] ?? null)) {
+                    $zeile['n'] = $eintrag['n'];
+                    $zeile['bis'] = $eintrag['bis'];
+                }
+                $liste[] = $zeile;
             }
         }
         return $liste;
     }
 
-    /** @return array<int,array{zeit:string,was:string}> neueste zuerst */
+    /** @return array<int,array{zeit:string,was:string,n?:int,bis?:int}> neueste zuerst */
     public function technikVerlauf(int $hoechstens = 20): array
     {
         return array_slice(array_reverse($this->technikVerlaufRoh()), 0, $hoechstens);

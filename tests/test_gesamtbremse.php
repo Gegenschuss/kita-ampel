@@ -9,8 +9,8 @@
 //   Kennung nb_g, je Art) kommt weiter durch; die Bremse je IP gilt für es wie bisher.
 // - Höchstens GERAETE_MAX (20) Geräte je Art; GERAETE_TAGE (180) nach der
 //   letzten Anmeldung ist ein Gerät vergessen (auch im täglichen Lauf gelöscht).
-// - Der Verlauf der Technik zeigt das Anspringen, ohne IP, höchstens einmal je
-//   Art in 15 Minuten. Die Geräte stehen nicht in der Sicherung.
+// - Der Verlauf der Technik zeigt das Anspringen, ohne IP, ohne neuen Eintrag alle 15
+//   Minuten: ein Daueranschlag schreibt einen Eintrag mit Zähler fort. Die Geräte stehen nicht in der Sicherung.
 // - Eltern-Passwort, Namens-Suche und Tages-Link bremsen weiter nur je IP.
 // - Hilfe und „Datenschutz“ nennen die Zahlen aus den Konstanten.
 //
@@ -187,11 +187,19 @@ test('Verlauf der Technik: das Anspringen steht da, ohne IP, höchstens einmal j
     // Weitere Fehlversuche (z. B. eines bekannten Geräts) in derselben Viertelstunde: kein neuer Eintrag.
     gbVieleIps($nb, 'admin', 30, $zeit + Notbetreuung::BREMSE_MINUTEN * 60 - 1, 2);
     gleich(1, count($nb->technikVerlauf()), 'Höchstens einmal in 15 Minuten');
+    // Ein Daueranschlag über Stunden bleibt ein Eintrag; der Zähler wächst, die Zeit des letzten Versuchs rückt vor.
+    for ($m = 1; $m <= 8; $m++) {
+        gbVieleIps($nb, 'admin', Notbetreuung::GESAMT_VERSUCHE, $zeit + $m * 600, 10 + $m);
+    }
+    gleich(1, count($nb->technikVerlauf()), 'Daueranschlag: weiter ein Eintrag');
+    $dauer = $nb->technikVerlauf()[0];
+    gleich($zeit + 8 * 600, $dauer['bis'] ?? 0, 'Zeit des letzten Versuchs');
+    wahr(($dauer['n'] ?? 0) >= Notbetreuung::GESAMT_VERSUCHE + 8, 'Zähler wächst');
     // Die Technik bekommt ihren eigenen Eintrag.
-    gbVieleIps($nb, 'technik', Notbetreuung::GESAMT_VERSUCHE, $zeit + 60, 3);
+    gbVieleIps($nb, 'technik', Notbetreuung::GESAMT_VERSUCHE, $zeit + 8 * 600 + 60, 3);
     gleich(['gesamtbremse_technik', 'gesamtbremse_admin'], array_column($nb->technikVerlauf(), 'was'), 'Technik für sich');
     // Später springt sie wieder an: ein neuer Eintrag.
-    $spaeter = $zeit + 2 * Notbetreuung::BREMSE_MINUTEN * 60;
+    $spaeter = $zeit + 8 * 600 + 2 * Notbetreuung::BREMSE_MINUTEN * 60;
     gbVieleIps($nb, 'admin', Notbetreuung::GESAMT_VERSUCHE, $spaeter, 4);
     gleich(['gesamtbremse_admin', 'gesamtbremse_technik', 'gesamtbremse_admin'], array_column($nb->technikVerlauf(), 'was'), 'Nach einer Pause wieder');
     $roh = $nb->einstellung('technik_verlauf');
