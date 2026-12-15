@@ -495,6 +495,67 @@ final class Ansicht
     }
 
     /**
+     * Ganz oben bei mehreren roten Tagen: je gewähltem Kind, an welchem Tag es einen Platz hat (nur zum Ansehen).
+     * Grundlage ist „Mein Kind“: ohne gewähltes Kind oder bei nur einem roten Tag steht nichts da.
+     * Noch nicht vergebene Tage stehen mit dabei („wird noch vergeben“).
+     *
+     * @param array<int,string> $daten Tage mit Notbetreuung oder Vorwarnung ab heute
+     * @param array<int,int> $auswahl Ids der gewählten Kinder
+     */
+    private function meineTage(string $basis, string $heute, array $daten, array $auswahl): string
+    {
+        $rot = [];
+        foreach ($daten as $d) {
+            if ($d >= $heute && $this->nb->ampel($d) === 'rot') {
+                $rot[] = $d;
+            }
+        }
+        sort($rot);
+        $kinder = [];
+        foreach ($this->nb->kinder() as $kind) {
+            if (in_array((int) $kind['id'], $auswahl, true)) {
+                $kinder[] = $kind;
+            }
+        }
+        if (count($rot) < 2 || count($kinder) === 0) {
+            return '';
+        }
+        $html = '<section class="karte tage-uebersicht"><h2>Mein Kind an den roten Tagen</h2>'
+            . '<table class="kinder"><thead><tr><th scope="col">Tag</th>';
+        foreach ($kinder as $kind) {
+            $html .= '<th scope="col">' . e(nb_kindname($kind)) . '</th>';
+        }
+        $html .= '</tr></thead><tbody>';
+        foreach ($rot as $d) {
+            $tage = $this->nb->tageAm($d);
+            $stand = [];
+            $laeuft = [];
+            foreach ($tage as $bereich => $tag) {
+                foreach ($this->nb->uebersicht($tag)['kinder'] as $k) {
+                    $stand[(int) $k['id']] = (string) $k['stand'];
+                }
+                $laeuft[(string) $bereich] = $this->nb->anmeldenLaeuft($tag);
+            }
+            $html .= '<tr><th scope="row"><a href="' . e($basis . ($d === $heute ? '' : '?tag=' . $d)) . '">'
+                . e($d === $heute ? 'Heute' : nb_datum_kurz($d)) . '</a></th>';
+            foreach ($kinder as $kind) {
+                $bereich = (string) $kind['bereich'];
+                if (!isset($tage[$bereich])) {
+                    $zelle = '<span class="leise">Normaler Betrieb</span>';
+                } else {
+                    $s = $stand[(int) $kind['id']] ?? 'ohne';
+                    $zelle = $s === 'ohne' && $laeuft[$bereich]
+                        ? '<span class="leise">wird noch vergeben</span>'
+                        : self::markeEltern($s);
+                }
+                $html .= '<td>' . $zelle . '</td>';
+            }
+            $html .= '</tr>';
+        }
+        return $html . '</tbody></table></section>';
+    }
+
+    /**
      * Die offene Ampel: die Hauptadresse ohne Link des Tages. Für jeden, der
      * die Adresse kennt: die Farbe des Tages, der Text der Leitung (Hinweis bei
      * Gelb), die Leiste der Tage mit Rot oder Gelb, bei Rot der feste Satz
@@ -729,6 +790,7 @@ final class Ansicht
 
         // Die Leiste der Tage: heute und die Tage mit Rot oder Gelb, über der Ampel; der gezeigte Tag ist markiert.
         $inhalt .= $this->tageLeiste($basis, $datum, $daten, $heute);
+        $inhalt .= $this->meineTage($basis, $heute, $daten, $auswahl);
 
         // Bei Rot eine Hülle für zwei Spalten auf breiten Bildschirmen (links Ampel, Mein Kind,
         // Kommentare; rechts die Listen). Am Handy ändert sie nichts.
