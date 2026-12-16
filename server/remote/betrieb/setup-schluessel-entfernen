@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# Nimmt den Schlüssel des Agenten aus den Schlüsseln von root.
+#
+# Läuft AUF DEM SERVER als root, vom Betriebs-Benutzer nur über sudo (server/remote/betrieb-einrichten.sh
+# trägt es dort ein). Alle anderen Zeilen bleiben stehen, auch der Schlüssel des Betreibers.
+# Bliebe kein Schlüssel übrig, bricht es ab und ändert nichts (sonst sperrt sich jemand aus).
+#
+#   setup-schluessel-entfernen "ssh-ed25519 AAAA… [Kommentar]"
+#
+# Nur für die Tests überschreibbar: SCHLUESSEL_DATEI.
+set -euo pipefail
+
+DATEI="${SCHLUESSEL_DATEI:-/root/.ssh/authorized_keys}"
+
+abbruch() {
+  printf 'ABBRUCH: %s\n' "$*" >&2
+  exit 1
+}
+
+[ $# -eq 1 ] || abbruch "Genau ein Schlüssel als Angabe, in Anführungszeichen."
+SCHLUESSEL="$1"
+re='^ssh-ed25519 [A-Za-z0-9+/]+=*( [^[:cntrl:]]*)?$'
+[[ "$SCHLUESSEL" =~ $re ]] || abbruch "Das ist kein Schlüssel der Art ssh-ed25519 in einer Zeile."
+# Verglichen wird Art und Schlüsseltext; ein anderer Kommentar ändert nichts.
+ZIEL="$(printf '%s' "$SCHLUESSEL" | awk '{print $1 " " $2}')"
+
+[ -f "$DATEI" ] && [ ! -L "$DATEI" ] || abbruch "Die Schlüsseldatei von root fehlt oder ist ein Link: $DATEI"
+
+# Eine Zeile gehört dem Schlüssel, wenn Art und Text als zwei Wörter in ihr vorkommen
+# (auch hinter Optionen wie restrict).
+gehoert() { awk -v ziel="$ZIEL" '{ for (i = 1; i < NF; i++) if ($i " " $(i + 1) == ziel) { found = 1; exit } } END { exit found ? 0 : 1 }'; }
+
+treffer=0
+uebrig=0
+while IFS= read -r zeile || [ -n "$zeile" ]; do
+  if printf '%s\n' "$zeile" | gehoert; then
+    treffer=$((treffer + 1))
+  elif [ -n "${zeile//[[:space:]]/}" ] && [ "${zeile#\#}" = "$zeile" ]; then
+    uebrig=$((uebrig + 1))
+  fi
+done <"$DATEI"
+
+if [ "$treffer" -eq 0 ]; then
+  printf 'Der Schlüssel steht nicht in %s. Nichts zu tun.\n' "$DATEI"
+  exit 0
+fi
+[ "$uebrig" -gt 0 ] || abbruch "Danach bliebe kein Schlüssel für root übrig. Es wurde nichts geändert."
+
+NEU="$(mktemp "$(dirname "$DATEI")/.neu.XXXXXX")"
+trap 'rm -f "$NEU"' EXIT
+while IFS= read -r zeile || [ -n "$zeile" ]; do
+  printf '%s\n' "$zeile" | gehoert || printf '%s\n' "$zeile" >>"$NEU"
+done <"$DATEI"
+chmod 600 "$NEU"
+mv -f "$NEU" "$DATEI"
+trap - EXIT
+printf 'Entfernt: %s Zeile(n) mit diesem Schlüssel. Es bleiben %s Schlüssel für root.\n' "$treffer" "$uebrig"

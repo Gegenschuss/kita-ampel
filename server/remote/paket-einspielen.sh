@@ -23,6 +23,9 @@ KITA=0
 
 # Nur für die Tests überschreibbar:
 APPS_ORDNER="${APPS_ORDNER:-/srv/apps}"
+# Der Ordner mit dem Paket. Vorgabe: das Home-Verzeichnis. Der Helfer apps-paket-einspielen
+# (server/remote/betrieb/) setzt ihn fest auf das Home des Betriebs-Benutzers.
+PAKET_ORDNER="${PAKET_ORDNER:-${HOME:-}}"
 
 sag() { printf '%s\n' "$*"; }
 schritt() { printf '\n== %s\n' "$*"; }
@@ -79,13 +82,15 @@ if [ "$PROBE" != 1 ]; then
   [[ "$SUMME" =~ $re ]] || abbruch "--pruefsumme: SHA-256 als 64 Zeichen 0-9a-f"
 fi
 
-[ -n "${HOME:-}" ] && [ -d "$HOME" ] || abbruch "Kein Home-Verzeichnis: Dort liegt das Paket."
-PAKET_PFAD="$HOME/$PAKET"
+[ -n "$PAKET_ORDNER" ] && [ -d "$PAKET_ORDNER" ] || abbruch "Kein Ordner für das Paket (Home-Verzeichnis): Dort liegt es."
+PAKET_PFAD="$PAKET_ORDNER/$PAKET"
+KOPIE=""
 BASIS="$APPS_ORDNER/$APP"
 AUSPACK=""
 # Das Paket geht in jedem Fall weg (im Probelauf gibt es keins), ebenso der ausgepackte Ordner.
 aufraeumen() {
   [ -z "$AUSPACK" ] || rm -rf "$AUSPACK"
+  [ -z "$KOPIE" ] || rm -rf "$KOPIE"
   [ "$PROBE" = 1 ] || rm -f "$PAKET_PFAD"
 }
 trap aufraeumen EXIT
@@ -113,10 +118,29 @@ if [ "$PROBE" = 1 ]; then
   return 0
 fi
 
+[ ! -L "$PAKET_PFAD" ] || abbruch "Das Paket ist ein Link: $PAKET_PFAD. Es wurde nichts eingespielt."
 [ -f "$PAKET_PFAD" ] || abbruch "Das Paket fehlt: $PAKET_PFAD"
-ist="$(pruefsumme "$PAKET_PFAD")"
+# Ab hier zählt nur eine Kopie, die niemand sonst ändern kann (der Ordner des Pakets kann
+# einem anderen Benutzer gehören, der die Datei zwischen Prüfung und Auspacken tauschen könnte).
+KOPIE="$(mktemp -d)"
+cp -- "$PAKET_PFAD" "$KOPIE/paket.tar.gz" || abbruch "Das Paket lässt sich nicht lesen: $PAKET_PFAD"
+ist="$(pruefsumme "$KOPIE/paket.tar.gz")"
 [ "$ist" = "$SUMME" ] || abbruch "Das Paket ist nicht vollständig angekommen (Prüfsumme $ist statt $SUMME). Es wurde nichts eingespielt."
 sag "  Paket vollständig (SHA-256 stimmt)"
+
+# Eintrag für Eintrag: nur Ordner und gewöhnliche Dateien, keine absoluten Pfade, kein "..".
+# Links (auch harte), Geräte und Pipes lehnt es ab: Die App braucht sie nicht, und als root
+# ausgepackt könnten sie Dateien außerhalb des Zielordners treffen.
+tar -tzf "$KOPIE/paket.tar.gz" >"$KOPIE/namen" 2>/dev/null || abbruch "Das Paket ist kein gültiges tar.gz. Es wurde nichts eingespielt."
+tar -tvzf "$KOPIE/paket.tar.gz" 2>/dev/null | cut -c1 >"$KOPIE/arten" || abbruch "Das Paket lässt sich nicht lesen. Es wurde nichts eingespielt."
+[ "$(wc -l <"$KOPIE/namen")" = "$(wc -l <"$KOPIE/arten")" ] || abbruch "Das Paket enthält ungewöhnliche Namen (Zeilenumbruch). Es wurde nichts eingespielt."
+if grep -vqE '^[-d]$' "$KOPIE/arten"; then
+  abbruch "Das Paket enthält Links oder Sonderdateien. Es wurde nichts eingespielt."
+fi
+if grep -qE '^/|(^|/)\.\.(/|$)|[[:cntrl:]]' "$KOPIE/namen"; then
+  abbruch "Das Paket enthält Pfade außerhalb des Zielordners (absolut oder mit \"..\"). Es wurde nichts eingespielt."
+fi
+sag "  Einträge geprüft: nur Ordner und Dateien, alle innerhalb des Pakets"
 
 # ---------------------------------------------------------------------------
 schritt "Datenbank sichern"
@@ -132,7 +156,7 @@ schritt "Paket auspacken"
 AUSPACK="$(mktemp -d)"
 # Ohne die Besitzer vom Mac: Alles gehört root, wie beim Weg über rsync. Die Rechte aus dem
 # Paket (Ordner 755, Dateien 644) gelten unabhängig von der umask (-p).
-tar --no-same-owner -xpzf "$PAKET_PFAD" -C "$AUSPACK" ||
+tar --no-same-owner -xpzf "$KOPIE/paket.tar.gz" -C "$AUSPACK" ||
   abbruch "Das Paket lässt sich nicht auspacken. Es wurde nichts eingespielt; die Sicherung liegt unter /var/backups/apps/$APP/."
 [ -d "$AUSPACK/app" ] || abbruch "Im Paket fehlt app/. Es wurde nichts eingespielt."
 sag "  $(find "$AUSPACK/app" -type f | wc -l | tr -d ' ') Dateien"

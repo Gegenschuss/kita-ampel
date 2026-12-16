@@ -297,6 +297,61 @@ server/einrichten.sh --nur-app --ziel privat/ziel-andere-app.env
 
 Die anderen Apps werden dabei nicht angefasst.
 
+## Betriebs-Benutzer
+
+Im Betrieb geht der Agent nicht mehr als `root` an den Server, sondern als Benutzer `betrieb`. Der Benutzer gilt für
+den ganzen Server (nicht für eine App) und darf nur drei feste Helfer mit `sudo` aufrufen, ohne Passwort. Kein `sudo`
+für beliebige Befehle, kein `bash -s` als `root`.
+
+**Was `betrieb` darf** (alles in `/usr/local/sbin/`, `root` gehört es, 755):
+
+| Helfer | Was er tut |
+| --- | --- |
+| `apps-paket-einspielen` | Spielt ein Paket ein (ruft `paket-einspielen.sh` auf). Das Paket kommt nur aus dem Home von `betrieb`: Dateiname nach festem Muster, kein Pfad, kein Link. Die App muss es unter `/srv/apps/` schon geben. |
+| `apps-status` | Zeigt nur lesend die Timer der Apps, den Zustand von Apache und PHP und mit einem App-Namen die letzten 30 Zeilen vom täglichen Lauf. |
+| `setup-schluessel-entfernen` | Nimmt den übergebenen Schlüssel des Agenten aus den Schlüsseln von `root`. Alle anderen Zeilen bleiben, auch der Schlüssel des Betreibers. Bliebe kein Schlüssel übrig, bricht es ab und ändert nichts. |
+
+**Was `betrieb` nicht darf:** sich mit Passwort anmelden (gesperrt), in `sudo` oder `adm` sein, ein Terminal oder
+eine Weiterleitung nutzen (vor dem Schlüssel steht `restrict`), seinen eigenen Schlüssel ändern (der Ordner und die
+Datei gehören `root`), oder etwas anderes als die drei Helfer mit `sudo` tun. Wer die Helfer aufruft, kann den Code
+einer App tauschen, aber nicht den Server übernehmen. Das Paket wird vor dem Auspacken Eintrag für Eintrag geprüft:
+keine absoluten Pfade, kein `..`, keine Links (auch keine harten), keine Sonderdateien. Ausgepackt wird eine Kopie,
+die niemand sonst ändern kann.
+
+**Einrichten** (Agent, im Chat-Lauf, als `root`; `SCHLUESSEL` ist die öffentliche Zeile des Schlüssels, den `betrieb`
+für die Anmeldung bekommt, nur `ssh-ed25519`, genau eine Zeile):
+
+1. Die vier Dateien hochladen, je mit `agent_server.py SERVER put DATEI ZIEL`, in den Ordner `betrieb-helfer` im Home
+   von `root` (die Quelle liegt im Repository): `server/remote/betrieb/apps-paket-einspielen`,
+   `server/remote/betrieb/apps-status`, `server/remote/betrieb/setup-schluessel-entfernen` und
+   `server/remote/paket-einspielen.sh`. Jede mit ihrer SHA-256 (`shasum -a 256 DATEI`) vermerken.
+2. Zuerst der Probelauf, er ändert nichts:
+
+   ```bash
+   agent_server.py SERVER -- bash -s -- --schluessel "SCHLUESSEL" --probe < server/remote/betrieb-einrichten.sh
+   ```
+
+3. Dann derselbe Befehl ohne `--probe`, mit je einem `--summe NAME=SHA256` für die vier Dateien
+   (`apps-paket-einspielen`, `apps-status`, `setup-schluessel-entfernen`, `paket-einspielen.sh`). Stimmt eine Summe
+   nicht, bricht das Skript ab und ändert nichts. Ein zweiter Lauf ändert nichts.
+4. Das Skript prüft die `sudo`-Datei `/etc/sudoers.d/betrieb` mit `visudo -cf`, bevor es sie einsetzt.
+
+**Danach:** Der Betreiber stellt den Server-Zugang in den Einstellungen des Agenten auf „Betrieb“ und trägt den
+Betriebs-Benutzer ein. Läuft die Anmeldung als `betrieb`, entfernt der Agent seinen Schlüssel bei `root`, nur nach
+einer Karte:
+
+```bash
+sudo setup-schluessel-entfernen "SCHLUESSEL_DES_AGENTEN"
+```
+
+**Den Schlüssel wieder bei `root` eintragen** (falls später noch einmal eingerichtet werden muss): Der Betreiber trägt
+die öffentliche Zeile des Agenten mit seinem eigenen Zugang wieder in die Schlüsseldatei von `root` ein und stellt den
+Server in den Einstellungen auf „Einrichten“ zurück. Der Agent kann das nicht selbst: Er hat dann keinen Zugang als
+`root`.
+
+Die Tests dazu stehen in `server/tests/test.sh` (Abschnitt „Betriebs-Benutzer“). Das Skript selbst lief bisher nur im
+Probelauf der Tests, noch nie auf einem echten Ubuntu-Server.
+
 ## Umzug auf einen neuen Server
 
 Eine Checkliste für den Tag, an dem die App auf einen neuen Server zieht, in dieser Reihenfolge. Bei jedem Schritt
@@ -327,8 +382,7 @@ alten Server erst abschalten, wenn der neue läuft und geprüft ist (letzter Pun
   ```
 
   Danach derselbe Befehl ohne `--probe`.
-- [ ] **Agent (im Chat-Lauf):** Den Betriebs-Benutzer anlegen (eigene Aufgabe „Betriebs-Benutzer“; die Anleitung kommt
-  mit ihr in diese Datei).
+- [ ] **Agent (im Chat-Lauf):** Den Betriebs-Benutzer anlegen (siehe „Betriebs-Benutzer“), zuerst mit `--probe`.
 - [ ] **Betreiber:** Die Passwörter in `/srv/apps/NAME/config/env` am Server schreiben (siehe „Einmal je App: die ersten
   Passwörter“). Sie gehören nicht in den Chat.
 - [ ] **Agent (im Chat-Lauf):** Die App einspielen, in den Schritten aus „Über agent_server.py“: zuerst

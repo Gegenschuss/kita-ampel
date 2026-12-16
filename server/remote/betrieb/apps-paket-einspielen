@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# Spielt ein Paket in eine App ein: der einzige Weg des Betriebs-Benutzers zu root-Rechten für Code.
+#
+# Läuft AUF DEM SERVER als root, vom Betriebs-Benutzer nur über sudo (server/remote/betrieb-einrichten.sh
+# trägt es dort ein). Es prüft die Angaben streng und ruft dann paket-einspielen.sh auf
+# (liegt in /usr/local/lib/apps/, dieselbe Datei wie im Repository).
+#
+#   apps-paket-einspielen --app NAME --paket DATEI --pruefsumme SHA256 [--kita] [--probe]
+#
+# Das Paket kommt nur aus dem Home des Betriebs-Benutzers: ein Dateiname nach festem Muster,
+# kein Pfad, kein Link. Die App muss es unter /srv/apps/ schon geben.
+#
+# Nur für die Tests überschreibbar: APPS_ORDNER, PAKET_ORDNER, EINSPIELEN_SKRIPT.
+set -euo pipefail
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+APPS_ORDNER="${APPS_ORDNER:-/srv/apps}"
+BETRIEB_BENUTZER="${BETRIEB_BENUTZER:-betrieb}"
+EINSPIELEN_SKRIPT="${EINSPIELEN_SKRIPT:-/usr/local/lib/apps/paket-einspielen.sh}"
+
+abbruch() {
+  printf 'ABBRUCH: %s\n' "$*" >&2
+  exit 1
+}
+
+PAKET_ORDNER="${PAKET_ORDNER:-$(getent passwd "$BETRIEB_BENUTZER" | cut -d: -f6)}"
+[ -n "$PAKET_ORDNER" ] && [ -d "$PAKET_ORDNER" ] && [ ! -L "$PAKET_ORDNER" ] || abbruch "Das Home-Verzeichnis von $BETRIEB_BENUTZER fehlt."
+
+APP=""
+PAKET=""
+SUMME=""
+KITA=0
+PROBE=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --kita) KITA=1 ;;
+    --probe) PROBE=1 ;;
+    --app)
+      [ $# -ge 2 ] || abbruch "--app braucht einen Namen."
+      APP="$2"
+      shift
+      ;;
+    --paket)
+      [ $# -ge 2 ] || abbruch "--paket braucht einen Dateinamen."
+      PAKET="$2"
+      shift
+      ;;
+    --pruefsumme)
+      [ $# -ge 2 ] || abbruch "--pruefsumme braucht eine Summe."
+      SUMME="$2"
+      shift
+      ;;
+    *) abbruch "Unbekannte Angabe: $1" ;;
+  esac
+  shift
+done
+
+re='^[a-z][a-z0-9-]{1,27}$'
+[[ "$APP" =~ $re ]] || abbruch "--app: Kleinbuchstaben, Ziffern, Bindestriche (2 bis 28 Zeichen, vorn ein Buchstabe)."
+re='^[A-Za-z0-9][A-Za-z0-9._-]{0,80}\.tar\.gz$'
+[[ "$PAKET" =~ $re ]] || abbruch "--paket: nur ein Dateiname auf .tar.gz, ohne Pfad."
+case "$PAKET" in *..*) abbruch "--paket: kein \"..\" im Namen." ;; esac
+if [ "$PROBE" != 1 ]; then
+  re='^[0-9a-f]{64}$'
+  [[ "$SUMME" =~ $re ]] || abbruch "--pruefsumme: SHA-256 als 64 Zeichen 0-9a-f."
+  [ ! -L "$PAKET_ORDNER/$PAKET" ] || abbruch "Das Paket ist ein Link. Es wurde nichts eingespielt."
+  [ -f "$PAKET_ORDNER/$PAKET" ] || abbruch "Das Paket fehlt in $PAKET_ORDNER: $PAKET"
+fi
+[ -d "$APPS_ORDNER/$APP/app" ] && [ ! -L "$APPS_ORDNER/$APP" ] || abbruch "Die App \"$APP\" gibt es auf diesem Server nicht."
+[ -f "$EINSPIELEN_SKRIPT" ] && [ ! -L "$EINSPIELEN_SKRIPT" ] || abbruch "$EINSPIELEN_SKRIPT fehlt. Zuerst server/remote/betrieb-einrichten.sh."
+
+argumente=(--app "$APP" --paket "$PAKET")
+[ -z "$SUMME" ] || argumente+=(--pruefsumme "$SUMME")
+[ "$KITA" = 0 ] || argumente+=(--kita)
+[ "$PROBE" = 0 ] || argumente+=(--probe)
+
+# Eine saubere Umgebung: nichts aus der Umgebung des Aufrufers kommt in das Skript.
+exec env -i PATH="$PATH" HOME="$PAKET_ORDNER" PAKET_ORDNER="$PAKET_ORDNER" APPS_ORDNER="$APPS_ORDNER" \
+  bash "$EINSPIELEN_SKRIPT" "${argumente[@]}"

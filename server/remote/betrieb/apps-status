@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Zeigt, wie es dem Server geht. Nur lesend.
+#
+# Läuft AUF DEM SERVER als root, vom Betriebs-Benutzer nur über sudo (server/remote/betrieb-einrichten.sh
+# trägt es dort ein).
+#
+#   apps-status [NAME]
+#
+# Ohne NAME: die Timer der Apps, der Zustand von Apache und PHP.
+# Mit NAME (einer App): dazu die letzten 30 Zeilen vom täglichen Lauf (app-NAME-taeglich.service).
+set -euo pipefail
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+
+abbruch() {
+  printf 'ABBRUCH: %s\n' "$*" >&2
+  exit 1
+}
+
+[ $# -le 1 ] || abbruch "Höchstens ein Name."
+NAME="${1:-}"
+if [ -n "$NAME" ]; then
+  re='^[a-z][a-z0-9-]{1,27}$'
+  [[ "$NAME" =~ $re ]] || abbruch "Der Name einer App: Kleinbuchstaben, Ziffern, Bindestriche (2 bis 28 Zeichen, vorn ein Buchstabe)."
+fi
+
+printf '== Timer\n'
+systemctl list-timers 'app-*' 'apps-*' --all --no-pager || true
+
+printf '\n== Dienste\n'
+printf '  apache2: %s\n' "$(systemctl is-active apache2 2>&1 || true)"
+for dienst in $(systemctl list-units 'php*-fpm.service' --all --plain --no-legend --no-pager | awk '{print $1}'); do
+  printf '  %s: %s\n' "$dienst" "$(systemctl is-active "$dienst" 2>&1 || true)"
+done
+
+if [ -n "$NAME" ]; then
+  printf '\n== Täglicher Lauf von %s (letzte 30 Zeilen)\n' "$NAME"
+  journalctl -u "app-$NAME-taeglich.service" -n 30 --no-pager || true
+fi

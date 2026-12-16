@@ -33,6 +33,9 @@ pruefe() {
 }
 enthaelt() { grep -Eq -- "$2" "$1"; }
 enthaelt_nicht() { ! grep -Eq -- "$2" "$1"; }
+# abgelehnt_und $? BEFEHL... / erfolg_und $? BEFEHL...: der Status des Aufrufs davor UND der Befehl.
+abgelehnt_und() { local rc="$1"; shift; [ "$rc" -ne 0 ] && "$@"; }
+erfolg_und() { local rc="$1"; shift; [ "$rc" -eq 0 ] && "$@"; }
 
 # --- Attrappen -------------------------------------------------------------
 ATTRAPPEN="$ARBEIT/attrappen"
@@ -1575,6 +1578,167 @@ if command -v sqlite3 >/dev/null 2>&1; then
 else
   echo "  übersprungen: sqlite3 fehlt"
 fi
+
+# ---------------------------------------------------------------------------
+echo
+echo "Betriebs-Benutzer: Helfer und Einrichtung"
+
+BETRIEB_DIR="$SERVER_ORDNER/remote/betrieb"
+for datei in "$BETRIEB_DIR/apps-paket-einspielen" "$BETRIEB_DIR/apps-status" "$BETRIEB_DIR/setup-schluessel-entfernen" "$SERVER_ORDNER/remote/betrieb-einrichten.sh"; do
+  pruefe "$(basename "$datei"): ausführbar, Syntax in Ordnung" bash -c '[ -x "$1" ] && bash -n "$1"' _ "$datei"
+done
+
+# --- setup-schluessel-entfernen -------------------------------------------
+SSE="$BETRIEB_DIR/setup-schluessel-entfernen"
+KEY_AGENT="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAgentAgentAgentAgentAgentAgentAgentAgentAgen agent"
+KEY_BETREIBER="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBetreiberBetreiberBetreiberBetreiberBetr betreiber"
+SSE_DATEI="$ARBEIT/sse/authorized_keys"
+mkdir -p "$ARBEIT/sse"
+
+printf '%s\n%s\n' "$KEY_BETREIBER" "$KEY_AGENT" >"$SSE_DATEI"
+SCHLUESSEL_DATEI="$SSE_DATEI" bash "$SSE" "$KEY_AGENT" >"$aus" 2>&1
+pruefe "setup-schluessel-entfernen: entfernt den Schlüssel des Agenten" erfolg_und $? enthaelt_nicht "$SSE_DATEI" 'AgentAgent'
+pruefe "  der Schlüssel des Betreibers bleibt" grep -q 'BetreiberBetreiber' "$SSE_DATEI"
+
+SCHLUESSEL_DATEI="$SSE_DATEI" bash "$SSE" "$KEY_AGENT" >"$aus" 2>&1
+pruefe "  ein zweiter Lauf: nichts zu tun, kein Fehler" [ $? -eq 0 ]
+
+printf '%s\n' "$KEY_AGENT" >"$SSE_DATEI"
+vorher="$(cat "$SSE_DATEI")"
+SCHLUESSEL_DATEI="$SSE_DATEI" bash "$SSE" "$KEY_AGENT" >"$aus" 2>&1
+pruefe "  bliebe kein Schlüssel übrig: bricht ab" [ $? -ne 0 ]
+pruefe "  und ändert nichts" [ "$(cat "$SSE_DATEI")" = "$vorher" ]
+
+printf '# nur ein Kommentar\n%s\n' "$KEY_AGENT" >"$SSE_DATEI"
+SCHLUESSEL_DATEI="$SSE_DATEI" bash "$SSE" "$KEY_AGENT" >"$aus" 2>&1
+pruefe "  ein Kommentar zählt nicht als Schlüssel: bricht ab" [ $? -ne 0 ]
+
+SCHLUESSEL_DATEI="$SSE_DATEI" bash "$SSE" "ssh-rsa AAAAB3 x" >"$aus" 2>&1
+pruefe "  eine andere Schlüsselart wird abgelehnt" [ $? -ne 0 ]
+SCHLUESSEL_DATEI="$SSE_DATEI" bash "$SSE" >"$aus" 2>&1
+pruefe "  ohne Angabe wird abgelehnt" [ $? -ne 0 ]
+
+# --- apps-status -----------------------------------------------------------
+pruefe "apps-status: ruft nur lesende Befehle auf" enthaelt_nicht "$BETRIEB_DIR/apps-status" '(systemctl|service)[[:space:]]+(start|stop|restart|reload|enable|disable|mask|kill)'
+bash "$BETRIEB_DIR/apps-status" "../x" >"$aus" 2>&1
+pruefe "apps-status: ein Name mit \"..\" wird abgelehnt" [ $? -ne 0 ]
+bash "$BETRIEB_DIR/apps-status" a b >"$aus" 2>&1
+pruefe "apps-status: mehr als ein Name wird abgelehnt" [ $? -ne 0 ]
+
+# --- apps-paket-einspielen -------------------------------------------------
+APE="$BETRIEB_DIR/apps-paket-einspielen"
+APE_DIR="$ARBEIT/ape"
+rm -rf "$APE_DIR"
+mkdir -p "$APE_DIR/home" "$APE_DIR/apps/meine-app/app"
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >"%s/aufruf"\nprintf "%%s\\n" "${PAKET_ORDNER:-}" >"%s/ordner"\n' "$APE_DIR" "$APE_DIR" >"$APE_DIR/skript.sh"
+printf 'x' >"$APE_DIR/home/paket.tar.gz"
+SUMME_X="$(printf '0%.0s' $(seq 64))"
+ape() {
+  rm -f "$APE_DIR/aufruf" "$APE_DIR/ordner"
+  PAKET_ORDNER="$APE_DIR/home" APPS_ORDNER="$APE_DIR/apps" EINSPIELEN_SKRIPT="$APE_DIR/skript.sh" bash "$APE" "$@" >"$aus" 2>&1
+}
+ape --app meine-app --paket paket.tar.gz --pruefsumme "$SUMME_X" --kita
+pruefe "apps-paket-einspielen: gültige Angaben rufen das Einspielen auf" erfolg_und $? [ -s "$APE_DIR/aufruf" ]
+pruefe "  mit denselben Angaben" enthaelt "$APE_DIR/aufruf" '^--app meine-app --paket paket\.tar\.gz --pruefsumme 0{64} --kita$'
+pruefe "  und dem festen Ordner des Pakets" [ "$(cat "$APE_DIR/ordner")" = "$APE_DIR/home" ]
+ape --app meine-app --paket ../paket.tar.gz --pruefsumme "$SUMME_X"
+pruefe "  ein Paket mit \"..\" im Namen wird abgelehnt" abgelehnt_und $? [ ! -e "$APE_DIR/aufruf" ]
+ape --app meine-app --paket /etc/paket.tar.gz --pruefsumme "$SUMME_X"
+pruefe "  ein Paket mit Pfad wird abgelehnt" abgelehnt_und $? [ ! -e "$APE_DIR/aufruf" ]
+ln -s /etc/passwd "$APE_DIR/home/link.tar.gz"
+ape --app meine-app --paket link.tar.gz --pruefsumme "$SUMME_X"
+pruefe "  ein Paket als Link wird abgelehnt" abgelehnt_und $? [ ! -e "$APE_DIR/aufruf" ]
+ape --app gibt-es-nicht --paket paket.tar.gz --pruefsumme "$SUMME_X"
+pruefe "  eine App, die es nicht gibt, wird abgelehnt" abgelehnt_und $? [ ! -e "$APE_DIR/aufruf" ]
+ape --app "../meine-app" --paket paket.tar.gz --pruefsumme "$SUMME_X"
+pruefe "  ein App-Name mit Pfad wird abgelehnt" abgelehnt_und $? [ ! -e "$APE_DIR/aufruf" ]
+ape --app meine-app --paket paket.tar.gz --pruefsumme abc
+pruefe "  eine falsche Prüfsumme wird abgelehnt" abgelehnt_und $? [ ! -e "$APE_DIR/aufruf" ]
+ape --app meine-app --paket paket.tar.gz --pruefsumme "$SUMME_X" --unbekannt
+pruefe "  eine unbekannte Angabe wird abgelehnt" abgelehnt_und $? [ ! -e "$APE_DIR/aufruf" ]
+
+# --- paket-einspielen.sh: Einträge des Pakets -----------------------------
+PE="$SERVER_ORDNER/remote/paket-einspielen.sh"
+pruefe "paket-einspielen.sh: prüft die Einträge vor dem Auspacken" bash -c 'a=$(grep -n "Einträge geprüft" "$1" | head -1 | cut -d: -f1); b=$(grep -n "tar --no-same-owner" "$1" | head -1 | cut -d: -f1); [ -n "$a" ] && [ -n "$b" ] && [ "$a" -lt "$b" ]' _ "$PE"
+pruefe "paket-einspielen.sh: packt nur die geprüfte Kopie aus" enthaelt "$PE" 'tar --no-same-owner -xpzf "\$KOPIE/paket\.tar\.gz"'
+
+PE_DIR="$ARBEIT/pe"
+attrappe apps-sicherung
+paket_pruefen() {
+  # paket_pruefen DATEI: läuft nur bis zur Prüfung der Einträge (die Datenbank-Sicherung ist abgeschaltet).
+  rm -rf "$PE_DIR/apps" "$PE_DIR/home"
+  mkdir -p "$PE_DIR/apps/meine-app/app" "$PE_DIR/home"
+  cp "$1" "$PE_DIR/home/paket.tar.gz"
+  local summe
+  summe="$(shasum -a 256 "$1" | awk '{print $1}')"
+  APPS_ORDNER="$PE_DIR/apps" PAKET_ORDNER="$PE_DIR/home" HOME="$PE_DIR/home" \
+    bash "$PE" --app meine-app --paket paket.tar.gz --pruefsumme "$summe" >"$aus" 2>&1 </dev/null
+}
+mkdir -p "$PE_DIR/gut/app" "$PE_DIR/pakete"
+printf 'x' >"$PE_DIR/gut/app/datei"
+tar -czf "$PE_DIR/pakete/gut.tar.gz" -C "$PE_DIR/gut" app
+paket_pruefen "$PE_DIR/pakete/gut.tar.gz"
+pruefe "paket-einspielen.sh: ein gewöhnliches Paket besteht die Prüfung der Einträge" enthaelt "$aus" 'Einträge geprüft'
+
+# Ein Paket mit Link: weist auf eine Datei außerhalb.
+mkdir -p "$PE_DIR/link/app"
+ln -s /etc/passwd "$PE_DIR/link/app/passwd"
+tar -czf "$PE_DIR/pakete/link.tar.gz" -C "$PE_DIR/link" app
+paket_pruefen "$PE_DIR/pakete/link.tar.gz"
+pruefe "  ein Link im Paket wird abgelehnt, nichts eingespielt" abgelehnt_und $? enthaelt "$aus" 'Links oder Sonderdateien'
+
+# Ein Paket mit hartem Link.
+mkdir -p "$PE_DIR/hart/app"
+printf 'x' >"$PE_DIR/hart/app/a"
+ln "$PE_DIR/hart/app/a" "$PE_DIR/hart/app/b"
+tar -czf "$PE_DIR/pakete/hart.tar.gz" -C "$PE_DIR/hart" app
+paket_pruefen "$PE_DIR/pakete/hart.tar.gz"
+pruefe "  ein harter Link im Paket wird abgelehnt" abgelehnt_und $? enthaelt "$aus" 'Links oder Sonderdateien'
+
+# Ein Paket mit ".." im Pfad (mit Python gebaut, tar auf dem Mac schreibt sie nicht).
+if command -v python3 >/dev/null 2>&1; then
+  python3 - "$PE_DIR/pakete" <<'PYEOF'
+import io, sys, tarfile
+ziel = sys.argv[1]
+for name, pfad in (("punkte", "../ausserhalb"), ("absolut", "/tmp/ausserhalb-absolut"), ("mitte", "app/../../x")):
+    with tarfile.open(f"{ziel}/{name}.tar.gz", "w:gz") as t:
+        info = tarfile.TarInfo(pfad)
+        info.size = 1
+        t.addfile(info, io.BytesIO(b"x"))
+PYEOF
+  for name in punkte absolut mitte; do
+    paket_pruefen "$PE_DIR/pakete/$name.tar.gz"
+    pruefe "  Pfad außerhalb ($name) wird abgelehnt" abgelehnt_und $? enthaelt "$aus" 'außerhalb des Zielordners'
+    pruefe "  und nichts entsteht außerhalb ($name)" [ ! -e "$PE_DIR/ausserhalb" ] && [ ! -e /tmp/ausserhalb-absolut ]
+  done
+else
+  echo "  übersprungen: python3 fehlt"
+fi
+
+# Ein Paket als Link im Ordner des Pakets.
+rm -rf "$PE_DIR/apps" "$PE_DIR/home"
+mkdir -p "$PE_DIR/apps/meine-app/app" "$PE_DIR/home"
+ln -s "$PE_DIR/pakete/gut.tar.gz" "$PE_DIR/home/paket.tar.gz"
+APPS_ORDNER="$PE_DIR/apps" PAKET_ORDNER="$PE_DIR/home" HOME="$PE_DIR/home" \
+  bash "$PE" --app meine-app --paket paket.tar.gz --pruefsumme "$(shasum -a 256 "$PE_DIR/pakete/gut.tar.gz" | awk '{print $1}')" >"$aus" 2>&1 </dev/null
+pruefe "paket-einspielen.sh: ein Paket als Link wird abgelehnt" abgelehnt_und $? enthaelt "$aus" 'Paket ist ein Link'
+
+# --- betrieb-einrichten.sh --------------------------------------------------
+BE="$SERVER_ORDNER/remote/betrieb-einrichten.sh"
+BE_KEY="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIL3mLuFyG11lQvnsAmIvkNhTEKtppJK8QMuYI0VfOA0X agent"
+bash "$BE" --probe --schluessel "$BE_KEY" >"$aus" 2>&1 </dev/null
+pruefe "betrieb-einrichten.sh: ohne root bricht es ab" [ $? -ne 0 ]
+NICHT_ROOT_ERLAUBT=1 bash "$BE" --probe --schluessel "$BE_KEY" >"$aus" 2>&1 </dev/null
+pruefe "betrieb-einrichten.sh: der Probelauf läuft durch" [ $? -eq 0 ]
+pruefe "  und sagt, dass nichts geändert wurde" enthaelt "$aus" 'Geändert wurde nichts'
+pruefe "  nennt die sudo-Datei mit visudo -cf" enthaelt "$aus" 'visudo -cf'
+for schlecht_key in "ssh-rsa AAAAB3NzaC1yc2E x" "$BE_KEY"$'\n'"$BE_KEY" "restrict $BE_KEY" "ssh-ed25519 AAAA kurz"; do
+  NICHT_ROOT_ERLAUBT=1 bash "$BE" --probe --schluessel "$schlecht_key" >"$aus" 2>&1 </dev/null
+  pruefe "  ein ungültiger Schlüssel wird abgelehnt" [ $? -ne 0 ]
+done
+NICHT_ROOT_ERLAUBT=1 bash "$BE" --probe >"$aus" 2>&1 </dev/null
+pruefe "  ohne Schlüssel wird abgelehnt" [ $? -ne 0 ]
+pruefe "  die sudo-Datei nennt nur die drei Helfer" bash -c 'grep -c "NOPASSWD:" "$1" | grep -qx 1 && grep "NOPASSWD:" "$1" | grep -q "apps-paket-einspielen, .*apps-status, .*setup-schluessel-entfernen\"*$" && ! grep "NOPASSWD:" "$1" | grep -q "ALL$"' _ "$BE"
 
 # ---------------------------------------------------------------------------
 echo
