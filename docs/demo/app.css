@@ -275,7 +275,7 @@ fieldset.wahl legend { font-weight: 600; padding: 0 0.3rem; }
 .knopf.klein { min-height: 2.25rem; padding: 0.25rem 0.7rem; font-size: 0.9rem; }
 
 a:focus-visible, .knopf:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible {
-  outline: 3px solid var(--orange);
+  outline: 3px solid #1d2b3a; /* dunkel: Orange hat auf Weiß zu wenig Kontrast */
   outline-offset: 2px;
 }
 
@@ -350,6 +350,7 @@ body.leitung .karte:not(.ampel) { display: flow-root; }
 a.knopf { display: inline-flex; align-items: center; text-decoration: none; }
 
 /* Andere Tage, Reiter der Leitung */
+nav.reiter form { margin-left: auto; }
 nav.tage, nav.reiter { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.25rem 0 0.5rem; }
 nav.tage a, nav.reiter a {
   text-decoration: none;
@@ -374,6 +375,7 @@ pre.beispiel { background: var(--grau-hell); border-radius: 0.5rem; padding: 0.6
 .fuss { color: var(--leise); font-size: 0.9rem; padding: 0.5rem 0.25rem; }
 
 @media (max-width: 34rem) {
+  .knopf.klein { min-height: 2.75rem; } /* am Handy mindestens 44 Pixel */
   table.kinder thead { display: none; }
   table.kinder tr { display: block; border-top: 1px solid var(--linie); padding: 0.45rem 0; }
   table.kinder td { display: inline-block; border: 0; padding: 0.1rem 0.5rem 0.1rem 0; }

@@ -131,7 +131,7 @@ Was dabei geschieht:
    `privat/kita/` auf dem Mac, lesbar für die App (Dateien 644). Gibt es `privat/kita/` nicht, bleibt der Ordner auf
    dem Server, wie er ist.
 4. Der Code wird nach `/srv/apps/NAME/app/` übertragen: Ordner 755, Dateien 644, Besitzer `root` (Besitzer und Gruppe
-   vom Mac werden nicht mitgenommen). Nicht mit kommen `server/`, `tests/`, `docs/`, `kita-beispiel/`, die `*.md` im
+   vom Mac werden nicht mitgenommen). Nicht mit kommen `server/`, `tests/`, `docs/`, `kita-beispiel/`, `bin/beispieldaten.php`, `env.beispiel`, die `*.md` im
    obersten Ordner und `.gitignore`; liegen sie von früher noch auf dem Server, werden sie dort entfernt. Neue Dateien
    gelten alle auf einmal am Ende der Übertragung, alte verschwinden erst danach.
 5. PHP wird neu geladen, und die Seite wird aufgerufen. Als Erfolg zählt nur eine Antwort ohne 403, und
@@ -165,7 +165,7 @@ AGENT_SERVER=PFAD/agent_server.py AGENT_PYTHON=PYTHON server/einspielen.sh --age
   ist.
 - Das Paket (tar mit `app/` und, falls es `privat/kita/` gibt, `kita/` mit `logo.png` und `kita.txt`) entsteht im
   Projekt unter `.einspielen/`. Git erfasst den Ordner nicht, und `put` nimmt nur Dateien aus dem Projektordner. Die
-  Ausschlüsse (`server/`, `tests/`, `docs/`, `kita-beispiel/`, `*.md`, `.gitignore`) sind schon herausgenommen.
+  Ausschlüsse (`server/`, `tests/`, `docs/`, `kita-beispiel/`, `bin/beispieldaten.php`, `env.beispiel`, `*.md`, `.gitignore`) sind schon herausgenommen.
 - `agent_server.py ampel put` legt das Paket ins Home des Benutzers am Server. Dann läuft dort
   `server/remote/paket-einspielen.sh` (über `agent_server.py ampel -- bash -s`): Prüfsumme (SHA-256), Datenbank
   sichern (scheitert das, wird nichts eingespielt), Ordner der Kita, Code in einem Zug (`rsync --delay-updates
@@ -357,6 +357,10 @@ Diese drei Punkte sind bisher auf keinem Server geprüft:
    kommt der Schritt oben dazu. Der nächstliegende Weg ist „Eine Sicherung zurückholen“: eine Sicherung des alten
    Servers auf dem neuen einspielen. Wie die Sicherung vom alten auf den neuen Server kommt, ist nicht geprüft; ein
    Skript dafür wäre eine eigene Aufgabe.
+
+## Rechte springen auf 755 (Ordner-Abgleich)
+
+Ursache (bestätigt am 14.12.2026): Der Ordner über dem Projekt wird mit einem Abgleich-Programm auf mehrere Geräte kopiert, und das gleicht auch Dateirechte ab; ein anderes Gerät schreibt 755 zurück, auch nach einem `chmod 644`. Das trifft `privat/` (der Schlüssel braucht 600) und die Arbeitskopien der Aufgaben. Abstellen lässt sich nur im Abgleich-Programm: den Ordner `kita-ampel` ausschließen oder beim Ordner „Rechte ignorieren“ einschalten; `.git/` gehört nie in einen Abgleich. Am Server selbst liegt es nicht: `einspielen.sh` setzt Ordner 755 und Dateien 644 im Paket, ohne Besitzer vom Mac.
 
 ## Aufbau auf dem Server
 

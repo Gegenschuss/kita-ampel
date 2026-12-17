@@ -2083,7 +2083,7 @@ final class Ansicht
                 '„Tag wieder öffnen“ nimmt das Sperren samt Zählung zurück; der Tag zählt dann neu, sobald du ihn sperrst oder er um ' . $schluss . ' Uhr von selbst schließt.',
             ]],
             'knoepfe' => ['Knöpfe bei den Kindern', [
-                '„Platz nehmen“ macht den Platz eines Kindes frei; er wird ein freier Notplatz.',
+                '„Platz frei machen“ gibt den Platz eines Kindes frei; er wird ein freier Notplatz.',
                 '„Nicht erschienen“ ist für ein Kind, das nicht gekommen ist: sein Platz wird frei, und der Tag zählt für dieses Kind nicht.',
                 '„Weitergeben“ gibt den Platz in einem Schritt an ein Kind ohne Platz aus demselben Bereich; das geht nur, solange der Tag offen ist.',
                 '„Platz geben“ steht bei Kindern ohne Platz, sobald ein Platz frei ist.',
@@ -2136,7 +2136,7 @@ final class Ansicht
                 'Bei Gleichstand ist vorn, wer am längsten keinen Platz hatte; ist auch das gleich, entscheidet beim Auslösen das Los.',
                 // Austragen und ganz löschen
                 // Den Zähler ändert niemand von Hand; ein Fehler wird am Tag selbst behoben.
-                'Den Zähler führt die App allein; einen Fehler behebst du am Tag selbst (Tag wieder öffnen, Platz nehmen, nicht erschienen).',
+                'Den Zähler führt die App allein; einen Fehler behebst du am Tag selbst (Tag wieder öffnen, Platz frei machen, nicht erschienen).',
                 'Tipp auf ein Kind, um es zu ändern oder auszutragen; „Ganz löschen“ bei einem ausgetragenen Kind löscht alles zu ihm für immer.',
                 // Stichtag fürs Löschen; die Zähler werden dabei nicht zurückgesetzt.
                 'Am ' . self::stichtag() . ' löscht die App die Tage des alten Kita-Jahres; die Zähler bleiben.',
@@ -2447,7 +2447,7 @@ final class Ansicht
         foreach ($seiten as $schluessel => $name) {
             $nav .= '<a href="/admin?seite=' . $schluessel . '"' . ($schluessel === $aktiv ? ' class="aktiv" aria-current="page"' : '') . '>' . e($name) . '</a>';
         }
-        $nav .= '</nav>';
+        $nav .= $this->form('/admin', ['aktion' => 'logout'], self::knopf('Abmelden', 'klein zweit'), 'inline') . '</nav>';
         $klasse = trim('seite-' . $aktiv . ' ' . $klasse); // Gestaltung je Seite auf breiten Bildschirmen
         $kopf = '<header class="kopf"><h1>' . e(self::$titel) . ' · Leitung</h1></header>';
         $zweck = '<p class="seite-zweck">' . e(self::seitenZweck()[$aktiv] ?? '') . '</p>'; // der Satz oben je Seite
@@ -2461,7 +2461,7 @@ final class Ansicht
     {
         $inhalt = '<header class="kopf"><h1>' . e(self::$titel) . ' · Leitung</h1></header>' . self::meldung($meldung);
         if ($lokal) {
-            $inhalt .= '<section class="karte"><h2>Erster Start</h2><p>Leg bitte ein Admin-Passwort fest (mindestens 10 Zeichen). Gespeichert wird nur ein Hash.</p>'
+            $inhalt .= '<section class="karte"><h2>Erster Start</h2><p>Leg bitte ein Admin-Passwort fest (mindestens 10 Zeichen). Gespeichert wird nur eine Verschlüsselung, nicht das Passwort selbst.</p>'
                 . $this->form(
                     '/admin',
                     ['aktion' => 'erstpasswort'],
@@ -2660,7 +2660,7 @@ final class Ansicht
                     $inhalt .= '<li><p class="von">' . e((string) $k['von']) . ' <span class="zeit">' . e(self::kommentarZeit($k, $strecke)) . '</span>'
                         . $this->ipText($k['ip'] ?? null) . '</p>'
                         . '<p>' . nl2br(e((string) $k['text'])) . '</p>'
-                        . $this->form('/admin', $felder + ['aktion' => 'kommentar_loeschen', 'id' => (int) $k['id']], self::knopf('Löschen', 'klein warn'), 'inline')
+                        . $this->form('/admin', $felder + ['aktion' => 'kommentar_loeschen', 'id' => (int) $k['id']], '<label class="haken"><input type="checkbox" name="sicher" value="1" required> <span>Ja, löschen</span></label>' . self::knopf('Löschen', 'klein warn'), 'stapel')
                         . '</li>';
                 }
                 $inhalt .= '</ul>';
@@ -2908,7 +2908,14 @@ final class Ansicht
             );
             $html .= $this->form('/admin', $ziel + ['aktion' => 'sperren'], self::knopf('Tag sperren und zählen'));
         } else {
-            $html .= $this->form('/admin', $ziel + ['aktion' => 'oeffnen'], self::knopf('Tag wieder öffnen', 'zweit'));
+            $vorbei = (string) ($tag['datum'] ?? '') !== '' && (string) $tag['datum'] < $this->jetzt->format('Y-m-d');
+            $html .= $this->form(
+                '/admin',
+                $ziel + ['aktion' => 'oeffnen'],
+                ($vorbei ? '<label class="haken"><input type="checkbox" name="sicher" value="1" required> <span>Ja, diesen vergangenen Tag wieder öffnen (die Zählung wird zurückgenommen)</span></label>' : '')
+                . self::knopf('Tag wieder öffnen', 'zweit'),
+                $vorbei ? 'stapel' : ''
+            );
         }
         $html .= '</div>';
         if ($reduzieren !== null && $reduzieren['tag_id'] === $tagId) {
@@ -2946,7 +2953,7 @@ final class Ansicht
             $k = $ziel + ['aktion' => 'schritt', 'kind_id' => (int) $kind['id']];
             $knoepfe = '';
             if ($stand === 'sicher' || $stand === 'not') {
-                $knoepfe .= $this->form('/admin', $k + ['was' => 'abgabe'], self::knopf('Platz nehmen', 'klein zweit'), 'inline')
+                $knoepfe .= $this->form('/admin', $k + ['was' => 'abgabe'], self::knopf('Platz frei machen', 'klein zweit'), 'inline')
                     . $this->form('/admin', $k + ['was' => 'streichen'], self::knopf('Nicht erschienen', 'klein warn'), 'inline');
                 if ($zielOptionen !== '') {
                     $knoepfe .= '<details class="weiter"><summary>Weitergeben</summary>'
@@ -3623,7 +3630,7 @@ final class Ansicht
                         : nb_datum_kurz((string) $a['von']) . ' bis ' . nb_datum_kurz((string) $a['bis']);
                     $inhalt .= '<li><span><strong>' . e(nb_kindname($a)) . '</strong> <span class="leise">' . e((string) $a['gruppe']) . '</span><br>'
                         . e($zeit) . ((string) $a['grund'] !== '' ? ' · ' . e((string) $a['grund']) : '') . '</span>'
-                        . $this->form('/admin', $felder + ['aktion' => 'abwesend_loeschen', 'id' => (int) $a['id']], self::knopf('Löschen', 'klein warn'), 'inline')
+                        . $this->form('/admin', $felder + ['aktion' => 'abwesend_loeschen', 'id' => (int) $a['id']], '<label class="haken"><input type="checkbox" name="sicher" value="1" required> <span>Ja, löschen</span></label>' . self::knopf('Löschen', 'klein warn'), 'stapel')
                         . '</li>';
                 }
                 $inhalt .= '</ul>';
@@ -3905,7 +3912,12 @@ final class Ansicht
         foreach ($eintraege as $eintrag) {
             $zeit = $eintrag['zeit'];
             $html .= '<li><span class="zeit">' . e(nb_datum_kurz(substr($zeit, 0, 10)) . ', ' . nb_uhrzeit($zeit) . ' Uhr') . '</span> '
-                . '<span class="was">' . e($texte[$eintrag['was']] ?? $eintrag['was']) . '</span></li>';
+                . '<span class="was">' . e($texte[$eintrag['was']] ?? $eintrag['was']) . '</span>'
+                . (isset($eintrag['n'], $eintrag['bis'])
+                    ? ' <span class="leise">(hält an: ' . (int) $eintrag['n'] . ' falsche Passwörter, zuletzt '
+                        . e(nb_uhrzeit((new DateTimeImmutable('@' . (int) $eintrag['bis']))->setTimezone(nb_zeitzone())->format('Y-m-d H:i:s'))) . ' Uhr)</span>'
+                    : '')
+                . '</li>';
         }
         return $html . '</ul>';
     }
@@ -3921,7 +3933,7 @@ final class Ansicht
         $min = Notbetreuung::TECHNIK_PASSWORT_MIN;
         if ($lokal) {
             $inhalt = '<section class="karte"><h2>Erster Start</h2><p>Leg bitte ein Passwort für die Technik fest (mindestens ' . $min
-                . ' Zeichen, nicht dasselbe wie das der Leitung). Gespeichert wird nur ein Hash.</p>'
+                . ' Zeichen, nicht dasselbe wie das der Leitung). Gespeichert wird nur eine Verschlüsselung, nicht das Passwort selbst.</p>'
                 . $this->form(
                     '/technik',
                     ['aktion' => 'erstpasswort'],

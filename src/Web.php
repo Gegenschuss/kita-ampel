@@ -948,7 +948,8 @@ final class Web
                     throw new Hinweis('Wähl bitte zuerst dein Kind aus.');
                 }
                 if ($datum === '' || $datum < $heute || count($this->nb->tageAm($datum)) === 0) {
-                    throw new Hinweis('Für diesen Tag gibt es keine Notbetreuung.');
+                    throw new Hinweis('Für diesen Tag gibt es keine Notbetreuung mehr (er ist vorbei, oder es war keiner offen). Dein Kommentar wurde nicht gespeichert. Das war dein Text: „'
+                        . mb_substr(trim($this->p('text')), 0, 300) . '“');
                 }
                 // Sind die Namen versteckt, steht am Kommentar nur die Gruppe („Eltern (Gruppe Eulen)“), kein Vorname.
                 $versteckt = $this->nb->namenVersteckt();
@@ -1536,6 +1537,10 @@ final class Web
             case 'oeffnen':
             case 'entsperren': // alter Name des Knopfs, falls eine Seite noch offen ist
                 $tagId = (int) $this->p('tag_id');
+                $alt = $nb->tagNachId($tagId);
+                if ($alt !== null && (string) $alt['datum'] < $this->jetzt->format('Y-m-d') && $this->p('sicher') !== '1') {
+                    throw new Hinweis('Dieser Tag ist schon vorbei. Setz bitte das Häkchen, wenn du ihn wirklich wieder öffnen willst; die Zählung wird dann zurückgenommen.');
+                }
                 $nb->wiederOeffnen($tagId, $this->jetzt);
                 $tag = $nb->tagNachId($tagId);
                 return 'Der Tag ist wieder offen, die Zählung ist zurückgenommen. Er schließt von selbst '
@@ -1574,6 +1579,9 @@ final class Web
                 // Nur ein Kommentar, der auf der Seite dieses Tages steht (der Tag oder seine rote Strecke).
                 if ($datum === '') {
                     throw new Hinweis('Das Datum fehlt.');
+                }
+                if ($this->p('sicher') !== '1') {
+                    throw new Hinweis('Setz bitte das Häkchen, wenn du den Kommentar wirklich löschen willst.');
                 }
                 $nb->kommentarLoeschen((int) $this->p('id'), $datum);
                 return 'Der Kommentar ist gelöscht.';
