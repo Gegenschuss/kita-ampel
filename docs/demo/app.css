@@ -380,6 +380,8 @@ pre.beispiel { background: var(--grau-hell); border-radius: 0.5rem; padding: 0.6
   table.kinder tr { display: block; border-top: 1px solid var(--linie); padding: 0.45rem 0; }
   table.kinder td { display: inline-block; border: 0; padding: 0.1rem 0.5rem 0.1rem 0; }
   table.kinder td.knoepfe { display: block; }
+  /* Kopfzeile ist aus: jede Zelle der Tage-Übersicht nennt ihr Kind selbst */
+  table.kinder td[data-label]::before { content: attr(data-label) ": "; font-size: 0.85rem; color: var(--leise); }
 }
 
 /* Kalender der Leitung: Kinder untereinander, Werktage nebeneinander. */

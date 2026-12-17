@@ -50,3 +50,20 @@ test('Übersicht fehlt ohne gewähltes Kind und bei nur einem roten Tag', functi
     wahr(strpos(eltTageSeite($nb, ['2026-12-02', '2026-12-03'], []), 'Mein Kind an den roten Tagen') === false, 'Ohne Kind keine Übersicht');
     wahr(strpos(eltTageSeite($nb, ['2026-12-02'], [$kind]), 'Mein Kind an den roten Tagen') === false, 'Bei einem Tag keine Übersicht');
 });
+
+test('Übersicht am Handy: jede Wertzelle trägt den Namen des Kindes als Schild', function (): void {
+    $nb = neueApp();
+    beispielKinder($nb, 6, 6, 6);
+    $nb->setzeSicherePlaetze('U3', 6);
+    $nb->setzeVergabe('sofort', 60);
+    $nb->ausloesen('2026-12-02', 'U3', 8, zeit('2026-12-02 07:00'));
+    $u3 = $nb->ausloesen('2026-12-03', 'U3', 8, zeit('2026-12-02 07:00'));
+    $a = mitPlatz($nb, $u3, 'sicher')[0];
+    $b = mitPlatz($nb, $u3, 'ohne')[0];
+    $html = eltTageSeite($nb, ['2026-12-02', '2026-12-03'], [$a, $b]);
+    $u = substr($html, (int) strpos($html, 'tage-uebersicht'));
+    $u = substr($u, 0, (int) strpos($u, '</section>'));
+    gleich(4, substr_count($u, '<td data-label="'), 'Zwei Tage mal zwei Kinder: jede Zelle mit Namensschild');
+    $css = (string) file_get_contents(__DIR__ . '/../public/app.css');
+    wahr(strpos($css, 'td[data-label]::before') !== false, 'Die Schmal-Ansicht zeigt das Schild');
+});

@@ -557,7 +557,7 @@ final class Ansicht
                         ? '<span class="leise">wird noch vergeben</span>'
                         : self::markeEltern($s);
                 }
-                $html .= '<td>' . $zelle . '</td>';
+                $html .= '<td data-label="' . e(nb_kindname($kind)) . '">' . $zelle . '</td>';
             }
             $html .= '</tr>';
         }
