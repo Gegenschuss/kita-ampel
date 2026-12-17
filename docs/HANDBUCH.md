@@ -232,8 +232,9 @@ Die Eltern-Seite öffnet sich nur mit dem **Link des Tages**:
   kein 1/I/L), also 31^8 = 852.891.037.441 Möglichkeiten. Erzeugt mit `random_int`, jedes Zeichen gleich wahrscheinlich;
   nichts hängt am Datum. Groß und klein, Bindestrich und Leerzeichen sind beim Öffnen egal. Verglichen wird mit
   `hash_equals`.
-- **Weitergeben:** Bei Rot schickt die App den Link von selbst per Mail an den Verteiler der Eltern und an den des
-  Teams (siehe „Mail“ bei „Technik“); die Leitung kann ihn außerdem kopieren und selbst weitergeben.
+- **Weitergeben:** Bei Rot schickt die App den Link von selbst per Mail an den Verteiler der Eltern. Das Team bekommt
+  eine eigene Mail: mit dem Team-Link (nur zum Lesen) oder, wenn es keinen gibt, ohne Link; der Link der Eltern geht nie
+  ans Team (siehe „Mail“ bei „Technik“). Die Leitung kann ihn außerdem kopieren und selbst weitergeben.
 - **Gültig:** Jeder Link gehört zu einem Kalendertag (Zeitzone der App) und gilt bis 24 Uhr. Die App erzeugt den Link für
   heute und für morgen, sobald die Leitung ihre Seite „Tag“ öffnet; der für morgen gilt ab dann bis morgen 24 Uhr. An
   einzelnen Tagen gelten also höchstens zwei zugleich.
