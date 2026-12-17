@@ -248,6 +248,14 @@ function demoSeiten(string $temp): array
     $nb->schritt((int) $montagU3['id'], $ohnePlatz[0], 'notplatz', 'eltern', $uhr('2026-12-07 07:15'), DEMO_IP[1]);
     $nb->kommentarAnlegen('2026-12-07', 'Eltern von ' . nb_kindname($nb->kind($mitPlatz[0])), 'Wir kommen heute erst um 9 Uhr.', $uhr('2026-12-07 07:12'), DEMO_IP[0]);
     $nb->kommentarAnlegen('2026-12-07', 'Leitung', 'Danke fürs Abgeben! Ein Platz ist noch frei: wer zuerst kommt, bekommt ihn.', $uhr('2026-12-07 07:25'));
+    // Ein offenes Tauschangebot an das Kind der Auswahl: ein Kind mit Platz am Dienstag bietet ihn gegen dessen Platz am
+    // Montag an. Die Tagesleiste der Eltern zeigt es als „Tauschangebot“; „Tausch anbieten“ bleibt daneben möglich.
+    $dienstagU3 = (array) $nb->tag('2026-12-08', 'U3');
+    $amMontag = demoKinder($nb, $montagU3, ['sicher', 'not', 'abgegeben']);
+    $anbieter = array_values(array_diff(demoKinder($nb, $dienstagU3, ['sicher', 'not']), $amMontag));
+    if (count($anbieter) > 0) {
+        $nb->tauschAnbieten((int) $dienstagU3['id'], $anbieter[0], (int) $montagU3['id'], $mitPlatz[0], $uhr('2026-12-07 07:20'));
+    }
     // Auch das Aufräumen beim Schließen nimmt die feste Uhr, nicht die echte.
     $nb->schliessen($jetzt, $jetzt->getTimestamp());
 

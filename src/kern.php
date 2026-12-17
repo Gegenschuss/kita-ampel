@@ -927,6 +927,16 @@ function nb_werktage(string $von, int $monate): array
     return $tage;
 }
 
+/** "Mi" (Wochentag in zwei Buchstaben) */
+function nb_wochentag_kurz(string $datum): string
+{
+    $d = DateTimeImmutable::createFromFormat('!Y-m-d', $datum, new DateTimeZone('UTC'));
+    if ($d === false) {
+        return '';
+    }
+    return ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'][(int) $d->format('w')];
+}
+
 /** "02.12.2026" */
 function nb_datum_kurz(?string $datum): string
 {

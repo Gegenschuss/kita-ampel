@@ -935,6 +935,15 @@ final class Web
                 $this->nb->tauschAnnehmen((int) $this->p('angebot_id'), $auswahl, $this->jetzt, $this->ip());
                 $this->melden('ok', 'Die Plätze sind getauscht. Danke!');
             } elseif ($aktion === 'tausch_ablehnen') {
+                // Rückfrage wie beim Annehmen: das Angebot ist danach weg (auch wer „Ablehnen“ versehentlich trifft).
+                $kindId = (int) $this->p('kind_id');
+                if (!in_array($kindId, $auswahl, true)) {
+                    throw new Hinweis(Notbetreuung::ANGEBOT_WEG);
+                }
+                if (!$this->elternBestaetigt()) {
+                    $this->elternFrage = $this->elternFrage('tausch_ablehnen', $kindId);
+                    return $datum;
+                }
                 $this->nb->tauschAblehnen((int) $this->p('angebot_id'), $auswahl);
                 $this->melden('ok', 'Das Angebot ist abgelehnt.');
             } elseif ($aktion === 'tausch_zurueckziehen') {
@@ -1014,19 +1023,19 @@ final class Web
      * Tag der des eigenen Platzes aus dem Angebot. Alles Weitere prüft der
      * Schritt selbst nach dem „Ja“.
      *
-     * @param string $aktion 'abgabe', 'weitergeben', 'tausch_anbieten' oder 'tausch_annehmen'
+     * @param string $aktion 'abgabe', 'weitergeben', 'tausch_anbieten', 'tausch_annehmen' oder 'tausch_ablehnen'
      * @return array<string,mixed>
      */
     private function elternFrage(string $aktion, int $kindId): array
     {
         $angebot = null;
-        if ($aktion === 'tausch_annehmen') {
+        if ($aktion === 'tausch_annehmen' || $aktion === 'tausch_ablehnen') {
             $angebot = $this->nb->tauschAngebot((int) $this->p('angebot_id'));
             if ($angebot === null) {
-                throw new Hinweis('Dieses Angebot gilt nicht mehr. Es ist zurückgezogen, abgelehnt, oder bei einem der beiden Kinder hat sich etwas geändert.');
+                throw new Hinweis(Notbetreuung::ANGEBOT_WEG);
             }
             if ((int) $angebot['an_kind_id'] !== $kindId) {
-                throw new Hinweis('Annehmen kann nur, wer das Kind ausgewählt hat, dem der Tausch angeboten wird.');
+                throw new Hinweis(Notbetreuung::ANGEBOT_WEG);
             }
         }
         $tagId = $angebot !== null ? (int) $angebot['an_tag_id'] : (int) $this->p('tag_id');

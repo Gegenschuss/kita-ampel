@@ -6,6 +6,12 @@ declare(strict_types=1);
 
 trait NotbetreuungTauschen
 {
+    /** Eine Meldung für „gibt es nicht“, „gehört nicht zu deinen Kindern“ und „schon weg“: Nummern lassen sich so nicht erraten. */
+    public const ANGEBOT_WEG = 'Dieses Angebot gibt es nicht (mehr) oder es gehört nicht zu deinen Kindern.';
+
+    /** Bei versteckten Namen die eine Meldung, wenn mit dem anderen Kind nicht getauscht werden kann. */
+    public const TAUSCH_KIND_GEHT_NICHT = 'Mit diesem Kind lässt sich an diesem Tag nicht tauschen.';
+
     // ------------------------------------------------------------ Tauschen
     //
     // Zwei Kinder desselben Bereichs tauschen ihre Plätze an zwei offenen Tagen:
@@ -90,37 +96,54 @@ trait NotbetreuungTauschen
         }
         $b = $this->kind($kindB);
         if ($b === null) {
-            throw new Hinweis('Das andere Kind gibt es nicht.');
+            throw $this->tauschKindHinweis('Das andere Kind gibt es nicht.');
         }
         if ((string) $b['bereich'] !== $bereich) {
-            throw new Hinweis(nb_kindname($b) . ' ist nicht in ' . nb_bereich_name($bereich) . '. Tauschen geht nur im selben Bereich.');
+            throw $this->tauschKindHinweis(nb_kindname($b) . ' ist nicht in ' . nb_bereich_name($bereich) . '. Tauschen geht nur im selben Bereich.');
         }
         foreach ([$a, $b] as $kind) {
             if ((int) $kind['aktiv'] !== 1) {
-                throw new Hinweis(nb_kindname($kind) . ' steht nicht mehr auf der Liste.');
+                throw $kind === $b
+                    ? $this->tauschKindHinweis(nb_kindname($kind) . ' steht nicht mehr auf der Liste.')
+                    : new Hinweis(nb_kindname($kind) . ' steht nicht mehr auf der Liste.');
             }
         }
         // Wer gibt: hat an seinem Tag einen Platz. Wer bekommt: hat am anderen Tag keinen,
         // ist dort nicht gestrichen und nicht abwesend (wie beim Weitergeben).
         foreach ([[$tagX, $a, $tagY], [$tagY, $b, $tagX]] as [$tag, $kind, $anderer]) {
             $name = nb_kindname($kind);
+            $fremd = $kind === $b;
             $platz = $this->platz((int) $tag['id'], (int) $kind['id']);
             if ($platz === null || (string) $platz['status'] !== 'belegt') {
-                throw new Hinweis($name . ' hat am ' . nb_datum_kurz((string) $tag['datum']) . ' keinen Platz, der getauscht werden kann.');
+                throw $this->tauschKindHinweis($name . ' hat am ' . nb_datum_kurz((string) $tag['datum']) . ' keinen Platz, der getauscht werden kann.', $fremd);
             }
             $dort = $this->platz((int) $anderer['id'], (int) $kind['id']);
             $am = ' am ' . nb_datum_kurz((string) $anderer['datum']);
             if ($dort !== null && (string) $dort['status'] === 'belegt') {
-                throw new Hinweis($name . ' hat' . $am . ' schon einen Platz.');
+                throw $this->tauschKindHinweis($name . ' hat' . $am . ' schon einen Platz.', $fremd);
             }
             if ($dort !== null && (string) $dort['status'] === 'gestrichen') {
-                throw new Hinweis($name . ' ist' . $am . ' gestrichen. Tauschen geht nicht.');
+                throw $this->tauschKindHinweis($name . ' ist' . $am . ' gestrichen. Tauschen geht nicht.', $fremd);
             }
             if (isset($this->abwesendAm((string) $anderer['datum'])[(int) $kind['id']])) {
-                throw new Hinweis($name . ' ist' . $am . ' im Kalender der Leitung als abwesend eingetragen. Tauschen geht nicht.');
+                throw $this->tauschKindHinweis($name . ' ist' . $am . ' im Kalender der Leitung als abwesend eingetragen. Tauschen geht nicht.', $fremd);
             }
         }
         return [$tagX, $tagY, $a, $b];
+    }
+
+    /**
+     * Der Hinweis, wenn mit dem anderen Kind (B) nicht getauscht werden kann. Bei
+     * versteckten Namen immer derselbe Satz: sonst ließe sich über die Meldungen
+     * erfragen, ob ein Kind (das man nur dem Namen nach kennt) an anderen Tagen
+     * einen Platz hat, gestrichen oder abwesend ist.
+     */
+    private function tauschKindHinweis(string $genau, bool $fremd = true): Hinweis
+    {
+        if ($fremd && $this->namenVersteckt()) {
+            return new Hinweis(self::TAUSCH_KIND_GEHT_NICHT);
+        }
+        return new Hinweis($genau);
     }
 
     /** Warum ein Angebot nicht mehr gilt; null, wenn es gilt. */
@@ -301,10 +324,10 @@ trait NotbetreuungTauschen
         $grund = $this->schreiben(function () use ($angebotId, $auswahl, $jetzt, $ip): ?string {
             $angebot = $this->eine('SELECT * FROM tausch_angebote WHERE id = ?', [$angebotId]);
             if ($angebot === null) {
-                return 'Dieses Angebot gibt es nicht mehr.';
+                return self::ANGEBOT_WEG;
             }
             if (!in_array((int) $angebot['an_kind_id'], $auswahl, true)) {
-                throw new Hinweis('Annehmen kann nur, wer das Kind ausgewählt hat, dem der Tausch angeboten wird.');
+                return self::ANGEBOT_WEG;
             }
             $grund = $this->angebotGrund($angebot);
             if ($grund === null) {
@@ -404,25 +427,22 @@ trait NotbetreuungTauschen
     /** Ein Angebot ablehnen: nur für ein Kind der Auswahl, das das Angebot bekommen hat. */
     public function tauschAblehnen(int $angebotId, array $auswahl): void
     {
-        $this->angebotLoeschen($angebotId, $auswahl, 'an_kind_id', 'Ablehnen kann nur, wer das Kind ausgewählt hat, dem der Tausch angeboten wird.');
+        $this->angebotLoeschen($angebotId, $auswahl, 'an_kind_id');
     }
 
     /** Ein Angebot zurückziehen: nur für ein Kind der Auswahl, das es angeboten hat. */
     public function tauschZurueckziehen(int $angebotId, array $auswahl): void
     {
-        $this->angebotLoeschen($angebotId, $auswahl, 'von_kind_id', 'Zurückziehen kann nur, wer das Kind ausgewählt hat, das den Tausch angeboten hat.');
+        $this->angebotLoeschen($angebotId, $auswahl, 'von_kind_id');
     }
 
-    private function angebotLoeschen(int $angebotId, array $auswahl, string $spalte, string $fremd): void
+    private function angebotLoeschen(int $angebotId, array $auswahl, string $spalte): void
     {
         $auswahl = array_map('intval', $auswahl);
-        $this->schreiben(function () use ($angebotId, $auswahl, $spalte, $fremd): void {
+        $this->schreiben(function () use ($angebotId, $auswahl, $spalte): void {
             $angebot = $this->eine('SELECT * FROM tausch_angebote WHERE id = ?', [$angebotId]);
-            if ($angebot === null) {
-                throw new Hinweis('Dieses Angebot gibt es nicht mehr.');
-            }
-            if (!in_array((int) $angebot[$spalte], $auswahl, true)) {
-                throw new Hinweis($fremd);
+            if ($angebot === null || !in_array((int) $angebot[$spalte], $auswahl, true)) {
+                throw new Hinweis(self::ANGEBOT_WEG);
             }
             $this->tun('DELETE FROM tausch_angebote WHERE id = ?', [$angebotId]);
         });

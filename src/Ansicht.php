@@ -478,7 +478,7 @@ final class Ansicht
      *
      * @param array<int,string> $daten
      */
-    private function tageLeiste(string $basis, string $datum, array $daten, string $heute): string
+    private function tageLeiste(string $basis, string $datum, array $daten, string $heute, array $tauschTage = []): string
     {
         $leiste = $daten;
         if (!in_array($heute, $leiste, true)) {
@@ -498,7 +498,10 @@ final class Ansicht
             $html .= '<a href="' . e($basis . ($d === $heute ? '' : '?tag=' . $d)) . '"'
                 . ($d === $datum ? ' class="aktiv" aria-current="page"' : '') . '>'
                 . '<span class="licht klein ' . $f . ' an" aria-hidden="true"></span>'
-                . e($d === $heute ? 'Heute' : nb_datum_kurz($d)) . '<span class="nur-lesen"> (' . $worte[$f] . ')</span></a>';
+                . e($d === $heute ? 'Heute, ' . nb_wochentag_kurz($d) : nb_wochentag_kurz($d) . ' ' . nb_datum_kurz($d))
+                . '<span class="nur-lesen"> (' . $worte[$f] . ')</span>'
+                . (in_array($d, $tauschTage, true) ? '<span class="tausch-hinweis"><span aria-hidden="true"> ⇄</span> Tauschangebot</span>' : '')
+                . '</a>';
         }
         return $html . '</nav>';
     }
@@ -733,6 +736,7 @@ final class Ansicht
             'weitergeben' => 'Platz weitergeben?',
             'tausch_anbieten' => 'Tausch anbieten?',
             'tausch_annehmen' => 'Tausch annehmen?',
+            'tausch_ablehnen' => 'Tausch ablehnen?',
         ][$aktion] ?? 'Bitte bestätigen';
         // Zurück auf die Eltern-Seite des Tages, von dem der Klick kam; „Mein Kind“ steht dort gleich unter der Ampel.
         $seite = (string) ($frage['felder']['datum'] ?? '');
@@ -761,6 +765,12 @@ final class Ansicht
                 . e($an) . ' für ' . e($anWann) . '.</p>'
                 . '<p>Beide Plätze wechseln sofort: dein Kind kommt dann am ' . e(nb_datum_lang($anDatum)) . ' statt am ' . e(nb_datum_lang($datum)) . '. '
                 . 'Zurückholen kannst du den Platz nicht selbst, das kann nur die Leitung.</p>';
+        } elseif ($aktion === 'tausch_ablehnen') {
+            $knopf = 'Ja, Tausch ablehnen';
+            $html .= '<p class="warnung">Du lehnst den Tausch ab: den Platz von ' . e($wer) . ' für ' . e($wann) . ' gegen den Platz von '
+                . e($an) . ' für ' . e($anWann) . '.</p>'
+                . '<p>Das Angebot ist danach gelöscht, die Plätze bleiben, wie sie sind. Wenn ihr doch tauschen wollt, '
+                . 'muss die andere Familie es noch einmal anbieten.</p>';
         } else {
             $knopf = 'Ja, Platz weitergeben';
             $html .= '<p class="warnung">Du gibst den Platz von ' . e($wer) . ' für ' . e($wann) . ' an ' . e($an) . ' weiter.</p>'
@@ -798,7 +808,12 @@ final class Ansicht
         $tagWort = $datum === $heute ? 'heute' : 'an diesem Tag';
 
         // Die Leiste der Tage: heute und die Tage mit Rot oder Gelb, über der Ampel; der gezeigte Tag ist markiert.
-        $inhalt .= $this->tageLeiste($basis, $datum, $daten, $heute);
+        $tauschTage = [];
+        foreach ($nb->tauschAngebote($auswahl) as $angebot) {
+            $tauschTage[] = (string) $angebot['von_tag']['datum'];
+            $tauschTage[] = (string) $angebot['an_tag']['datum'];
+        }
+        $inhalt .= $this->tageLeiste($basis, $datum, $daten, $heute, array_values(array_unique($tauschTage)));
         $inhalt .= $this->meineTage($basis, $heute, $daten, $auswahl);
 
         // Bei Rot eine Hülle für zwei Spalten auf breiten Bildschirmen (links Ampel, Mein Kind,
@@ -1623,7 +1638,7 @@ final class Ansicht
                     . 'Dein Kind käme dann ' . e($amX) . ' statt ' . e($amY) . '</p>'
                     . '<div class="knoepfe">'
                     . $this->form($basis, $werte + ['aktion' => 'tausch_annehmen', 'kind_id' => $kindId], self::knopf('Tausch annehmen'), 'inline')
-                    . $this->form($basis, $werte + ['aktion' => 'tausch_ablehnen'], self::knopf('Ablehnen', 'zweit'), 'inline')
+                    . $this->form($basis, $werte + ['aktion' => 'tausch_ablehnen', 'kind_id' => $kindId], self::knopf('Ablehnen', 'zweit'), 'inline')
                     . '</div></div>';
             }
         }

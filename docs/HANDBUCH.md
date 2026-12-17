@@ -593,6 +593,12 @@ Im Admin-Bereich unter „Kinder" → „Kinderliste importieren" die Liste als 
   nimmt einen Tausch nur als Ganzes zurück („Rückgängig“ an einem der beiden Tage: alle vier Zeilen), und nur, wenn keines
   der beiden Kinder an einem der Tage einen neueren Schritt hat. Eltern nehmen einen Tausch nicht zurück. Nach einem
   Tausch gibt es wie nach dem Weitergeben kein „Platz doch wieder nehmen“.
+  Meldungen und Bedienung: „Angebot gibt es nicht“, „gehört nicht zu deinen Kindern“ und „schon weg“ sagen dasselbe
+  (`Notbetreuung::ANGEBOT_WEG`), damit sich Angebots-Nummern nicht erraten lassen. Bei versteckten Namen sagt die App
+  zum anderen Kind immer nur `Notbetreuung::TAUSCH_KIND_GEHT_NICHT`, ob es an einem Tag einen Platz hat, gestrichen oder
+  abwesend ist, erfährt man nicht. „Ablehnen“ fragt wie „Tausch annehmen“ erst nach („Ja, Tausch ablehnen“). Die Leiste
+  der Tage nennt den Wochentag („Mi 09.12.2026“, heute „Heute, Mi“) und zeigt an Tagen mit einem offenen Angebot für
+  ein ausgewähltes Kind „⇄ Tauschangebot“. Die Knöpfe sind größer (`.knopf` 3 rem hoch, `.knopf.klein` 2,75 rem).
   Datenbank-Stand 6: nur die neue Tabelle `tausch_angebote` (`CREATE TABLE IF NOT EXISTS`, Verweise auf Tag und Kind mit
   `ON DELETE CASCADE`); nichts an den bestehenden Tabellen, ältere Stände der App laufen weiter.
 - Gezählt wird beim Sperren durch die Leitung oder beim Schließen zur Schließzeit (Vorgabe 18:00), je Tag genau

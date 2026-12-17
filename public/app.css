@@ -262,8 +262,8 @@ fieldset.wahl legend { font-weight: 600; padding: 0 0.3rem; }
 .knopf {
   font: inherit;
   font-weight: 600;
-  min-height: 2.75rem;
-  padding: 0.5rem 1rem;
+  min-height: 3rem;
+  padding: 0.6rem 1.1rem;
   border-radius: 0.6rem;
   border: 2px solid var(--knopf);
   background: var(--knopf);
@@ -272,7 +272,8 @@ fieldset.wahl legend { font-weight: 600; padding: 0 0.3rem; }
 }
 .knopf.zweit { background: #fff; color: var(--knopf); }
 .knopf.warn { background: #fff; color: var(--rot); border-color: var(--rot); }
-.knopf.klein { min-height: 2.25rem; padding: 0.25rem 0.7rem; font-size: 0.9rem; }
+.knopf.klein { min-height: 2.75rem; padding: 0.4rem 0.8rem; font-size: 0.95rem; }
+.tausch-hinweis { display: block; font-size: 0.8rem; font-weight: 600; }
 
 a:focus-visible, .knopf:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible {
   outline: 3px solid #1d2b3a; /* dunkel: Orange hat auf Weiß zu wenig Kontrast */

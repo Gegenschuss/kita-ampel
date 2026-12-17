@@ -137,23 +137,23 @@ test('Ablehnen und Zurückziehen löschen das Angebot; annehmen, ablehnen und zu
     [$x, $y, $a, $b] = [$l['x'], $l['y'], $l['a'], $l['b']];
     $c = $l['rest'][0];
     $id = $nb->tauschAnbieten($x, $a, $y, $b, $l['jetzt']);
-    tauschHat('Annehmen kann nur', wirft(fn () => $nb->tauschAnnehmen($id, [$a], $l['jetzt']), 'A nimmt sein eigenes Angebot an'));
-    tauschHat('Annehmen kann nur', wirft(fn () => $nb->tauschAnnehmen($id, [$c], $l['jetzt']), 'Ein anderes Kind nimmt an'));
-    tauschHat('Annehmen kann nur', wirft(fn () => $nb->tauschAnnehmen($id, [], $l['jetzt']), 'Ohne Auswahl'));
-    tauschHat('Ablehnen kann nur', wirft(fn () => $nb->tauschAblehnen($id, [$a, $c]), 'A lehnt ab'));
-    tauschHat('Zurückziehen kann nur', wirft(fn () => $nb->tauschZurueckziehen($id, [$b]), 'B zieht zurück'));
+    tauschHat(Notbetreuung::ANGEBOT_WEG, wirft(fn () => $nb->tauschAnnehmen($id, [$a], $l['jetzt']), 'A nimmt sein eigenes Angebot an'));
+    tauschHat(Notbetreuung::ANGEBOT_WEG, wirft(fn () => $nb->tauschAnnehmen($id, [$c], $l['jetzt']), 'Ein anderes Kind nimmt an'));
+    tauschHat(Notbetreuung::ANGEBOT_WEG, wirft(fn () => $nb->tauschAnnehmen($id, [], $l['jetzt']), 'Ohne Auswahl'));
+    tauschHat(Notbetreuung::ANGEBOT_WEG, wirft(fn () => $nb->tauschAblehnen($id, [$a, $c]), 'A lehnt ab'));
+    tauschHat(Notbetreuung::ANGEBOT_WEG, wirft(fn () => $nb->tauschZurueckziehen($id, [$b]), 'B zieht zurück'));
     gleich('sicher', tauschStandVon($nb, $x, $a), 'Nichts getauscht');
     gleich('ohne', tauschStandVon($nb, $x, $b));
     wahr($nb->tauschAngebot($id) !== null, 'Das Angebot steht noch');
 
     $nb->tauschAblehnen($id, [$c, $b]);
     gleich(0, tauschAnzahl($nb, 'SELECT COUNT(*) FROM tausch_angebote'), 'Abgelehnt: weg');
-    tauschHat('gibt es nicht mehr', wirft(fn () => $nb->tauschAnnehmen($id, [$b], $l['jetzt'])), 'Ein abgelehntes Angebot lässt sich nicht annehmen');
+    tauschHat(Notbetreuung::ANGEBOT_WEG, wirft(fn () => $nb->tauschAnnehmen($id, [$b], $l['jetzt'])), 'Ein abgelehntes Angebot lässt sich nicht annehmen');
 
     $id = $nb->tauschAnbieten($x, $a, $y, $b, $l['jetzt']);
     $nb->tauschZurueckziehen($id, [$a]);
     gleich(0, tauschAnzahl($nb, 'SELECT COUNT(*) FROM tausch_angebote'), 'Zurückgezogen: weg');
-    tauschHat('gibt es nicht mehr', wirft(fn () => $nb->tauschAnnehmen($id, [$b], $l['jetzt'])));
+    tauschHat(Notbetreuung::ANGEBOT_WEG, wirft(fn () => $nb->tauschAnnehmen($id, [$b], $l['jetzt'])));
     gleich('sicher', tauschStandVon($nb, $x, $a), 'Nichts getauscht');
     gleich('not', tauschStandVon($nb, $y, $b));
 });
@@ -223,7 +223,7 @@ test('Verfallen: abgeben (auch wieder genommen), weitergeben, streichen, abwesen
     gleich(0, tauschAnzahl($nb, 'SELECT COUNT(*) FROM tausch_angebote'), 'Gesperrt: weg');
     $nb->wiederOeffnen($l['y'], $l['jetzt']);
     gleich(null, $nb->tauschAngebot($id), 'Nach dem Wieder-Öffnen nicht zurück');
-    tauschHat('gibt es nicht mehr', wirft(fn () => $nb->tauschAnnehmen($id, [$l['b']], $l['jetzt'])));
+    tauschHat(Notbetreuung::ANGEBOT_WEG, wirft(fn () => $nb->tauschAnnehmen($id, [$l['b']], $l['jetzt'])));
 
     // Am Abend schließt der Mo: das Angebot ist weg.
     $l = tauschLage();
@@ -574,13 +574,13 @@ test('Seiten: Anbieten mit Rückfrage, das andere Gerät sieht es an beiden Tage
     $seite = $app->schicken('c', '/?tag=' . $x, ['aktion' => 'tausch_annehmen', 'datum' => $x, 'angebot_id' => (string) $id, 'kind_id' => (string) $b, 'bestaetigung' => 'ja']);
     tauschHat('Du kannst nur die Kinder ändern, die du ausgewählt hast', $seite['text']);
     $seite = $app->schicken('c', '/?tag=' . $x, ['aktion' => 'tausch_annehmen', 'datum' => $x, 'angebot_id' => (string) $id, 'kind_id' => (string) $c]);
-    tauschHat('Annehmen kann nur', $seite['text']);
+    tauschHat(Notbetreuung::ANGEBOT_WEG, $seite['text']);
     $seite = $app->schicken('c', '/?tag=' . $x, ['aktion' => 'tausch_annehmen', 'datum' => $x, 'angebot_id' => (string) $id, 'kind_id' => (string) $c, 'bestaetigung' => 'ja']);
-    tauschHat('Annehmen kann nur', $seite['text']);
+    tauschHat(Notbetreuung::ANGEBOT_WEG, $seite['text']);
     $seite = $app->schicken('c', '/?tag=' . $x, ['aktion' => 'tausch_ablehnen', 'datum' => $x, 'angebot_id' => (string) $id]);
-    tauschHat('Ablehnen kann nur', $seite['text']);
+    tauschHat(Notbetreuung::ANGEBOT_WEG, $seite['text']);
     $seite = $app->schicken('b', '/?tag=' . $x, ['aktion' => 'tausch_zurueckziehen', 'datum' => $x, 'angebot_id' => (string) $id]);
-    tauschHat('Zurückziehen kann nur', $seite['text']);
+    tauschHat(Notbetreuung::ANGEBOT_WEG, $seite['text']);
     gleich(1, tauschAnzahl($app->nb(), 'SELECT COUNT(*) FROM tausch_angebote'), 'Das Angebot steht noch');
     gleich('ohne', tauschStandVon($app->nb(), $tx, $b), 'Nichts getauscht');
 
@@ -750,4 +750,96 @@ test('Rot aufheben nach einem Tausch: hat sich am anderen Tag danach etwas geän
     $html = (new Ansicht($l['nb'], $jetzt, str_repeat('a', 64)))->adminTag('2026-12-07', '2026-12-02', null);
     tauschHat('die anderen Tage bleiben, wie sie sind. Der Link', $html);
     tauschHatNicht('Tausch mit', $html);
+});
+
+// ------------------------------------------- Meldungen (S3, S7), Hinweis in der Tagesleiste (U4), Rückfrage und Knöpfe (U6)
+
+test('S3: bei versteckten Namen ist die Meldung für das andere Kind immer dieselbe (Platz, Streichung, Abwesenheit bleiben unsichtbar)', function (): void {
+    $l = tauschLage();
+    $nb = $l['nb'];
+    [$x, $y, $a, $b] = [$l['x'], $l['y'], $l['a'], $l['b']];
+    $c = $l['rest'][0];                                                     // ohne Platz an beiden Tagen
+    $d = array_values(array_diff($l['sx'], [$a], mitPlatz($nb, $y)))[0];    // Platz nur am Mo
+    $nb->abwesenheitAnlegen($b, '2026-12-07', '2026-12-07');                // B ist am Mo abwesend
+    $nb->setzeNamenVerstecken(true);
+    $fragen = ['kein Platz am Di (Platz am Mo)' => $d, 'kein Platz an beiden Tagen' => $c, 'abwesend am Mo' => $b];
+    $saetze = [];
+    foreach ($fragen as $was => $kb) {
+        $saetze[$was] = wirft(fn () => $nb->tauschAnbieten($x, $a, $y, $kb, $l['jetzt']), $was);
+    }
+    foreach ($saetze as $was => $satz) {
+        gleich(Notbetreuung::TAUSCH_KIND_GEHT_NICHT, $satz, $was . ': eine Meldung für alle Fälle');
+    }
+    // Mit Namen sagt die Meldung weiter genau, was nicht geht.
+    $nb->setzeNamenVerstecken(false);
+    tauschHat('keinen Platz', wirft(fn () => $nb->tauschAnbieten($x, $a, $y, $c, $l['jetzt'])), 'Mit Namen genau');
+    // Die Meldung zum eigenen Kind bleibt genau.
+    $nb->setzeNamenVerstecken(true);
+    $eigen = wirft(fn () => $nb->tauschAnbieten($y, $a, $x, $b, $l['jetzt']), 'A hat am Di keinen Platz');
+    tauschHat('keinen Platz', $eigen, 'Eigenes Kind: genau');
+});
+
+test('S7: „gibt es nicht“, „nicht deins“ und „schon weg“ sagen dasselbe', function (): void {
+    $l = tauschLage();
+    $nb = $l['nb'];
+    [$x, $y, $a, $b] = [$l['x'], $l['y'], $l['a'], $l['b']];
+    $id = $nb->tauschAnbieten($x, $a, $y, $b, $l['jetzt']);
+    $c = $l['rest'][0];
+    $saetze = [
+        wirft(fn () => $nb->tauschAnnehmen($id + 100, [$b], $l['jetzt']), 'Annehmen: gibt es nicht'),
+        wirft(fn () => $nb->tauschAnnehmen($id, [$c], $l['jetzt']), 'Annehmen: nicht deins'),
+        wirft(fn () => $nb->tauschAblehnen($id + 100, [$b]), 'Ablehnen: gibt es nicht'),
+        wirft(fn () => $nb->tauschAblehnen($id, [$c]), 'Ablehnen: nicht deins'),
+        wirft(fn () => $nb->tauschZurueckziehen($id + 100, [$a]), 'Zurückziehen: gibt es nicht'),
+        wirft(fn () => $nb->tauschZurueckziehen($id, [$c]), 'Zurückziehen: nicht deins'),
+    ];
+    $nb->tauschAblehnen($id, [$b]);
+    $saetze[] = wirft(fn () => $nb->tauschAnnehmen($id, [$b], $l['jetzt']), 'Annehmen: schon weg');
+    $saetze[] = wirft(fn () => $nb->tauschAblehnen($id, [$b]), 'Ablehnen: schon weg');
+    foreach ($saetze as $i => $satz) {
+        gleich(Notbetreuung::ANGEBOT_WEG, $satz, 'Satz ' . $i);
+    }
+});
+
+test('Seiten: Rückfrage beim Ablehnen, Tagesleiste mit Wochentag und Hinweis am Tag mit Tauschangebot, größere Knöpfe', function (): void {
+    $cgi = tauschCgi();
+    if ($cgi === null) {
+        uebersprungen('php-cgi fehlt');
+        return;
+    }
+    $s = tauschSeiten($cgi);
+    $app = $s['app'];
+    [$x, $y, $tx, $ty, $a, $b] = [$s['x'], $s['y'], $s['tx'], $s['ty'], $s['a'], $s['b']];
+    $app->schicken('a', '/?tag=' . $x, ['aktion' => 'wahl', 'datum' => $x, 'kinder' => [(string) $a]]);
+    $app->schicken('b', '/?tag=' . $y, ['aktion' => 'wahl', 'datum' => $y, 'kinder' => [(string) $b]]);
+    // Ohne Angebot kein Hinweis; die Leiste nennt den Wochentag.
+    $text = $app->anfrage('b', 'GET', '/?tag=' . $x)['text'];
+    tauschHatNicht('Tauschangebot</span>', $text, 'Noch kein Angebot');
+    tauschHat(nb_wochentag_kurz($y) . ' ' . nb_datum_kurz($y), $text, 'Wochentag in der Leiste');
+    $app->schicken('a', '/?tag=' . $x, ['aktion' => 'tausch_anbieten', 'bestaetigung' => 'ja', 'datum' => $x, 'tag_id' => (string) $tx, 'kind_id' => (string) $a, 'ziel' => $ty . '-' . $b]);
+    $id = (int) $app->nb()->tauschAngebote([$b])[0]['id'];
+    foreach (['a', 'b'] as $geraet) {
+        $text = $app->anfrage($geraet, 'GET', '/?tag=' . $x)['text'];
+        tauschHat('Tauschangebot</span>', $text, 'Hinweis in der Leiste ' . $geraet);
+    }
+
+    // Ablehnen: erst die Rückfrage, nichts gelöscht; „Abbrechen“ ändert nichts; erst „Ja“ löscht.
+    $antwort = $app->anfrage('b', 'POST', '/', ['aktion' => 'tausch_ablehnen', 'datum' => $x, 'angebot_id' => (string) $id, 'kind_id' => (string) $b,
+        'schutz' => $app->schutz('b', '/?tag=' . $x)]);
+    tauschHat('<h1>Tausch ablehnen?</h1>', $antwort['text']);
+    tauschHat('>Ja, Tausch ablehnen</button>', $antwort['text']);
+    tauschHat('href="/?tag=' . $x . '">Abbrechen</a>', $antwort['text']);
+    gleich(1, tauschAnzahl($app->nb(), 'SELECT COUNT(*) FROM tausch_angebote'), 'Erster Klick: noch da');
+    $seite = $app->schicken('c', '/?tag=' . $x, ['aktion' => 'tausch_ablehnen', 'datum' => $x, 'angebot_id' => (string) $id, 'kind_id' => (string) $b, 'bestaetigung' => 'ja']);
+    tauschHat(Notbetreuung::ANGEBOT_WEG, $seite['text'], 'Fremdes Gerät');
+    gleich(1, tauschAnzahl($app->nb(), 'SELECT COUNT(*) FROM tausch_angebote'), 'Fremdes Gerät: noch da');
+    $seite = $app->schicken('b', '/?tag=' . $x, tauschJaFelder($antwort['text']));
+    tauschHat('Das Angebot ist abgelehnt', $seite['text']);
+    gleich(0, tauschAnzahl($app->nb(), 'SELECT COUNT(*) FROM tausch_angebote'), 'Nach „Ja“ gelöscht');
+    tauschHatNicht('Tauschangebot</span>', $app->anfrage('b', 'GET', '/?tag=' . $x)['text'], 'Hinweis weg');
+
+    // Größere Knöpfe: Mindesthöhe 3 rem, kleine Knöpfe 2,75 rem (Fingerbreite).
+    $css = (string) file_get_contents(__DIR__ . '/../public/app.css');
+    tauschHat("  min-height: 3rem;\n  padding: 0.6rem 1.1rem;", $css, '.knopf');
+    tauschHat('.knopf.klein { min-height: 2.75rem;', $css, '.knopf.klein');
 });
