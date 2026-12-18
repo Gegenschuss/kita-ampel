@@ -122,7 +122,7 @@ test('Stichtag und Fristen: 1.8., Schonfrist 14 Tage, IP 14 Tage als eigene Zahl
     gleich(1, preg_match_all('/const AUFHEBEN_TAGE = 14;/', $code), 'Die 14 steht an einer Stelle');
     gleich(1, preg_match_all('/const IP_TAGE = 14;/', $code), 'Die IP-Frist ist eine eigene Zahl');
     gleich(1, preg_match_all("/const KITA_JAHR_BEGINN = '08-01';/", $code), 'Der Stichtag steht an einer Stelle');
-    foreach (['src/Ansicht.php', 'src/AnsichtAdmin.php', 'src/AnsichtTechnik.php', 'src/Web.php'] as $datei) {
+    foreach (['src/Ansicht.php', 'src/AnsichtEltern.php', 'src/AnsichtAdmin.php', 'src/AnsichtTechnik.php', 'src/Web.php'] as $datei) {
         wahr(preg_match('/\b14 Tage/', (string) file_get_contents(nb_wurzel() . '/' . $datei)) !== 1, $datei . ': keine 14 im Text, die Zahl kommt aus der Konstante');
     }
 });

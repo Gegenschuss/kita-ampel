@@ -1105,7 +1105,7 @@ NB_TEST_ZEIT="2026-12-02 18:05" php -S localhost:8080 -t public
 | `src/kern.php` | Umgebung, Datenbank, kleine Helfer |
 | `src/Vergabe.php` | die Regeln der Vergabe als reine Rechnung |
 | `src/Notbetreuung.php` | alles, was mit den Daten geschieht |
-| `src/Web.php`, `src/Ansicht.php` | Anfragen und Seiten |
+| `src/Web.php`, `src/Ansicht.php`, `src/AnsichtEltern.php`, `src/AnsichtAdmin.php`, `src/AnsichtTechnik.php` | Anfragen und Seiten (Ansicht: Rahmen, Datenschutz, Hilfe; die drei Teile als Traits) |
 | `src/Qr.php` | der QR-Code für den Aushang, selbst gerechnet (SVG) |
 | `bin/` | Beispieldaten, Schließen für einen Zeitplan |
 | `docs/` | die Demo als feste Seiten (`demo/`) und die Bilder der README (`bilder/`), erzeugt von `demo-erzeugen.php` mit `demo-bild.php` (ein Werkzeug für die Entwicklung, kein Teil der App) |
