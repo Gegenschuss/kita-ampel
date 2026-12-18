@@ -14,5 +14,6 @@ require_once __DIR__ . '/NotbetreuungTauschen.php';
 require_once __DIR__ . '/NotbetreuungElternLink.php';
 require_once __DIR__ . '/NotbetreuungBenachrichtigung.php';
 require_once __DIR__ . '/Notbetreuung.php';
+require_once __DIR__ . '/AnsichtTechnik.php';
 require_once __DIR__ . '/Ansicht.php';
 require_once __DIR__ . '/Web.php';
