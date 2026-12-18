@@ -204,6 +204,19 @@ die Seite, und `rm -f .einspielen/einspielen-NAME.tar.gz` räumt das Paket im Pr
 Skript selbst). Einen Durchgang in einem Zug gibt es für den Agenten erst, wenn der Starter den Pfad als Variable
 mitgibt oder die Zeile oben zulässt.
 
+**Im Betrieb (`--betrieb`):** Ist der Server auf den Betriebs-Benutzer umgestellt (siehe „Betriebs-Benutzer“), kommt der
+Agent nur als `betrieb` an und startet kein Skript mehr als `root`. Mit `--betrieb` legt `put` das Paket wie sonst ins
+Home des Benutzers (also nach `~betrieb/`), und eingespielt wird mit dem festen Helfer, ohne Skript auf stdin:
+
+```bash
+agent_server.py ampel -- sudo -n /usr/local/sbin/apps-paket-einspielen --app NAME --paket einspielen-NAME.tar.gz --pruefsumme SUMME [--kita]
+```
+
+Das gilt auch für `--probe` (der Helfer bekommt `--probe`, es wird nichts hochgeladen) und für `--nur-paket` (die
+genannten Befehle nehmen den Helfer statt `bash -s`). `--nur-pruefen` ändert sich nicht. Ohne `--betrieb` bleibt alles,
+wie es ist; so geht das Einrichten eines neuen Servers weiter, solange es `betrieb` noch nicht gibt. `--betrieb` gibt es
+nur mit `--agent`.
+
 `paket-einspielen.sh` braucht root am Server (wie der Weg über SSH). Ob `put` auch große Dateien überträgt, ist nicht
 geprüft; das Paket der Notbetreuung ist klein.
 

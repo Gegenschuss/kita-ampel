@@ -391,7 +391,17 @@ printf 'server-rsync %s\n' "\$*" >>"$PROTOKOLL"
 [ -n "$ECHTES_RSYNC" ] || exit 0
 exec "$ECHTES_RSYNC" "\$@"
 ENDE
-chmod +x "$AGENT/agent_server.py" "$AGENT/bin/apps-sicherung" "$AGENT/bin/rsync"
+# sudo: die Attrappe von „sudo -n HELFER ...“. Sie nimmt nur den festen Helfer an und startet statt seiner
+# paket-einspielen.sh mit denselben Angaben (der echte Helfer prüft sie und ruft dieses Skript auf).
+# Was auf stdin kommt, liest sie nicht: so würde ein gesendetes Skript auffallen (stdin-Zähler).
+cat >"$AGENT/bin/sudo" <<ENDE
+#!/usr/bin/env bash
+printf 'sudo %s\n' "\$*" >>"$PROTOKOLL"
+[ "\$1" = -n ] && [ "\$2" = /usr/local/sbin/apps-paket-einspielen ] || exit 1
+shift 2
+exec bash "$SERVER_ORDNER/remote/paket-einspielen.sh" "\$@" </dev/null
+ENDE
+chmod +x "$AGENT/agent_server.py" "$AGENT/bin/apps-sicherung" "$AGENT/bin/rsync" "$AGENT/bin/sudo"
 APP_SRV="$AGENT_SRV/beispiel-app/app"
 KITA_SRV="$AGENT_SRV/beispiel-app/kita"
 
@@ -497,6 +507,37 @@ pruefe "  und sagt es" enthaelt "$aus" 'nicht vollständig angekommen'
 pruefe "  und sichert nicht, spielt nichts ein" enthaelt_nicht "$PROTOKOLL" '^(apps-sicherung|server-rsync) '
 pruefe "  das Paket ist auf beiden Seiten gelöscht" [ -z "$(ls -A "$AGENT_HOME")" -a ! -e "$REPO/.einspielen" ]
 rm -f "$APP_SRV/neu-seit-vorher.php"
+
+# --betrieb: der Helfer über sudo -n, kein Skript mehr auf stdin, kein bash -s.
+leeren
+einspielen_agent --betrieb >"$aus" 2>&1
+ergebnis=$?
+if [ "$ergebnis" -eq 0 ]; then ok "agent --betrieb: läuft ohne Fehler durch"; else fehl "agent --betrieb: läuft ohne Fehler durch" "$(tail -5 "$aus" | tr '\n' ' ')"; fi
+pruefe "  lädt das Paket hoch" enthaelt "$PROTOKOLL" "^agent_server ampel put $REPO_ECHT/\\.einspielen/einspielen-beispiel-app\\.tar\\.gz einspielen-beispiel-app\\.tar\\.gz$"
+pruefe "  ruft den Helfer über sudo -n auf" \
+  enthaelt "$PROTOKOLL" '^agent_server ampel -- sudo -n /usr/local/sbin/apps-paket-einspielen --app beispiel-app --paket einspielen-beispiel-app\.tar\.gz --pruefsumme [0-9a-f]{64} --kita$'
+pruefe "  startet kein bash -s" enthaelt_nicht "$PROTOKOLL" 'bash -s'
+pruefe "  spielt ein (sichert, Kita, Code, PHP)" enthaelt "$PROTOKOLL" '^apps-sicherung beispiel-app$'
+pruefe "  das Paket ist auf beiden Seiten gelöscht" [ -z "$(ls -A "$AGENT_HOME")" -a ! -e "$REPO/.einspielen" ]
+
+leeren
+einspielen_agent --betrieb --probe >"$aus" 2>&1
+pruefe "agent --betrieb --probe: läuft durch" [ $? -eq 0 ]
+pruefe "  ruft den Helfer mit --probe auf" \
+  enthaelt "$PROTOKOLL" '^agent_server ampel -- sudo -n /usr/local/sbin/apps-paket-einspielen --probe --app beispiel-app --paket einspielen-beispiel-app\.tar\.gz --kita$'
+pruefe "  lädt nichts hoch, kein bash -s" enthaelt_nicht "$PROTOKOLL" '^agent_server ampel put |bash -s'
+
+leeren
+einspielen_agent --betrieb --nur-paket >"$aus" 2>&1
+pruefe "agent --betrieb --nur-paket: läuft durch, ruft agent_server.py nicht auf" [ $? -eq 0 -a ! -s "$PROTOKOLL" ]
+pruefe "  nennt den Helfer über sudo -n" \
+  enthaelt "$aus" '^  agent_server\.py ampel -- sudo -n /usr/local/sbin/apps-paket-einspielen --app beispiel-app --paket einspielen-beispiel-app\.tar\.gz --pruefsumme [0-9a-f]{64} --kita$'
+pruefe "  nennt kein Skript auf stdin" enthaelt_nicht "$aus" 'bash -s|paket-einspielen\.sh'
+rm -rf "$REPO/.einspielen"
+
+leeren
+einspielen --betrieb >"$aus" 2>&1
+pruefe "ohne --agent: lehnt --betrieb ab" [ $? -ne 0 ] && pruefe "  ohne etwas zu starten" [ ! -s "$PROTOKOLL" ]
 
 # Ohne privat/kita/: kein Ordner der Kita im Paket, am Server bleibt er, wie er ist.
 leeren

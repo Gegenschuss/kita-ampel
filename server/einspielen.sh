@@ -13,6 +13,9 @@
 #   server/einspielen.sh --agent NAME --app APP --domain DOMAIN [--webroot ORDNER] [--probe] [--zweig NAME]
 #   ... --nur-paket                     legt nur das Paket an und nennt die Schritte mit agent_server.py
 #   ... --nur-pruefen                   prüft nur die Seite (nach den Schritten von Hand)
+#   ... --betrieb                       für einen Server im Betrieb: der Agent kommt dort nur als Benutzer
+#                                       betrieb an und startet kein Skript als root, sondern den Helfer
+#                                       apps-paket-einspielen über sudo -n (siehe server/README.md)
 # Dieser Weg liest keine Ziel-Datei.
 #
 # Übertragen wird nur, was im Zweig eingetragen (committet) ist. Die Datenbank (data/)
@@ -30,6 +33,7 @@ ZIEL_DATEI=""
 ZWEIG_ANGABE=""
 NUR_PAKET=0
 NUR_PRUEFEN=0
+BETRIEB=0
 APP_ANGABE=""
 DOMAIN_ANGABE=""
 WEBROOT_ANGABE=""
@@ -55,6 +59,7 @@ while [ $# -gt 0 ]; do
       ;;
     --nur-paket) NUR_PAKET=1 ;;
     --nur-pruefen) NUR_PRUEFEN=1 ;;
+    --betrieb) BETRIEB=1 ;;
     --ohne-zertifikat) OHNE_ZERTIFIKAT=1 ;;
     --zweig)
       ZWEIG_ANGABE="${2:-}"
@@ -88,6 +93,7 @@ if [ -n "$AGENT_NAME" ]; then
 else
   [ -z "$APP_ANGABE$DOMAIN_ANGABE$WEBROOT_ANGABE" ] || abbruch "--app, --domain und --webroot gibt es nur mit --agent; sonst stehen sie in der Ziel-Datei."
   [ "$NUR_PAKET$NUR_PRUEFEN" = 00 ] || abbruch "--nur-paket und --nur-pruefen gibt es nur mit --agent."
+  [ "$BETRIEB" = 0 ] || abbruch "--betrieb gibt es nur mit --agent."
   [ -n "$ZIEL_DATEI" ] || ZIEL_DATEI="$REPO/privat/ziel.env"
   lies_ziel "$ZIEL_DATEI"
   [ -n "$ZWEIG_ANGABE" ] && ZWEIG="$ZWEIG_ANGABE"
@@ -231,6 +237,9 @@ ueber_agent() {
 
 SERVER_PAKET="einspielen-$APP.tar.gz"
 SKRIPT="$HIER/remote/paket-einspielen.sh"
+# Im Betrieb (--betrieb) kein Skript auf stdin als root, sondern der feste Helfer über sudo -n.
+# Das Paket liegt wie sonst im Home des Benutzers (put ohne Pfad), und das ist ~betrieb/.
+HELFER="/usr/local/sbin/apps-paket-einspielen"
 
 if [ "$NUR_PRUEFEN" != 1 ]; then
 schritt "Paket bauen"
@@ -272,7 +281,11 @@ if [ "$NUR_PAKET" = 1 ]; then
   [ "$PROBE" = 1 ] && probe_angabe=" --probe"
   schritt "Die Schritte mit agent_server.py (im Projektordner $REPO)"
   sag "  agent_server.py $AGENT_NAME put ${PAKET_DATEI_BLEIBT#"$REPO"/} $SERVER_PAKET"
-  sag "  agent_server.py $AGENT_NAME -- bash -s -- --app $APP --paket $SERVER_PAKET --pruefsumme $SUMME${kita_angabe:+ $kita_angabe}$probe_angabe < server/remote/$(basename "$SKRIPT")"
+  if [ "$BETRIEB" = 1 ]; then
+    sag "  agent_server.py $AGENT_NAME -- sudo -n $HELFER --app $APP --paket $SERVER_PAKET --pruefsumme $SUMME${kita_angabe:+ $kita_angabe}$probe_angabe"
+  else
+    sag "  agent_server.py $AGENT_NAME -- bash -s -- --app $APP --paket $SERVER_PAKET --pruefsumme $SUMME${kita_angabe:+ $kita_angabe}$probe_angabe < server/remote/$(basename "$SKRIPT")"
+  fi
   sag "  server/einspielen.sh --agent $AGENT_NAME --app $APP --domain $DOMAIN --webroot $WEBROOT --nur-pruefen$zert_angabe"
   sag "  rm -f ${PAKET_DATEI_BLEIBT#"$REPO"/}"
   exit 0
@@ -288,7 +301,11 @@ if [ "$PROBE" = 1 ]; then
   schritt "Probelauf auf dem Server ($AGENT_NAME)"
   sag "  würde hochladen: agent_server.py $AGENT_NAME put .einspielen/$SERVER_PAKET $SERVER_PAKET"
   # shellcheck disable=SC2086  # eine leere Angabe soll wegfallen
-  agent_server -- bash -s -- --probe --app "$APP" --paket "$SERVER_PAKET" $kita_angabe <"$SKRIPT" ||
+  if [ "$BETRIEB" = 1 ]; then
+    agent_server -- sudo -n "$HELFER" --probe --app "$APP" --paket "$SERVER_PAKET" $kita_angabe </dev/null
+  else
+    agent_server -- bash -s -- --probe --app "$APP" --paket "$SERVER_PAKET" $kita_angabe <"$SKRIPT"
+  fi ||
     abbruch "Der Probelauf auf dem Server ist fehlgeschlagen (Meldung oben). Am Server wurde nichts geändert."
   schritt "Erledigt"
   sag "Das war der Probelauf. Ohne --probe wird es ausgeführt."
@@ -309,7 +326,11 @@ schritt "Auf dem Server: sichern, einspielen, PHP neu laden"
 
 rc=0
 # shellcheck disable=SC2086  # eine leere Angabe soll wegfallen
-agent_server -- bash -s -- --app "$APP" --paket "$SERVER_PAKET" --pruefsumme "$SUMME" $kita_angabe <"$SKRIPT" || rc=$?
+if [ "$BETRIEB" = 1 ]; then
+  agent_server -- sudo -n "$HELFER" --app "$APP" --paket "$SERVER_PAKET" --pruefsumme "$SUMME" $kita_angabe </dev/null || rc=$?
+else
+  agent_server -- bash -s -- --app "$APP" --paket "$SERVER_PAKET" --pruefsumme "$SUMME" $kita_angabe <"$SKRIPT" || rc=$?
+fi
 case "$rc" in
   0) ;;
   3) abbruch "Die Sicherung ist fehlgeschlagen. Es wurde nichts übertragen." ;;
