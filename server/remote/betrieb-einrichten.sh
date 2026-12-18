@@ -86,6 +86,41 @@ schreibe() {
   sag "  geschrieben: $ziel"
 }
 
+# modus_von DATEI: die Rechte mit Sonderbits als Oktalzahl, z. B. 0755 oder 1777.
+modus_von() {
+  local m
+  m="$(stat -c '%a' "$1" 2>/dev/null || stat -f '%p' "$1" 2>/dev/null)" || m=""
+  m="000${m}"
+  printf '%s\n' "${m: -4}"
+}
+
+# pruefe_fest PFAD RECHTE: genau diese Rechte, Besitzer $BESITZ_SOLL, kein Link.
+pruefe_fest() {
+  local pfad="$1" rechte="$2" ist
+  [ ! -L "$pfad" ] || abbruch "$pfad ist ein Link. Das gehört nicht dazu; bitte von Hand klären."
+  ist="$(rechte_von "$pfad")"
+  [ "$ist" = "$rechte $BESITZ_SOLL" ] || abbruch "$pfad hat $ist statt $rechte $BESITZ_SOLL."
+  sag "  $rechte $BESITZ_SOLL: $pfad"
+}
+
+# pruefe_darueber ORDNER: jeder Ordner darüber bis / gehört root und ist für niemand anderen schreibbar
+# (Ausnahme: Sticky-Bit wie bei /tmp). Sonst könnte betrieb den Ordner der Helfer austauschen.
+pruefe_darueber() {
+  local d="$1" besitzer m
+  while [ "$d" != / ]; do
+    d="$(dirname "$d")"
+    besitzer="$(rechte_von "$d")"
+    besitzer="${besitzer#* }"
+    besitzer="${besitzer%%:*}"
+    [ "$besitzer" = root ] || [ "$besitzer" = "${BESITZ_SOLL%%:*}" ] || abbruch "$d gehört $besitzer, nicht root."
+    m=$((8#$(modus_von "$d")))
+    # 18 = Schreibrecht für Gruppe oder andere, 512 = Sticky-Bit
+    if [ $((m & 18)) -ne 0 ] && [ $((m & 512)) -eq 0 ]; then
+      abbruch "$d ist für Gruppe oder andere schreibbar ($(modus_von "$d"))."
+    fi
+  done
+}
+
 # installiere QUELLE ZIEL: die Datei aus dem Repository, root, 755. Gleicher Inhalt und gleiche
 # Rechte: nichts zu tun.
 installiere() {
@@ -133,6 +168,8 @@ while [ $# -gt 0 ]; do
 done
 
 [ "$(id -u)" = 0 ] || [ -n "${NICHT_ROOT_ERLAUBT:-}" ] || abbruch "Das Skript läuft nur als root."
+# Wem die Helfer am Ende gehören müssen: root. Nur ohne root (in den Tests) dem Aufrufer.
+if [ "$(id -u)" = 0 ]; then BESITZ_SOLL="root:root"; else BESITZ_SOLL="$(id -un):$(id -gn)"; fi
 [ "$PROBE" != 1 ] || sag "PROBELAUF: Es wird nichts geändert."
 
 # ---------------------------------------------------------------------------
@@ -208,8 +245,8 @@ schritt "Helfer in $SBIN_ORDNER"
 
 if [ "$PROBE" != 1 ]; then
   mkdir -p "$SBIN_ORDNER" "$LIB_ORDNER"
-  chown root:root "$LIB_ORDNER"
-  chmod 755 "$LIB_ORDNER"
+  chown root:root "$SBIN_ORDNER" "$LIB_ORDNER"
+  chmod 755 "$SBIN_ORDNER" "$LIB_ORDNER"
 fi
 for helfer in "${HELFER[@]}"; do
   if [ -f "$QUELLE/$helfer" ]; then installiere "$QUELLE/$helfer" "$SBIN_ORDNER/$helfer"; else sag "  würde installieren: $SBIN_ORDNER/$helfer"; fi
@@ -223,7 +260,7 @@ inhalt="# Von server/remote/betrieb-einrichten.sh angelegt. Nicht von Hand ände
 # $BENUTZER darf genau diese drei Helfer als root, ohne Passwort, sonst nichts.
 Defaults:$BENUTZER env_reset
 Defaults:$BENUTZER !setenv
-$BENUTZER ALL=(root) NOPASSWD: $SBIN_ORDNER/apps-paket-einspielen, $SBIN_ORDNER/apps-status, $SBIN_ORDNER/setup-zugang-sperren"
+$BENUTZER ALL=(root) NOPASSWD: $SBIN_ORDNER/apps-paket-einspielen, $SBIN_ORDNER/apps-status, $SBIN_ORDNER/setup-zugang-sperren \"\""
 ziel="$SUDOERS_ORDNER/$BENUTZER"
 if [ -f "$ziel" ] && [ "$(cat "$ziel")" = "$inhalt" ] && [ "$(rechte_von "$ziel")" = "440 root:root" ]; then
   sag "  unverändert: $ziel"
@@ -241,6 +278,23 @@ else
   chown root:root "$pruef"
   mv -f "$pruef" "$ziel"
   sag "  geschrieben (visudo -cf bestanden): $ziel"
+fi
+
+# ---------------------------------------------------------------------------
+schritt "Besitzer und Rechte prüfen"
+
+# betrieb darf nichts davon ändern: alles gehört root, nur root darf schreiben, auch in den Ordnern darüber.
+if [ "$PROBE" = 1 ]; then
+  sag "  würde prüfen: $SBIN_ORDNER, $LIB_ORDNER und die Helfer (755 root:root), die Ordner darüber, die sudo-Datei (440 root:root)"
+else
+  pruefe_fest "$SBIN_ORDNER" 755
+  pruefe_fest "$LIB_ORDNER" 755
+  for helfer in "${HELFER[@]}"; do pruefe_fest "$SBIN_ORDNER/$helfer" 755; done
+  pruefe_fest "$LIB_ORDNER/$LIB_DATEI" 755
+  pruefe_darueber "$SBIN_ORDNER"
+  pruefe_darueber "$LIB_ORDNER"
+  sag "  die Ordner darüber gehören root und sind für niemand anderen schreibbar"
+  pruefe_fest "$SUDOERS_ORDNER/$BENUTZER" 440
 fi
 
 schritt "Erledigt"

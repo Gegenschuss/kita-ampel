@@ -1818,7 +1818,89 @@ for schlecht_key in "ssh-rsa AAAAB3NzaC1yc2E x" "$BE_KEY"$'\n'"$BE_KEY" "restric
 done
 NICHT_ROOT_ERLAUBT=1 bash "$BE" --probe >"$aus" 2>&1 </dev/null
 pruefe "  ohne Schlüssel wird abgelehnt" [ $? -ne 0 ]
-pruefe "  die sudo-Datei nennt nur die drei Helfer" bash -c 'grep -c "NOPASSWD:" "$1" | grep -qx 1 && grep "NOPASSWD:" "$1" | grep -q "apps-paket-einspielen, .*apps-status, .*setup-zugang-sperren\"*$" && ! grep "NOPASSWD:" "$1" | grep -q "ALL$"' _ "$BE"
+pruefe "  die sudo-Datei nennt nur die drei Helfer" bash -c 'grep -c "NOPASSWD:" "$1" | grep -qx 1 && grep "NOPASSWD:" "$1" | grep -q "apps-paket-einspielen, .*apps-status, .*setup-zugang-sperren [^,]*$" && ! grep "NOPASSWD:" "$1" | grep -q "ALL$"' _ "$BE"
+
+pruefe "  setup-zugang-sperren ist nur ohne Argumente erlaubt (\"\" in der sudo-Regel)" \
+  bash -c 'grep "NOPASSWD:" "$1" | grep -q "/setup-zugang-sperren \\\\\"\\\\\"\"$"' _ "$BE"
+
+# Als root gelten im Helfer die festen Werte: SSHD_ORDNER und NICHT_ROOT_ERLAUBT zählen nur ohne root.
+# Die Funktion pruefe_aufrufer allein, mit einem id, das 0 (root) oder 1000 sagt.
+zs_aufrufer() {
+  # zs_aufrufer UID: druckt SSHD_ORDNER und PATH nach pruefe_aufrufer
+  local funktion
+  funktion="$(sed -n '/^FESTER_SSHD_ORDNER=/p; /^abbruch() {/,/^}/p; /^pruefe_aufrufer() {/,/^}/p' "$SZS")"
+  SZS_UID="$1" SZS_FUNKTION="$funktion" SUDO_USER=betrieb NICHT_ROOT_ERLAUBT=1 SSHD_ORDNER="$ARBEIT/falsch" PATH="$ARBEIT/falsch-bin:$PATH" \
+    bash -c 'id() { echo "$SZS_UID"; }; eval "$SZS_FUNKTION"; pruefe_aufrufer; printf "%s\n%s\n" "$SSHD_ORDNER" "$PATH"' >"$aus" 2>&1
+}
+zs_aufrufer 0
+pruefe "setup-zugang-sperren als root: fester Ordner /etc/ssh/sshd_config.d, SSHD_ORDNER zählt nicht" \
+  bash -c '[ "$(sed -n 1p "$1")" = /etc/ssh/sshd_config.d ]' _ "$aus"
+pruefe "  als root: fester PATH, der PATH des Aufrufers zählt nicht" \
+  bash -c '[ "$(sed -n 2p "$1")" = /usr/sbin:/usr/bin:/sbin:/bin ]' _ "$aus"
+zs_aufrufer 1000
+pruefe "  ohne root (nur Tests): SSHD_ORDNER zählt" bash -c '[ "$(sed -n 1p "$1")" = "$2" ]' _ "$aus" "$ARBEIT/falsch"
+SZS_UID=1000 SZS_FUNKTION="$(sed -n '/^FESTER_SSHD_ORDNER=/p; /^abbruch() {/,/^}/p; /^pruefe_aufrufer() {/,/^}/p' "$SZS")" SUDO_USER=betrieb \
+  bash -c 'id() { echo "$SZS_UID"; }; eval "$SZS_FUNKTION"; pruefe_aufrufer' >"$aus" 2>&1
+pruefe "  ohne root und ohne NICHT_ROOT_ERLAUBT: Abbruch" abgelehnt_und $? enthaelt "$aus" 'nur als root'
+
+# Ein echter Lauf (kein Probelauf) mit Attrappen für useradd, usermod, getent, chown und visudo.
+# chown schreibt nur mit; Besitzer ist darum der Aufrufer (BESITZ_SOLL ohne root), die Rechte sind echt.
+BE_ATT="$ARBEIT/be-attrappen"
+BE_DIR="$ARBEIT/be"
+mkdir -p "$BE_ATT"
+for befehl in useradd usermod chown; do
+  printf '#!/usr/bin/env bash\nprintf "%%s %%s\\n" "%s" "$*" >>"%s"\n' "$befehl" "$PROTOKOLL" >"$BE_ATT/$befehl"
+done
+printf '#!/usr/bin/env bash\nexit 2\n' >"$BE_ATT/getent"
+printf '#!/usr/bin/env bash\nexit 0\n' >"$BE_ATT/visudo"
+chmod +x "$BE_ATT"/*
+be_lauf() {
+  local summen=() datei
+  for datei in apps-paket-einspielen apps-status setup-zugang-sperren paket-einspielen.sh; do
+    summen+=(--summe "$datei=$(shasum -a 256 "$BE_DIR/quelle/$datei" | awk '{print $1}')")
+  done
+  (umask 022 && PATH="$BE_ATT:$PATH" NICHT_ROOT_ERLAUBT=1 SBIN_ORDNER="$BE_DIR/usr/local/sbin" LIB_ORDNER="$BE_DIR/usr/local/lib/apps" \
+    SUDOERS_ORDNER="$BE_DIR/sudoers.d" HOME_ORDNER="$BE_DIR/home/betrieb" \
+    bash "$BE" --schluessel "$BE_KEY" --quelle "$BE_DIR/quelle" "${summen[@]}") >"$aus" 2>&1 </dev/null
+}
+be_neu() {
+  rm -rf "$BE_DIR"
+  mkdir -p "$BE_DIR/quelle" "$BE_DIR/sudoers.d" "$BE_DIR/home/betrieb"
+  cp "$BETRIEB_DIR/apps-paket-einspielen" "$BETRIEB_DIR/apps-status" "$BETRIEB_DIR/setup-zugang-sperren" "$SERVER_ORDNER/remote/paket-einspielen.sh" "$BE_DIR/quelle/"
+  leeren
+}
+be_neu
+mkdir -p "$BE_DIR/usr/local/sbin"
+chmod 777 "$BE_DIR/usr/local/sbin"
+be_lauf
+rc=$?
+pruefe "betrieb-einrichten.sh: der echte Lauf (mit Attrappen) läuft durch" [ "$rc" -eq 0 ]
+pruefe "  setzt den Besitzer von \$SBIN_ORDNER auf root:root" enthaelt "$PROTOKOLL" "^chown root:root $BE_DIR/usr/local/sbin $BE_DIR/usr/local/lib/apps$"
+pruefe "  setzt \$SBIN_ORDNER auf 755, auch wenn er vorher 777 war" [ "$(stat -f '%Lp' "$BE_DIR/usr/local/sbin" 2>/dev/null || stat -c '%a' "$BE_DIR/usr/local/sbin")" = 755 ]
+for helfer in apps-paket-einspielen apps-status setup-zugang-sperren; do
+  pruefe "  $helfer: Besitzer root:root gesetzt, Rechte 755" \
+    bash -c 'grep -qx "chown root:root $1.neu" "$2" && [ "$(stat -f %Lp "$1" 2>/dev/null || stat -c %a "$1")" = 755 ]' _ "$BE_DIR/usr/local/sbin/$helfer" "$PROTOKOLL"
+done
+pruefe "  prüft am Ende Besitzer und Rechte der Ordner, der Helfer und der Ordner darüber" \
+  bash -c 'grep -q "Besitzer und Rechte prüfen" "$1" && [ "$(grep -c "^  755 .*/usr/local/sbin" "$1")" = 4 ] && grep -q "Ordner darüber gehören root" "$1" && grep -q "^  440 .*sudoers.d/betrieb$" "$1"' _ "$aus"
+pruefe "  die sudo-Datei steht mit 440 und \"\" hinter setup-zugang-sperren" \
+  bash -c '[ "$(stat -f %Lp "$1" 2>/dev/null || stat -c %a "$1")" = 440 ] && grep -q "/setup-zugang-sperren \"\"$" "$1"' _ "$BE_DIR/sudoers.d/betrieb"
+
+if [ -x /usr/sbin/visudo ]; then
+  pruefe "  das echte visudo -cf nimmt die geschriebene sudo-Datei an" /usr/sbin/visudo -cf "$BE_DIR/sudoers.d/betrieb"
+else
+  echo "  übersprungen: visudo fehlt"
+fi
+be_neu
+mkdir -p "$BE_DIR/usr/local/sbin"
+chmod 775 "$BE_DIR/usr/local"
+be_lauf
+pruefe "  ein Ordner darüber ist für die Gruppe schreibbar: Abbruch" abgelehnt_und $? enthaelt "$aus" "ABBRUCH: $BE_DIR/usr/local ist für Gruppe oder andere schreibbar"
+be_neu
+mkdir -p "$BE_DIR/echt-sbin" "$BE_DIR/usr/local"
+ln -s "$BE_DIR/echt-sbin" "$BE_DIR/usr/local/sbin"
+be_lauf
+pruefe "  \$SBIN_ORDNER als Link: Abbruch" abgelehnt_und $? enthaelt "$aus" 'sbin ist ein Link'
 
 # ---------------------------------------------------------------------------
 echo

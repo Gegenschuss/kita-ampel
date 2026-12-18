@@ -11,11 +11,11 @@
 # lädt den SSH-Dienst neu und prüft mit sshd -T, dass root wirklich gesperrt ist. Sonst nimmt es alles zurück.
 # Schlüssel fasst es nicht an.
 #
-# Nur für die Tests überschreibbar: SSHD_ORDNER, NICHT_ROOT_ERLAUBT.
+# Als root gelten immer die festen Werte (Konfig-Ordner, PATH). Nur ohne root, also nur in den Tests,
+# zählen NICHT_ROOT_ERLAUBT und SSHD_ORDNER.
 set -euo pipefail
 
-SSHD_ORDNER="${SSHD_ORDNER:-/etc/ssh/sshd_config.d}"
-DATEI="$SSHD_ORDNER/05-root-gesperrt.conf"
+FESTER_SSHD_ORDNER="/etc/ssh/sshd_config.d"
 
 sag() { printf '%s\n' "$*"; }
 abbruch() {
@@ -25,10 +25,17 @@ abbruch() {
 
 # Nur root, und nur über sudo vom Betriebs-Benutzer.
 pruefe_aufrufer() {
-  [ "$(id -u)" = 0 ] || [ -n "${NICHT_ROOT_ERLAUBT:-}" ] || abbruch "Läuft nur als root (über sudo)."
+  if [ "$(id -u)" = 0 ]; then
+    export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+    SSHD_ORDNER="$FESTER_SSHD_ORDNER"
+  else
+    [ -n "${NICHT_ROOT_ERLAUBT:-}" ] || abbruch "Läuft nur als root (über sudo)."
+    SSHD_ORDNER="${SSHD_ORDNER:-$FESTER_SSHD_ORDNER}"
+  fi
   [ "${SUDO_USER:-}" = "betrieb" ] || abbruch "Läuft nur über sudo vom Benutzer betrieb."
 }
 pruefe_aufrufer
+DATEI="$SSHD_ORDNER/05-root-gesperrt.conf"
 
 [ $# -eq 0 ] || abbruch "Keine Angabe erlaubt. Es wurde nichts geändert."
 [ -d "$SSHD_ORDNER" ] || abbruch "Kein Konfig-Ordner von sshd: $SSHD_ORDNER. Es wurde nichts geändert."

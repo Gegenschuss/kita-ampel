@@ -309,7 +309,7 @@ für beliebige Befehle, kein `bash -s` als `root`.
 | --- | --- |
 | `apps-paket-einspielen` | Spielt ein Paket ein (ruft `paket-einspielen.sh` auf). Das Paket kommt nur aus dem Home von `betrieb`: Dateiname nach festem Muster, kein Pfad, kein Link. Die App muss es unter `/srv/apps/` schon geben. |
 | `apps-status` | Zeigt nur lesend die Timer der Apps, den Zustand von Apache und PHP und mit einem App-Namen die letzten 30 Zeilen vom täglichen Lauf. |
-| `setup-zugang-sperren` | Sperrt die Anmeldung als `root` über SSH: schreibt `05-root-gesperrt.conf` mit `PermitRootLogin no` in `/etc/ssh/sshd_config.d/` (sortiert vor `10-apps.conf`), prüft mit `sshd -t`, lädt den SSH-Dienst neu und prüft mit `sshd -T`. Gilt es nicht, nimmt es alles zurück. Keine Angabe, läuft nur über `sudo` von `betrieb`. Es fasst keinen Schlüssel an. |
+| `setup-zugang-sperren` | Sperrt die Anmeldung als `root` über SSH: schreibt `05-root-gesperrt.conf` mit `PermitRootLogin no` in `/etc/ssh/sshd_config.d/` (sortiert vor `10-apps.conf`), prüft mit `sshd -t`, lädt den SSH-Dienst neu und prüft mit `sshd -T`. Gilt es nicht, nimmt es alles zurück. Keine Angabe, läuft nur über `sudo` von `betrieb`. Als `root` gelten feste Werte (Ordner, `PATH`); die Schalter der Tests zählen nur ohne `root`. Es fasst keinen Schlüssel an. |
 
 **Was `betrieb` nicht darf:** sich mit Passwort anmelden (gesperrt), in `sudo` oder `adm` sein, ein Terminal oder
 eine Weiterleitung nutzen (vor dem Schlüssel steht `restrict`), seinen eigenen Schlüssel ändern (der Ordner und die
@@ -334,7 +334,11 @@ für die Anmeldung bekommt, nur `ssh-ed25519`, genau eine Zeile):
 3. Dann derselbe Befehl ohne `--probe`, mit je einem `--summe NAME=SHA256` für die vier Dateien
    (`apps-paket-einspielen`, `apps-status`, `setup-zugang-sperren`, `paket-einspielen.sh`). Stimmt eine Summe
    nicht, bricht das Skript ab und ändert nichts. Ein zweiter Lauf ändert nichts.
-4. Das Skript prüft die `sudo`-Datei `/etc/sudoers.d/betrieb` mit `visudo -cf`, bevor es sie einsetzt.
+4. Das Skript prüft die `sudo`-Datei `/etc/sudoers.d/betrieb` mit `visudo -cf`, bevor es sie einsetzt. Hinter
+   `setup-zugang-sperren` steht dort `""`: `sudo` lässt den Helfer nur ohne Angaben zu.
+5. Am Ende prüft es Besitzer und Rechte: `/usr/local/sbin`, `/usr/local/lib/apps`, die drei Helfer und
+   `paket-einspielen.sh` sind `755 root:root`, die `sudo`-Datei `440 root:root`, keiner davon ein Link, und jeder
+   Ordner darüber bis `/` gehört `root` und ist für niemand anderen schreibbar. Sonst bricht es ab.
 
 **Danach, in dieser Reihenfolge:**
 
