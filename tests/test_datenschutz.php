@@ -743,7 +743,7 @@ function dsVerantwortlich(string $html): string
 
 test('Wortlaut der Zeilen unten: kein fester Satz mit Namen im Code (der Name gar nicht), KI-Satz, Satz der Beispiel-Fassung ohne den Namen', function (): void {
     wahr(!defined('Ansicht::GEBAUT_SATZ'), 'Kein fester Satz, wer die App gebaut hat');
-    foreach (['src/Ansicht.php', 'src/AnsichtTechnik.php', 'src/kern.php', 'src/Web.php', 'src/Notbetreuung.php', 'src/NotbetreuungAbholzeit.php', 'src/NotbetreuungAusloesen.php', 'src/NotbetreuungTauschen.php', 'src/NotbetreuungElternLink.php', 'src/NotbetreuungBenachrichtigung.php'] as $datei) {
+    foreach (['src/Ansicht.php', 'src/AnsichtAdmin.php', 'src/AnsichtTechnik.php', 'src/kern.php', 'src/Web.php', 'src/Notbetreuung.php', 'src/NotbetreuungAbholzeit.php', 'src/NotbetreuungAusloesen.php', 'src/NotbetreuungTauschen.php', 'src/NotbetreuungElternLink.php', 'src/NotbetreuungBenachrichtigung.php'] as $datei) {
         gleich(0, substr_count(strtolower((string) file_get_contents(nb_wurzel() . '/' . $datei)), strtolower(NB_GEBAUT_VON)), $datei . ': der Name nicht im Code der App');
     }
     gleich(DS_KI, Ansicht::KI_SATZ, 'Wortlaut KI-Satz');
