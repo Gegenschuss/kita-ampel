@@ -1584,39 +1584,119 @@ echo
 echo "Betriebs-Benutzer: Helfer und Einrichtung"
 
 BETRIEB_DIR="$SERVER_ORDNER/remote/betrieb"
-for datei in "$BETRIEB_DIR/apps-paket-einspielen" "$BETRIEB_DIR/apps-status" "$BETRIEB_DIR/setup-schluessel-entfernen" "$SERVER_ORDNER/remote/betrieb-einrichten.sh"; do
+for datei in "$BETRIEB_DIR/apps-paket-einspielen" "$BETRIEB_DIR/apps-status" "$BETRIEB_DIR/setup-zugang-sperren" "$SERVER_ORDNER/remote/betrieb-einrichten.sh"; do
   pruefe "$(basename "$datei"): ausführbar, Syntax in Ordnung" bash -c '[ -x "$1" ] && bash -n "$1"' _ "$datei"
 done
 
-# --- setup-schluessel-entfernen -------------------------------------------
-SSE="$BETRIEB_DIR/setup-schluessel-entfernen"
-KEY_AGENT="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAgentAgentAgentAgentAgentAgentAgentAgentAgen agent"
-KEY_BETREIBER="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBetreiberBetreiberBetreiberBetreiberBetr betreiber"
-SSE_DATEI="$ARBEIT/sse/authorized_keys"
-mkdir -p "$ARBEIT/sse"
+# --- setup-zugang-sperren --------------------------------------------------
+# Mit falschen sshd und systemctl. sshd -t endet mit ZS_T; sshd -T zeigt permitrootlogin aus ZS_WIRKSAM,
+# ohne Vorgabe "no", wenn 05-root-gesperrt.conf im Ordner PermitRootLogin no enthält, sonst prohibit-password.
+SZS="$BETRIEB_DIR/setup-zugang-sperren"
+ZS_ATT="$ARBEIT/zs-attrappen"
+ZS_D="$ARBEIT/zs-sshd.d"
+mkdir -p "$ZS_ATT"
+cat >"$ZS_ATT/sshd" <<'EOF'
+#!/usr/bin/env bash
+case "$1" in
+  -t) exit "${ZS_T:-0}" ;;
+  -T)
+    printf 'port 22\n'
+    if [ -n "${ZS_WIRKSAM:-}" ]; then printf 'permitrootlogin %s\n' "$ZS_WIRKSAM"
+    elif grep -qx 'PermitRootLogin no' "$SSHD_ORDNER/05-root-gesperrt.conf" 2>/dev/null; then printf 'permitrootlogin no\n'
+    else printf 'permitrootlogin prohibit-password\n'; fi ;;
+esac
+EOF
+cat >"$ZS_ATT/systemctl" <<EOF
+#!/usr/bin/env bash
+printf 'systemctl %s\n' "\$*" >>"$PROTOKOLL"
+EOF
+chmod +x "$ZS_ATT/sshd" "$ZS_ATT/systemctl"
+# zs [VAR=WERT ...] -- ARGUMENTE: läuft als "root" (Ersatz) mit SUDO_USER aus ZS_VON (Vorgabe betrieb).
+zs() {
+  PATH="$ZS_ATT:$PATH" NICHT_ROOT_ERLAUBT=1 SSHD_ORDNER="$ZS_D" SUDO_USER="${ZS_VON-betrieb}" bash "$SZS" "$@" >"$aus" 2>&1
+}
+zs_neu() { rm -rf "$ZS_D"; mkdir -p "$ZS_D"; printf 'PasswordAuthentication no\nPermitRootLogin prohibit-password\n' >"$ZS_D/10-apps.conf"; leeren; }
+zs_neuladen() { grep -c '^systemctl try-reload-or-restart ssh$' "$PROTOKOLL" || true; }
 
-printf '%s\n%s\n' "$KEY_BETREIBER" "$KEY_AGENT" >"$SSE_DATEI"
-SCHLUESSEL_DATEI="$SSE_DATEI" bash "$SSE" "$KEY_AGENT" >"$aus" 2>&1
-pruefe "setup-schluessel-entfernen: entfernt den Schlüssel des Agenten" erfolg_und $? enthaelt_nicht "$SSE_DATEI" 'AgentAgent'
-pruefe "  der Schlüssel des Betreibers bleibt" grep -q 'BetreiberBetreiber' "$SSE_DATEI"
+# (a) Ablehnung
+for von in "" root anderer; do
+  zs_neu
+  ZS_VON="$von" zs
+  rc=$?
+  pruefe "setup-zugang-sperren: SUDO_USER='$von' wird abgelehnt, nichts geändert" \
+    bash -c '[ "$1" -ne 0 ] && [ "$(ls -A "$2" | tr "\n" " ")" = "10-apps.conf " ] && [ "$3" = 0 ]' _ "$rc" "$ZS_D" "$(zs_neuladen)"
+done
+zs_neu
+zs "--force"
+rc=$?
+pruefe "  mit Argument: Abbruch, Ordner unverändert, kein Neuladen" \
+  bash -c '[ "$1" -ne 0 ] && [ "$(ls -A "$2" | tr "\n" " ")" = "10-apps.conf " ] && [ "$3" = 0 ]' _ "$rc" "$ZS_D" "$(zs_neuladen)"
+zs_neu
+PATH="$ZS_ATT:$PATH" SSHD_ORDNER="$ZS_D" SUDO_USER=betrieb bash "$SZS" >"$aus" 2>&1
+pruefe "  nicht als root (ohne Ersatz): Abbruch, nichts geändert" \
+  bash -c '[ "$(id -u)" = 0 ] || { [ "$1" -ne 0 ] && [ "$(ls -A "$2" | tr "\n" " ")" = "10-apps.conf " ]; }' _ $? "$ZS_D"
 
-SCHLUESSEL_DATEI="$SSE_DATEI" bash "$SSE" "$KEY_AGENT" >"$aus" 2>&1
-pruefe "  ein zweiter Lauf: nichts zu tun, kein Fehler" [ $? -eq 0 ]
+# (b) Erfolg
+zs_neu
+zs
+rc=$?
+pruefe "setup-zugang-sperren: sperrt, Exit 0" [ "$rc" -eq 0 ]
+pruefe "  die Datei steht da mit PermitRootLogin no" enthaelt "$ZS_D/05-root-gesperrt.conf" '^PermitRootLogin no$'
+pruefe "  sortiert vor 10-apps.conf" [ "$(ls "$ZS_D" | head -1)" = "05-root-gesperrt.conf" ]
+pruefe "  der SSH-Dienst wurde genau einmal neu geladen" [ "$(zs_neuladen)" = 1 ]
+pruefe "  der Rückweg steht in der Ausgabe (Datei löschen, Dienst neu laden, Konsole des Anbieters)" \
+  bash -c 'grep -q "rm -f .*05-root-gesperrt.conf" "$1" && grep -q "systemctl try-reload-or-restart ssh" "$1" && grep -q "Konsole des Anbieters" "$1"' _ "$aus"
+pruefe "  kein Schlüssel wird genannt oder angefasst" enthaelt_nicht "$SZS" 'authorized_keys|\.ssh'
+pruefe "  10-apps.conf bleibt unverändert" enthaelt "$ZS_D/10-apps.conf" '^PermitRootLogin prohibit-password$'
 
-printf '%s\n' "$KEY_AGENT" >"$SSE_DATEI"
-vorher="$(cat "$SSE_DATEI")"
-SCHLUESSEL_DATEI="$SSE_DATEI" bash "$SSE" "$KEY_AGENT" >"$aus" 2>&1
-pruefe "  bliebe kein Schlüssel übrig: bricht ab" [ $? -ne 0 ]
-pruefe "  und ändert nichts" [ "$(cat "$SSE_DATEI")" = "$vorher" ]
+# (b2) Die Datei gab es schon: Kopie daneben, Pfad in der Ausgabe
+zs_neu
+printf '# alt\nPermitRootLogin yes\n' >"$ZS_D/05-root-gesperrt.conf"
+zs
+rc=$?
+pruefe "  gab es die Datei schon: Kopie daneben, Pfad in der Ausgabe" \
+  bash -c '[ "$1" -eq 0 ] && grep -q "Kopie daneben: .*05-root-gesperrt.conf.alt" "$2" && grep -q "^PermitRootLogin yes$" "$3"/.05-root-gesperrt.conf.alt.*' _ "$rc" "$aus" "$ZS_D"
 
-printf '# nur ein Kommentar\n%s\n' "$KEY_AGENT" >"$SSE_DATEI"
-SCHLUESSEL_DATEI="$SSE_DATEI" bash "$SSE" "$KEY_AGENT" >"$aus" 2>&1
-pruefe "  ein Kommentar zählt nicht als Schlüssel: bricht ab" [ $? -ne 0 ]
+# (c) Rücknahme: sshd -T zeigt danach nicht no
+zs_neu
+ZS_WIRKSAM=prohibit-password zs
+rc=$?
+pruefe "setup-zugang-sperren: gilt danach nicht no: Datei wieder weg, Exit ≠ 0" bash -c '[ "$1" -ne 0 ] && [ ! -e "$2/05-root-gesperrt.conf" ]' _ "$rc" "$ZS_D"
+pruefe "  der Dienst wurde zurück neu geladen (zweimal)" [ "$(zs_neuladen)" = 2 ]
+zs_neu
+printf '# alt\nPermitRootLogin yes\n' >"$ZS_D/05-root-gesperrt.conf"
+ZS_WIRKSAM=prohibit-password zs
+rc=$?
+pruefe "  gab es die Datei: die alte Fassung liegt wieder da, keine Kopie bleibt" \
+  bash -c '[ "$1" -ne 0 ] && grep -q "^PermitRootLogin yes$" "$2/05-root-gesperrt.conf" && [ "$(ls -A "$2" | wc -l | tr -d " ")" = 2 ]' _ "$rc" "$ZS_D"
 
-SCHLUESSEL_DATEI="$SSE_DATEI" bash "$SSE" "ssh-rsa AAAAB3 x" >"$aus" 2>&1
-pruefe "  eine andere Schlüsselart wird abgelehnt" [ $? -ne 0 ]
-SCHLUESSEL_DATEI="$SSE_DATEI" bash "$SSE" >"$aus" 2>&1
-pruefe "  ohne Angabe wird abgelehnt" [ $? -ne 0 ]
+# (d) Schon gesperrt
+zs_neu
+ZS_WIRKSAM=no zs
+rc=$?
+pruefe "setup-zugang-sperren: schon gesperrt: Exit 0, Meldung, nichts geschrieben, nicht neu geladen" \
+  bash -c '[ "$1" -eq 0 ] && grep -q "Schon gesperrt" "$2" && [ ! -e "$3/05-root-gesperrt.conf" ] && [ "$4" = 0 ]' _ "$rc" "$aus" "$ZS_D" "$(zs_neuladen)"
+
+# (e) sshd -t schlägt fehl
+zs_neu
+ZS_T=1 zs
+rc=$?
+pruefe "setup-zugang-sperren: sshd -t schlägt fehl: Abbruch, nichts bleibt liegen, kein Neuladen" \
+  bash -c '[ "$1" -ne 0 ] && [ "$(ls -A "$2" | tr "\n" " ")" = "10-apps.conf " ] && [ "$3" = 0 ]' _ "$rc" "$ZS_D" "$(zs_neuladen)"
+
+# (f) server-einrichten.sh nimmt permitrootlogin no an (der SSH-Ausschnitt weiter oben)
+leeren
+ATTRAPPE_SSHD_PW=no ssh_lauf
+pruefe "server-einrichten.sh: akzeptiert auch permitrootlogin no (strenger)" \
+  bash -c 'grep -Eq "permitrootlogin \(no\|prohibit-password\|without-password\)" "$1"' _ "$EINRICHTEN"
+SSH_NO_ATT="$ARBEIT/ssh-no-attrappen"
+mkdir -p "$SSH_NO_ATT"
+cp "$ATTRAPPEN/systemctl" "$SSH_NO_ATT/systemctl"
+printf '#!/usr/bin/env bash\ncase "$1" in -t) exit 0 ;; -T) printf "port 22\\npasswordauthentication no\\nkbdinteractiveauthentication no\\npermitrootlogin no\\n" ;; esac\n' >"$SSH_NO_ATT/sshd"
+chmod +x "$SSH_NO_ATT/sshd"
+leeren
+PATH="$SSH_NO_ATT:$ATTRAPPEN:$PATH" bash "$SSH_TEIL" >"$aus" 2>&1
+pruefe "  der SSH-Lauf mit sshd -T permitrootlogin no läuft durch, ohne Abbruch" bash -c '[ "$1" -eq 0 ] && ! grep -q "^ABBRUCH" "$2"' _ $? "$aus"
 
 # --- apps-status -----------------------------------------------------------
 pruefe "apps-status: ruft nur lesende Befehle auf" enthaelt_nicht "$BETRIEB_DIR/apps-status" '(systemctl|service)[[:space:]]+(start|stop|restart|reload|enable|disable|mask|kill)'
@@ -1738,7 +1818,7 @@ for schlecht_key in "ssh-rsa AAAAB3NzaC1yc2E x" "$BE_KEY"$'\n'"$BE_KEY" "restric
 done
 NICHT_ROOT_ERLAUBT=1 bash "$BE" --probe >"$aus" 2>&1 </dev/null
 pruefe "  ohne Schlüssel wird abgelehnt" [ $? -ne 0 ]
-pruefe "  die sudo-Datei nennt nur die drei Helfer" bash -c 'grep -c "NOPASSWD:" "$1" | grep -qx 1 && grep "NOPASSWD:" "$1" | grep -q "apps-paket-einspielen, .*apps-status, .*setup-schluessel-entfernen\"*$" && ! grep "NOPASSWD:" "$1" | grep -q "ALL$"' _ "$BE"
+pruefe "  die sudo-Datei nennt nur die drei Helfer" bash -c 'grep -c "NOPASSWD:" "$1" | grep -qx 1 && grep "NOPASSWD:" "$1" | grep -q "apps-paket-einspielen, .*apps-status, .*setup-zugang-sperren\"*$" && ! grep "NOPASSWD:" "$1" | grep -q "ALL$"' _ "$BE"
 
 # ---------------------------------------------------------------------------
 echo

@@ -7,14 +7,14 @@
 #
 #   bash -s -- --schluessel "ssh-ed25519 AAAA… [Name]" \
 #     --summe apps-paket-einspielen=SHA256 --summe apps-status=SHA256 \
-#     --summe setup-schluessel-entfernen=SHA256 --summe paket-einspielen.sh=SHA256 \
+#     --summe setup-zugang-sperren=SHA256 --summe paket-einspielen.sh=SHA256 \
 #     [--quelle ORDNER] [--probe]
 #
 # Es legt an:
 #   - den Benutzer betrieb: Passwort gesperrt, nicht in sudo oder adm, Home 750, Anmeldung nur mit
 #     dem übergebenen Schlüssel (davor "restrict": keine Weiterleitung, kein Terminal),
 #   - drei Helfer in /usr/local/sbin/ (root, 755): apps-paket-einspielen, apps-status,
-#     setup-schluessel-entfernen, dazu /usr/local/lib/apps/paket-einspielen.sh, das der erste aufruft,
+#     setup-zugang-sperren (sperrt die Anmeldung als root, trägt keinen Schlüssel aus), dazu /usr/local/lib/apps/paket-einspielen.sh, das der erste aufruft,
 #   - /etc/sudoers.d/betrieb: betrieb darf ohne Passwort genau diese drei Helfer, sonst nichts.
 # Die Helfer sind die Dateien aus dem Repository (server/remote/betrieb/ und paket-einspielen.sh),
 # geprüft gegen die übergebene SHA-256. Ein zweites Exemplar des Codes gibt es hier nicht.
@@ -28,7 +28,7 @@ PROBE=0
 SCHLUESSEL=""
 QUELLE=""
 SUMMEN=()
-HELFER=(apps-paket-einspielen apps-status setup-schluessel-entfernen)
+HELFER=(apps-paket-einspielen apps-status setup-zugang-sperren)
 LIB_DATEI="paket-einspielen.sh"
 
 # Nur für die Tests überschreibbar:
@@ -223,7 +223,7 @@ inhalt="# Von server/remote/betrieb-einrichten.sh angelegt. Nicht von Hand ände
 # $BENUTZER darf genau diese drei Helfer als root, ohne Passwort, sonst nichts.
 Defaults:$BENUTZER env_reset
 Defaults:$BENUTZER !setenv
-$BENUTZER ALL=(root) NOPASSWD: $SBIN_ORDNER/apps-paket-einspielen, $SBIN_ORDNER/apps-status, $SBIN_ORDNER/setup-schluessel-entfernen"
+$BENUTZER ALL=(root) NOPASSWD: $SBIN_ORDNER/apps-paket-einspielen, $SBIN_ORDNER/apps-status, $SBIN_ORDNER/setup-zugang-sperren"
 ziel="$SUDOERS_ORDNER/$BENUTZER"
 if [ -f "$ziel" ] && [ "$(cat "$ziel")" = "$inhalt" ] && [ "$(rechte_von "$ziel")" = "440 root:root" ]; then
   sag "  unverändert: $ziel"
@@ -248,7 +248,7 @@ if [ "$PROBE" = 1 ]; then
   sag "  Das war der Probelauf. Geändert wurde nichts."
 else
   sag "  Der Benutzer $BENUTZER ist eingerichtet. Als Nächstes: der Server-Zugang des Agenten auf „Betrieb“,"
-  sag "  dann den Schlüssel des Agenten bei root entfernen (README, Abschnitt „Betriebs-Benutzer“)."
+  sag "  dann sudo setup-zugang-sperren als $BENUTZER (README, Abschnitt „Betriebs-Benutzer“)."
 fi
 }
 

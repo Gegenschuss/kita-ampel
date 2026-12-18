@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# Sperrt die Anmeldung als root über SSH ("PermitRootLogin no").
+#
+# Läuft AUF DEM SERVER als root, vom Betriebs-Benutzer nur über sudo (server/remote/betrieb-einrichten.sh
+# trägt es dort ein).
+#
+#   setup-zugang-sperren
+#
+# Ohne Angabe; jede Angabe bricht ab, ohne etwas zu ändern. Es schreibt 05-root-gesperrt.conf in den
+# Konfig-Ordner von sshd (sortiert vor 10-apps.conf, denn sshd nimmt den ersten Wert), prüft mit sshd -t,
+# lädt den SSH-Dienst neu und prüft mit sshd -T, dass root wirklich gesperrt ist. Sonst nimmt es alles zurück.
+# Schlüssel fasst es nicht an.
+#
+# Nur für die Tests überschreibbar: SSHD_ORDNER, NICHT_ROOT_ERLAUBT.
+set -euo pipefail
+
+SSHD_ORDNER="${SSHD_ORDNER:-/etc/ssh/sshd_config.d}"
+DATEI="$SSHD_ORDNER/05-root-gesperrt.conf"
+
+sag() { printf '%s\n' "$*"; }
+abbruch() {
+  printf 'ABBRUCH: %s\n' "$*" >&2
+  exit 1
+}
+
+# Nur root, und nur über sudo vom Betriebs-Benutzer.
+pruefe_aufrufer() {
+  [ "$(id -u)" = 0 ] || [ -n "${NICHT_ROOT_ERLAUBT:-}" ] || abbruch "Läuft nur als root (über sudo)."
+  [ "${SUDO_USER:-}" = "betrieb" ] || abbruch "Läuft nur über sudo vom Benutzer betrieb."
+}
+pruefe_aufrufer
+
+[ $# -eq 0 ] || abbruch "Keine Angabe erlaubt. Es wurde nichts geändert."
+[ -d "$SSHD_ORDNER" ] || abbruch "Kein Konfig-Ordner von sshd: $SSHD_ORDNER. Es wurde nichts geändert."
+
+gesperrt() { grep -qx 'permitrootlogin no' <<<"$(sshd -T 2>/dev/null || true)"; }
+
+rueckweg() {
+  sag ""
+  sag "Rückweg (nur als root, also über die Konsole des Anbieters):"
+  sag "  1. Die Datei löschen:        rm -f $DATEI"
+  sag "  2. SSH-Dienst neu laden:     systemctl try-reload-or-restart ssh"
+  sag "Danach gilt wieder, was die übrigen Dateien in $SSHD_ORDNER sagen."
+}
+
+if gesperrt; then
+  sag "Schon gesperrt: sshd -T zeigt permitrootlogin no. Nichts geändert, nichts neu geladen."
+  rueckweg
+  exit 0
+fi
+
+alt=""
+if [ -f "$DATEI" ]; then
+  alt="$(mktemp "$SSHD_ORDNER/.05-root-gesperrt.conf.alt.XXXXXX")"
+  cp -p "$DATEI" "$alt"
+  sag "Die bisherige Datei liegt als Kopie daneben: $alt"
+fi
+zuruecklegen() {
+  if [ -n "$alt" ]; then mv -f "$alt" "$DATEI"; alt=""; else rm -f "$DATEI"; fi
+}
+
+neu="$(mktemp "$SSHD_ORDNER/.05-root-gesperrt.conf.neu.XXXXXX")"
+printf '# Verwaltet von setup-zugang-sperren (server/remote/betrieb)\nPermitRootLogin no\n' >"$neu"
+chmod 644 "$neu"
+mv -f "$neu" "$DATEI"
+
+if ! sshd -t; then
+  zuruecklegen
+  abbruch "Die SSH-Einstellung ist fehlerhaft; die Datei ist zurückgenommen, der Dienst wurde NICHT neu geladen."
+fi
+if ! systemctl try-reload-or-restart ssh; then
+  zuruecklegen
+  abbruch "Der SSH-Dienst ließ sich nicht neu laden; die Datei ist zurückgenommen. Bitte melden."
+fi
+if ! gesperrt; then
+  zuruecklegen
+  systemctl try-reload-or-restart ssh || true
+  abbruch "Nach dem Neuladen gilt permitrootlogin no nicht (eine andere Einstellung geht vor). Die Datei ist zurückgenommen, der SSH-Dienst neu geladen."
+fi
+
+sag "Gesperrt: $DATEI schreibt PermitRootLogin no, sshd -T bestätigt es."
+rueckweg

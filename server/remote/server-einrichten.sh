@@ -325,14 +325,14 @@ EOF
     # Ohne Leitung: grep -q endet beim ersten Treffer, ein printf davor endete dann an SIGPIPE.
     grep -qx 'passwordauthentication no' <<<"$wirksam" || falsch="$falsch PasswordAuthentication"
     grep -qx 'kbdinteractiveauthentication no' <<<"$wirksam" || falsch="$falsch KbdInteractiveAuthentication"
-    grep -Eqx 'permitrootlogin (prohibit-password|without-password)' <<<"$wirksam" || falsch="$falsch PermitRootLogin"
+    grep -Eqx 'permitrootlogin (no|prohibit-password|without-password)' <<<"$wirksam" || falsch="$falsch PermitRootLogin"
     if [ -n "$falsch" ]; then
       ssh_zuruecklegen
       systemctl try-reload-or-restart ssh || true
       abbruch "Nach dem Neuladen gilt nicht, was in $ssh_datei steht:$falsch (sshd -T zeigt es). Die bisherige Datei liegt wieder da, der SSH-Dienst ist damit neu geladen. Bitte melden."
     fi
     [ -z "$ssh_alt" ] || rm -f "$ssh_alt"
-    sag "  wirksam (sshd -T): keine Anmeldung mit Passwort, root nur per Schlüssel."
+    sag "  wirksam (sshd -T): keine Anmeldung mit Passwort, root nur per Schlüssel oder gar nicht."
   fi
 fi
 

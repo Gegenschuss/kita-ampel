@@ -309,7 +309,7 @@ für beliebige Befehle, kein `bash -s` als `root`.
 | --- | --- |
 | `apps-paket-einspielen` | Spielt ein Paket ein (ruft `paket-einspielen.sh` auf). Das Paket kommt nur aus dem Home von `betrieb`: Dateiname nach festem Muster, kein Pfad, kein Link. Die App muss es unter `/srv/apps/` schon geben. |
 | `apps-status` | Zeigt nur lesend die Timer der Apps, den Zustand von Apache und PHP und mit einem App-Namen die letzten 30 Zeilen vom täglichen Lauf. |
-| `setup-schluessel-entfernen` | Nimmt den übergebenen Schlüssel des Agenten aus den Schlüsseln von `root`. Alle anderen Zeilen bleiben, auch der Schlüssel des Betreibers. Bliebe kein Schlüssel übrig, bricht es ab und ändert nichts. |
+| `setup-zugang-sperren` | Sperrt die Anmeldung als `root` über SSH: schreibt `05-root-gesperrt.conf` mit `PermitRootLogin no` in `/etc/ssh/sshd_config.d/` (sortiert vor `10-apps.conf`), prüft mit `sshd -t`, lädt den SSH-Dienst neu und prüft mit `sshd -T`. Gilt es nicht, nimmt es alles zurück. Keine Angabe, läuft nur über `sudo` von `betrieb`. Es fasst keinen Schlüssel an. |
 
 **Was `betrieb` nicht darf:** sich mit Passwort anmelden (gesperrt), in `sudo` oder `adm` sein, ein Terminal oder
 eine Weiterleitung nutzen (vor dem Schlüssel steht `restrict`), seinen eigenen Schlüssel ändern (der Ordner und die
@@ -323,7 +323,7 @@ für die Anmeldung bekommt, nur `ssh-ed25519`, genau eine Zeile):
 
 1. Die vier Dateien hochladen, je mit `agent_server.py SERVER put DATEI ZIEL`, in den Ordner `betrieb-helfer` im Home
    von `root` (die Quelle liegt im Repository): `server/remote/betrieb/apps-paket-einspielen`,
-   `server/remote/betrieb/apps-status`, `server/remote/betrieb/setup-schluessel-entfernen` und
+   `server/remote/betrieb/apps-status`, `server/remote/betrieb/setup-zugang-sperren` und
    `server/remote/paket-einspielen.sh`. Jede mit ihrer SHA-256 (`shasum -a 256 DATEI`) vermerken.
 2. Zuerst der Probelauf, er ändert nichts:
 
@@ -332,22 +332,29 @@ für die Anmeldung bekommt, nur `ssh-ed25519`, genau eine Zeile):
    ```
 
 3. Dann derselbe Befehl ohne `--probe`, mit je einem `--summe NAME=SHA256` für die vier Dateien
-   (`apps-paket-einspielen`, `apps-status`, `setup-schluessel-entfernen`, `paket-einspielen.sh`). Stimmt eine Summe
+   (`apps-paket-einspielen`, `apps-status`, `setup-zugang-sperren`, `paket-einspielen.sh`). Stimmt eine Summe
    nicht, bricht das Skript ab und ändert nichts. Ein zweiter Lauf ändert nichts.
 4. Das Skript prüft die `sudo`-Datei `/etc/sudoers.d/betrieb` mit `visudo -cf`, bevor es sie einsetzt.
 
-**Danach:** Der Betreiber stellt den Server-Zugang in den Einstellungen des Agenten auf „Betrieb“ und trägt den
-Betriebs-Benutzer ein. Läuft die Anmeldung als `betrieb`, entfernt der Agent seinen Schlüssel bei `root`, nur nach
-einer Karte:
+**Danach, in dieser Reihenfolge:**
 
-```bash
-sudo setup-schluessel-entfernen "SCHLUESSEL_DES_AGENTEN"
-```
+1. **Betreiber:** trägt über die Konsole des Anbieters (Hetzner) den Schlüssel des Agenten bei `root` aus. Der Agent
+   fasst die Schlüssel von `root` nie an.
+2. **Betreiber:** trägt in den Einstellungen des Agenten das Betriebs-Ziel ein und stellt den Server-Zugang auf
+   „Betrieb“.
+3. **Agent:** ruft als `betrieb` auf (nur nach einer Karte):
 
-**Den Schlüssel wieder bei `root` eintragen** (falls später noch einmal eingerichtet werden muss): Der Betreiber trägt
-die öffentliche Zeile des Agenten mit seinem eigenen Zugang wieder in die Schlüsseldatei von `root` ein und stellt den
-Server in den Einstellungen auf „Einrichten“ zurück. Der Agent kann das nicht selbst: Er hat dann keinen Zugang als
-`root`.
+   ```bash
+   sudo setup-zugang-sperren
+   ```
+
+   Ab dann ist die Anmeldung als `root` über SSH gesperrt (`PermitRootLogin no`). Gilt das schon, meldet der Helfer
+   es und ändert nichts.
+4. **Rückweg** (falls später noch einmal eingerichtet werden muss): Der Betreiber meldet sich über die Konsole des
+   Anbieters als `root` an (das geht nur dort), löscht `/etc/ssh/sshd_config.d/05-root-gesperrt.conf`, lädt den
+   SSH-Dienst neu (`systemctl try-reload-or-restart ssh`), trägt den Schlüssel des Agenten wieder bei `root` ein und
+   stellt den Server in den Einstellungen auf „Einrichten“ zurück. Der Agent kann das nicht selbst: Als `betrieb`
+   kommt er nicht an die Datei.
 
 Die Tests dazu stehen in `server/tests/test.sh` (Abschnitt „Betriebs-Benutzer“). Das Skript selbst lief bisher nur im
 Probelauf der Tests, noch nie auf einem echten Ubuntu-Server.
@@ -396,8 +403,9 @@ alten Server erst abschalten, wenn der neue läuft und geprüft ist (letzter Pun
 - [ ] **Betreiber:** Liegen auf dem alten Server schon echte Daten, kommen sie jetzt herüber. Dafür gibt es noch kein
   Verfahren (siehe „Noch nie gelaufen“).
 - [ ] **Betreiber:** Das Backup beim Anbieter von Hand einschalten (siehe „Apps ohne nächtliche Sicherung“).
-- [ ] **Agent (im Chat-Lauf), nur nach einer Karte:** Den Schlüssel des Agenten bei `root` entfernen. Erst wenn der
-  Betriebs-Benutzer läuft.
+- [ ] **Betreiber, dann Agent:** Erst trägt der Betreiber über die Konsole des Anbieters den Schlüssel des Agenten bei
+  `root` aus und stellt den Server auf „Betrieb“; dann sperrt der Agent als `betrieb` die Anmeldung als `root`
+  (`sudo setup-zugang-sperren`, nur nach einer Karte). Erst wenn der Betriebs-Benutzer läuft.
 - [ ] **Betreiber:** Den Server in den Einstellungen des Agenten auf die Stufe „Betrieb“ stellen.
 - [ ] **Betreiber:** Erst jetzt, wenn der neue Server läuft und geprüft ist, den alten Server abschalten.
 
