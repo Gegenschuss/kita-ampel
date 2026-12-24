@@ -51,8 +51,9 @@ Danach ist auf dem Server eingestellt:
   andere ist dann schon angelegt. Kommt das Zertifikat später (etwa, wenn die Adresse erst dann auf den Server zeigt),
   gilt es nach `systemctl reload apache2` auf dem Server, sonst nachts von selbst.
 - Apache, PHP und alle anderen Pakete kommen aus dem Bereich `main` von Ubuntu; für ihn gibt es Sicherheits-Updates ohne
-  Ubuntu Pro. Es wird keine fremde Paketquelle eingetragen. Fehlt ein Paket oder kommt eines nicht aus `main` (das zeigt
-  `apt-cache policy`), bricht das Skript ab, auch schon im Probelauf. Dabei zählt auch der Ursprung der Quelle: `o=Ubuntu`
+  Ubuntu Pro. Es wird keine fremde Paketquelle eingetragen. Kommt ein Paket nicht aus `main` (das zeigt
+  `apt-cache policy`), bricht das Skript ab, auch schon im Probelauf. Fehlt eines ganz, bricht der echte Lauf ab; der
+  Probelauf warnt nur („NICHT in den Paketquellen“), weil er die Paketlisten nicht auffrischt. Dabei zählt auch der Ursprung der Quelle: `o=Ubuntu`
   in ihrer Release-Datei (so auch bei Spiegeln von Ubuntu). Eine fremde Quelle, die ihren Bereich ebenfalls `main` nennt,
   lässt das Skript abbrechen, ebenso eine Quelle ohne Ursprung. Die einzigen Ausnahmen sind `php8.5-fpm` und
   `php8.5-intl`: Ubuntu 26.04 hat sie nur in `universe`. Sie kommen aus demselben Quellpaket `php8.5` wie `php8.5-cli`
@@ -90,9 +91,10 @@ ADMIN_PASSWORT=hier-das-passwort-der-leitung
 TECHNIK_PASSWORT=hier-das-passwort-der-technik
 ```
 
-Beim ersten Aufruf von `/admin` bzw. `/technik` übernimmt die App sie als Hash. Danach ändert man sie in der App; die
-Zeilen können dann aus der Datei. Bleiben sie drin, werden sie nur gelesen, solange in der Datenbank kein Passwort steht
-(zum Beispiel nach dem Zurückholen einer Datensicherung, die unter `/technik` heruntergeladen wurde).
+Beim ersten Aufruf von `/admin` bzw. `/technik` übernimmt die App sie als Hash. Danach ändert man sie in der App.
+**Beide Zeilen dann aus der Datei entfernen:** Sie stehen dort im Klartext und gelten wieder, sobald in der Datenbank kein
+Passwort steht. Nur dafür trägt man sie vorübergehend wieder ein: nach dem Zurückholen einer Datensicherung, die unter
+`/technik` heruntergeladen wurde.
 
 **Gleich danach einmal anmelden.** Sobald die Passwörter eingetragen und die App eingespielt ist, melden sich Leitung und
 Technik sofort je einmal an (`https://DOMAIN/admin` und `https://DOMAIN/technik`), auf den Geräten, mit denen sie später
@@ -307,9 +309,14 @@ Für die neue App eine eigene Ziel-Datei anlegen (anderer `APP`-Name, andere `DO
 
 ```bash
 server/einrichten.sh --nur-app --ziel privat/ziel-andere-app.env
+server/einspielen.sh --ziel privat/ziel-andere-app.env
 ```
 
-Die anderen Apps werden dabei nicht angefasst.
+Ohne `--ziel` geht beides in die erste App. Logo und `kita.txt` nimmt `einspielen.sh` immer aus `privat/kita/`; für eine
+andere Kita also eine eigene Kopie des Projekts mit eigenem `privat/` nehmen.
+
+Die anderen Apps werden dabei nicht angefasst; nur PHP lädt für alle neu. Laufende
+Anfragen haben dabei noch bis zu 15 Sekunden, um fertig zu werden; so lange warten neue Anfragen aller Apps.
 
 ## Betriebs-Benutzer
 
@@ -501,6 +508,13 @@ Die laufende Datenbank wird nie an Ort und Stelle überschrieben. Der Weg:
    cd /srv/apps/NAME/data && gunzip -c /var/backups/apps/NAME/DATEI.gz > app.sqlite.neu && [ "$(runuser -u app-NAME -- sqlite3 app.sqlite.neu 'PRAGMA integrity_check;')" = ok ] && echo "Prüfung ok"
    ```
 
+   Sollen auch Logo und Favicon zurück (siehe unten), jetzt ihre Datei beiseitelegen, sonst räumt Schritt 3 vielleicht
+   auch sie weg (STEMPEL ist der Anfang des Namens aus der Liste oben, etwa `20261203-013000`):
+
+   ```bash
+   cp /var/backups/apps/NAME/STEMPEL-bilder.tar.gz /root/bilder.tar.gz
+   ```
+
 3. Den jetzigen Stand sichern, falls man doch zurück will (er steht danach als neueste Datei in der Liste oben; bei einer
    App mit `keine-nachtsicherung` höchstens 2 Tage lang):
 
@@ -527,13 +541,14 @@ und Schritt 2 wiederholen; die laufende Datenbank ist bis dahin unberührt. PHP 
 Die Sicherungen liegen auf demselben Server; fällt der ganze Server aus, sind sie mit weg.
 
 Das hochgeladene Logo und das Favicon liegen, falls es sie gab, in einer eigenen Datei, die auf `-bilder.tar.gz` endet.
-So kommen sie zurück in den Datenordner (STEMPEL ist der Anfang des Namens aus der Liste oben, etwa `20261203-023000`):
+So kommen sie zurück in den Datenordner, nachdem die Datei wie in Schritt 2 unter `/root/bilder.tar.gz` liegt:
 
 ```bash
-cd /srv/apps/NAME/data && tar -xzf /var/backups/apps/NAME/STEMPEL-bilder.tar.gz && chown -h app-NAME:app-NAME $(tar -tzf /var/backups/apps/NAME/STEMPEL-bilder.tar.gz)
+cd /srv/apps/NAME/data && tar -tzf /root/bilder.tar.gz && rm -f logo-hochgeladen.png logo-hochgeladen.jpg favicon.png favicon.ico && tar -xzf /root/bilder.tar.gz && chown -h app-NAME:app-NAME $(tar -tzf /root/bilder.tar.gz) && rm /root/bilder.tar.gz
 ```
 
-Das überschreibt Logo und Favicon mit demselben Namen; danach zeigt die App sie wieder. `chown -h` ändert bei einem
+Logo und Favicon sind danach so wie zur Zeit der Sicherung. Die jetzigen gehen dabei weg (die App zeigt sonst weiter ein
+PNG, wenn die Sicherung ein JPG enthält); Schritt 3 hat sie gesichert. `chown -h` ändert bei einem
 Link nur den Link selbst, nie die Datei, auf die er zeigt. Diese Bilder-Sicherung gibt es
 erst, wenn das Server-Skript neu eingerichtet ist: nach dem nächsten `server/einrichten.sh` (ohne `--nur-app`).
 

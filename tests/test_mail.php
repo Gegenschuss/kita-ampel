@@ -95,6 +95,14 @@ function mailApp(bool $server = true, bool $leitung = true, ?MailMitschrift &$mi
     return $nb;
 }
 
+/** Die Meldung zu einem abgelehnten Mail-Formular: die Seite kommt gleich als Antwort, ohne Weiterleitung. */
+function mailAbgelehnt(array $antwort): string
+{
+    gleich(200, $antwort['status'], 'Abgelehnt: die Seite kommt gleich');
+    wahr(preg_match('~<p class="meldung (ok|fehler)" role="status">(.*?)</p>~s', $antwort['text'], $m) === 1, 'Mit einer Meldung');
+    return $m[1] . ': ' . html_entity_decode($m[2], ENT_QUOTES, 'UTF-8');
+}
+
 /** Der Link für die Eltern zu $datum, wie er in der Mail steht. */
 function mailLink(Notbetreuung $nb, string $datum, string $wann): string
 {
@@ -952,8 +960,10 @@ test('Durch die Seiten: die Technik trägt den Server ein, das Passwort ist dana
     enthaelt('nicht eingetragen, es geht keine Mail raus.', $technik);
 
     // Ungültig: ein klarer Satz, nichts gespeichert.
-    $meldung = aussehenMeldung($app, 't', technikRoh($app, 't', '/technik', ['aktion' => 'mail_server', 'server' => 'https://smtp.example.org', 'port' => '587', 'art' => 'starttls', 'benutzer' => '', 'passwort' => '']));
-    gleich('fehler: Trag beim Server nur seinen Namen ein, ohne https:// und ohne Port, zum Beispiel smtp.example.org.', $meldung);
+    $antwort = technikRoh($app, 't', '/technik', ['aktion' => 'mail_server', 'server' => 'https://smtp.example.org', 'port' => '587', 'art' => 'starttls', 'benutzer' => '', 'passwort' => '']);
+    gleich(200, $antwort['status'], 'Die Seite kommt gleich als Antwort, mit den Eingaben');
+    enthaelt('<p class="meldung fehler" role="status">Trag beim Server nur seinen Namen ein, ohne https:// und ohne Port, zum Beispiel smtp.example.org.</p>', $antwort['text']);
+    enthaelt('value="https://smtp.example.org"', $antwort['text']);
     gleich('', $app->nb()->mailServer());
     // Probe ohne Server: ein Satz, kein Senden.
     gleich('fehler: Trag bitte zuerst den Server ein.', aussehenMeldung($app, 't', technikRoh($app, 't', '/technik', ['aktion' => 'mail_probe'])));
@@ -975,12 +985,14 @@ test('Durch die Seiten: die Technik trägt den Server ein, das Passwort ist dana
     $felder = ['aktion' => 'mail', 'seite' => 'einstellungen', 'name' => 'Kita Beispiel', 'absender' => MAIL_ABSENDER, 'eltern' => MAIL_ELTERN, 'team' => '',
         'text' => Mail::TEXT_VORGABE, 'abbinder' => Mail::ABBINDER_VORGABE];
     $antwort = $app->anfrage('l', 'POST', '/admin', ['eltern' => "x@example.org\r\nBcc: y@example.org"] + $felder + ['schutz' => $app->schutz('l', '/admin?seite=einstellungen')]);
-    enthaelt('fehler: Der Verteiler der Eltern ist keine gültige Mail-Adresse.', aussehenMeldung($app, 'l', $antwort), 'Umbruch in der Adresse abgelehnt');
+    // Abgelehnt: die Seite kommt gleich als Antwort, mit den Eingaben im Formular.
+    gleich(200, $antwort['status']);
+    enthaelt('<p class="meldung fehler" role="status">Der Verteiler der Eltern ist keine gültige Mail-Adresse.', $antwort['text'], 'Umbruch in der Adresse abgelehnt');
     $antwort = $app->anfrage('l', 'POST', '/admin', $felder + ['schutz' => $app->schutz('l', '/admin?seite=einstellungen')]);
     enthaelt('ok: Gespeichert. Springt ein Tag auf Rot, geht die Mail von selbst', aussehenMeldung($app, 'l', $antwort));
     // {link} im Text: abgelehnt, nichts gespeichert.
     $antwort = $app->anfrage('l', 'POST', '/admin', ['text' => 'Hier: {link}'] + $felder + ['schutz' => $app->schutz('l', '/admin?seite=einstellungen')]);
-    enthaelt('fehler: Den Link setzt die App selbst', aussehenMeldung($app, 'l', $antwort));
+    enthaelt('<p class="meldung fehler" role="status">Den Link setzt die App selbst', $antwort['text']);
     gleich(Mail::TEXT_VORGABE, $app->nb()->mailText());
     gleich([MAIL_ABSENDER, MAIL_ELTERN, ''], [$app->nb()->mailAbsender(), $app->nb()->mailVerteiler('eltern'), $app->nb()->mailVerteiler('team')]);
 
@@ -1001,13 +1013,13 @@ test('Durch die Seiten: die Technik trägt den Server ein, das Passwort ist dana
     ];
     foreach ($faelle as $was => [$anders, $erwartet]) {
         $antwort = $app->anfrage('l', 'POST', '/admin', $anders + $senden + ['schutz' => $app->schutz('l', '/admin')]);
-        enthaelt($erwartet, aussehenMeldung($app, 'l', $antwort), $was);
+        enthaelt($erwartet, isset($anders['aktion']) ? aussehenMeldung($app, 'l', $antwort) : mailAbgelehnt($antwort), $was);
     }
     gleich('', $app->nb()->einstellung('mail_fehler'), 'Nichts versucht zu senden');
     gleich('', $app->nb()->einstellung('mail_text_tag'), 'Abgelehnt: auch kein Text für den Tag gespeichert');
     // „Nur speichern“ prüft dasselbe zuerst.
     $antwort = $app->anfrage('l', 'POST', '/admin', ['nur_speichern' => '1'] + $senden + ['schutz' => $app->schutz('l', '/admin')]);
-    enthaelt('fehler: An diesem Tag ist keine Notbetreuung ausgelöst.', aussehenMeldung($app, 'l', $antwort));
+    enthaelt('fehler: An diesem Tag ist keine Notbetreuung ausgelöst.', mailAbgelehnt($antwort));
     foreach ($app->nb()->technikVerlauf() as $eintrag) {
         wahr(!in_array($eintrag['was'], ['mail_eltern', 'mail_team', 'mail_eltern_fehler', 'mail_team_fehler', 'mail_probe'], true), 'Kein Senden im Verlauf');
     }

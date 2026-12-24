@@ -18,7 +18,7 @@ final class NtfyFehler extends RuntimeException
 
 final class Ntfy
 {
-    /** So lange wartet das Senden höchstens (Verbinden und Antwort), in Sekunden. */
+    /** So lange wartet das Senden höchstens beim Verbinden und bei jedem Warten auf Daten, in Sekunden (siehe senden). */
     public const SEKUNDEN = 5;
     /** Vorgabe für den Text der Leitung. */
     public const TEXT_VORGABE = 'Achtung! Ampel auf Rot. Checkt eure Mails!';

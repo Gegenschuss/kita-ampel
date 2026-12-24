@@ -18,6 +18,16 @@ final class Ansicht
     private DateTimeImmutable $jetzt;
     private string $schutz;
 
+    /** @var array<string,mixed> ein gerade abgelehntes Formular: seine Felder stehen wieder da (eingabe) */
+    public array $abgelehnt = [];
+
+    /** Der Wert eines Felds: aus dem gerade abgelehnten Formular $aktion, sonst der gespeicherte. */
+    private function eingabe(string $aktion, string $feld, string $gespeichert): string
+    {
+        $wert = ($this->abgelehnt['aktion'] ?? '') === $aktion ? ($this->abgelehnt[$feld] ?? null) : null;
+        return is_string($wert) ? $wert : $gespeichert;
+    }
+
     public function __construct(Notbetreuung $nb, DateTimeImmutable $jetzt, string $schutz)
     {
         $this->nb = $nb;
@@ -276,12 +286,16 @@ final class Ansicht
             . '</section>';
     }
 
-    private function statusText(array $tag): string
+    /** $eltern: für sie endet auch ein wieder geöffneter Tag um 24 Uhr, danach ändert nur noch die Leitung. */
+    private function statusText(array $tag, bool $eltern = false): string
     {
         $status = (string) $tag['status'];
         if ($status === 'offen') {
             if ((string) ($tag['wieder_offen_am'] ?? '') === '') {
                 return 'offen bis ' . $this->nb->schliesszeit() . ' Uhr';
+            }
+            if ($eltern && $this->nb->schliesstAm($tag) > (string) $tag['datum'] . ' 24') {
+                return 'wieder geöffnet, offen bis 24 Uhr';
             }
             return 'wieder geöffnet, offen bis ' . nb_wann($this->nb->schliesstAm($tag), $this->jetzt->format('Y-m-d'), false);
         }
@@ -594,7 +608,7 @@ final class Ansicht
             . 'einen Kommentar schreiben) speichert die App die Uhrzeit und die IP-Adresse. '
             . 'Das ist die Adresse deines Internet-Anschlusses, zum Beispiel deines WLANs zu Hause oder deines Handy-Netzes. '
             . 'Nur die Leitung sieht sie. Nach ' . $ipTage . ' Tagen löscht die App die IP-Adresse von selbst. Der Schritt selbst bleibt stehen, bis der Tag gelöscht wird.',
-            'Gibt jemand ein falsches Passwort, einen falschen Link oder einen Vornamen ein, den es nicht gibt, merkt sich die App die IP-Adresse und die Uhrzeit. '
+            'Gibt jemand ein falsches Passwort, einen falschen Link oder einen Vornamen ein, den es nicht gibt, merkt sich die App die IP-Adresse und die Uhrzeit, ebenso, wenn Leitung oder Technik ihr Passwort ändern. '
             . 'So bremst sie alle, die Passwörter oder Links ausprobieren. '
             . 'Einträge, die älter als ' . $versuche . ' Stunden sind, löscht sie von selbst: einmal am Tag und bei jedem neuen falschen Versuch.',
             self::geraeteSatz(),
@@ -614,7 +628,7 @@ final class Ansicht
 
         $inhalt .= self::abschnitt('Wer was sieht', [[
             'Jeder, der die Adresse kennt: die Farbe der Ampel, den Hinweis der Leitung bei Gelb und bei Rot den Bereich und die Abholzeit, ohne Namen und ohne Platzzahlen.',
-            'Eltern mit dem Link: die Vornamen und Gruppen der Kinder, wer an einem Tag einen Platz hat, bei einem ausgewählten Kind auch, ob es an einem roten Tag abwesend ist, und die Kommentare. '
+            'Eltern mit dem Link: die Vornamen und Gruppen der Kinder, wer an einem Tag einen Platz hat, wer seinen abgegeben hat und wer für einen freien Platz angemeldet ist, bei einem ausgewählten Kind auch, ob es an einem roten Tag abwesend ist, und die Kommentare. '
             . 'Hat die Leitung die Namen versteckt, sehen Eltern nur die Zahlen und ihr eigenes Kind, bei einem Tauschangebot auch Vorname und Gruppe des anderen Kindes; an einem neuen Kommentar steht dann nur die Gruppe.',
             'Das Team der Kita mit dem Team-Link der Leitung: für heute und den nächsten Werktag die Vornamen und Gruppen der Kinder mit Platz und die Abholzeit, '
             . 'auch wenn die Leitung die Namen für die Eltern versteckt hat. Ändern kann es dort nichts.',
@@ -781,12 +795,15 @@ final class Ansicht
         $vorgaben = implode(' und ', $plaetze);
         $art = $nb->vergabeArt();
         $passwort = $nb->elternPasswortAn();
+        $mailAn = $nb->mailVerteilerBereit() === ['team']
+            ? 'das Team, ohne den Link: den schickst du den Eltern selbst'
+            : implode(' und ', array_map(static fn (string $an): string => Mail::VERTEILER[$an], $nb->mailVerteilerBereit())) . ', den Link bekommen nur die Eltern';
         return [
             // Seite „Tag“
             'datum' => ['Tag wählen', [
                 'Hier wählst du den Tag, um den es auf dieser Seite geht; alles darunter gilt nur für ihn.',
                 'Mit „Zeigen“ springst du zu einem anderen Datum.',
-                'Unter „Letzte Tage“ stehen die Tage der letzten ' . Notbetreuung::AUFHEBEN_TAGE . ' Tage mit Notbetreuung; ältere, die noch gespeichert sind, zeigt der Link darunter.',
+                'Darunter stehen die kommenden Tage mit Notbetreuung und die der letzten ' . Notbetreuung::AUFHEBEN_TAGE . ' Tage; ältere, die noch gespeichert sind, zeigt der Link darunter.',
                 self::alteTageSatz(),
             ]],
             'ampel' => ['Ampel', [
@@ -861,7 +878,7 @@ final class Ansicht
 
             // Die Zeile „Mail an die Verteiler“ auf derselben Karte, nur mit eingetragenem Verteiler
             'mail_tag' => ['Mail an die Verteiler', [
-                'Springt ein Tag auf Rot, geht die Mail von selbst an die Eltern und das Team, den Link bekommen nur die Eltern; hier steht, wann sie raus ist oder was schiefging.',
+                'Springt ein Tag auf Rot, geht die Mail von selbst an ' . $mailAn . '; hier steht, wann sie raus ist oder was schiefging.',
                 'Liegt der rote Tag weiter weg als morgen, wartet sie und geht am Tag davor raus, weil es den Link erst dann gibt.',
                 'Den Text darunter änderst du hier nur für diesen Tag; Link und Abbinder stehen nur zum Ansehen da.',
                 'Der Knopf schickt die Mail mit diesem Text noch einmal, nach einem Fehler nur an den Verteiler, bei dem es nicht geklappt hat.',
@@ -1080,7 +1097,8 @@ final class Ansicht
                     'Im Alltag' => [
                         'Ist ein Kind krank oder im Urlaub, trag es unter „Abwesend“ ein. Beim Auslösen wird es übersprungen.',
                         'Wird es knapp, tipp hier auf „Ampel auf Gelb schalten“, gern mit einem Hinweis. Die Eltern sind dann vorgewarnt.',
-                        'Fehlt Personal, tipp auf ' . implode(' oder ', $knoepfe) . '. Die sicheren Plätze werden sofort vergeben, '
+                        'Fehlt Personal, tipp auf ' . implode(' oder ', $knoepfe) . '. '
+                        . ($nb->sicherePlaetze('U3') + $nb->sicherePlaetze('UE3') === 0 ? 'Die Eltern sehen dann Rot, ' : 'Die sicheren Plätze werden sofort vergeben, ')
                         . ($nb->mailBereit('eltern') ? 'und die Mail mit dem Link geht von selbst raus.' : 'und du schickst den Eltern den Link.'),
                         'Fällt noch mehr Personal aus, senkst du bei „Plätze“ die Zahl. War es ein Versehen, nimmst du mit „Rot aufheben“ alles zurück.',
                         'Am Ende des Tages tipp auf „Tag sperren und zählen“. Sonst schließt und zählt der Tag um ' . $schluss . ' Uhr von selbst.',
@@ -1091,7 +1109,7 @@ final class Ansicht
             'technik' => [
                 'teile' => [
                     'Einrichten in 5 Schritten' => [
-                        'Gib der Leitung die Adresse aus „Adresse für die Eltern“. Den Link des Tages schickt sie den Eltern selbst.',
+                        'Gib der Leitung die Adresse aus „Adresse für die Eltern“. Den Link des Tages schickt ' . ($nb->mailBereit('eltern') ? 'die App den Eltern bei Rot per Mail.' : 'sie den Eltern selbst.'),
                         'Trag bei „Mail (SMTP)“ den Mail-Server ein. Absender und Verteiler trägt die Leitung in ihren Einstellungen ein.',
                         'Trag bei „Ntfy“ ein geschütztes Thema ein, wenn die Eltern bei Rot eine Mitteilung aufs Handy bekommen sollen.',
                         'Lade bei „Logo“ das Logo der Kita hoch und wähl bei „Farben“ eure Farben.',
@@ -1160,14 +1178,14 @@ final class Ansicht
         return $knopf . $fenster;
     }
 
-    /** Vor dem Auslösen: geht eine Mitteilung über Ntfy raus? Je Datum nur eine, auch wenn der zweite Bereich dazukommt. */
-    private function ntfyVorher(string $datum): string
+    /** Vor dem Auslösen: geht eine Mitteilung über Ntfy raus? Je Datum nur eine, auch wenn der zweite Bereich dazukommt. $mitZeitraum: das Formular hat ein Feld „Rot bis“. */
+    private function ntfyVorher(string $datum, bool $mitZeitraum = true): string
     {
         if (!$this->nb->ntfyAn()) {
             return '';
         }
         return ($this->nb->ntfyStandAm($datum)['stand'] ?? '') === 'gesendet'
-            ? ' Die Mitteilung über Ntfy ist für diesen Tag schon raus; nur mit „Rot bis“ geht noch eine für den ersten neuen Tag.'
+            ? ' Die Mitteilung über Ntfy ist für diesen Tag schon raus' . ($mitZeitraum ? '; nur mit „Rot bis“ geht noch eine für den ersten neuen Tag.' : '.')
             : ' Die Mitteilung über Ntfy geht gleich mit raus.';
     }
 
@@ -1185,7 +1203,7 @@ final class Ansicht
             . '<div class="bestaetigen" id="' . e($id) . '" popover role="dialog" aria-labelledby="' . e($id) . '-titel">'
             . '<h3 class="bestaetigen-titel" id="' . e($id) . '-titel">' . e($name) . ' wirklich auslösen?</h3>'
             . '<p class="warnung">Alle Eltern sehen danach Rot und die Liste für ' . e($name) . '. '
-            . 'Die sicheren Plätze werden sofort vergeben.' . e($ntfy) . '</p>'
+            . ($this->nb->sicherePlaetze($bereich) === 0 ? 'Sichere Plätze gibt es zurzeit keine.' : 'Die sicheren Plätze werden sofort vergeben.') . e($ntfy) . '</p>'
             . '<p>War es ein Versehen, nimmst du es danach auf dieser Karte unter „Rot aufheben“ ganz zurück.</p>'
             . '<label>Tippe rot, um auszulösen <input type="text" name="bestaetigung" required pattern="\\s*[Rr][Oo][Tt]\\s*"'
             . ' title="Tippe rot" autocomplete="off" autocapitalize="off" spellcheck="false"></label>'

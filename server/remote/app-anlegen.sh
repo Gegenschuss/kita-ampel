@@ -289,6 +289,15 @@ fi
 # ---------------------------------------------------------------------------
 schritt "Eigener PHP-Bereich"
 
+# Für alle Apps: Beim Neuladen von PHP (Einspielen, neue App) dürfen laufende Anfragen fertig werden, etwa ein Auslösen,
+# das gerade die Mail schickt. Die Vorgabe von PHP-FPM bricht sie sofort ab. Solange eine läuft, warten neue Anfragen aller
+# Apps: darum höchstens 15 Sekunden, weniger als die Prüfung der Seite in einspielen.sh wartet.
+schreibe "/etc/php/$php_version/fpm/pool.d/00-alle-apps.conf" 644 <<'EOF'
+; Verwaltet von app-anlegen.sh
+[global]
+process_control_timeout = 15s
+EOF
+
 schreibe "/etc/php/$php_version/fpm/pool.d/$BENUTZER.conf" 644 <<EOF
 ; Verwaltet von app-anlegen.sh
 [$BENUTZER]
@@ -382,6 +391,8 @@ else
     while [ "$gewartet" -lt "$ZERTIFIKAT_WARTEN" ]; do
       sleep 5
       gewartet=$((gewartet + 5))
+      # Lag es vom vorigen Lauf schon bereit, hat das Neuladen oben es freigeschaltet: dann ist nichts mehr zu tun.
+      if [ -s "$zertifikat" ]; then break; fi
       if [ -s "$MD_ORDNER/staging/$DOMAIN/pubcert.pem" ]; then
         systemctl reload apache2
         sleep 2

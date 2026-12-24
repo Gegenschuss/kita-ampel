@@ -221,6 +221,8 @@ test('Demo: zwei getrennte Demos, jede Seite zeigt oben nur die Leiste ihrer Dem
 test('Demo: neu erzeugt gleicht sie Datei für Datei docs/demo/ (Parität mit der App; sonst php docs/demo-erzeugen.php)', function (): void {
     $temp = rtrim(sys_get_temp_dir(), '/') . '/nb-demo-test-' . bin2hex(random_bytes(6));
     mkdir($temp . '/tmp', 0700, true);
+    mkdir($temp . '/demo', 0700);
+    file_put_contents($temp . '/demo/eigenes.txt', 'bleibt');
     try {
         // Eigener Prozess mit schmaler Umgebung: nichts aus dem Testlauf (Uhr, Datenbank, Kita) wirkt hinein.
         $umgebung = ['PATH' => (string) getenv('PATH'), 'TMPDIR' => $temp . '/tmp/', 'LANG' => 'C'];
@@ -232,6 +234,8 @@ test('Demo: neu erzeugt gleicht sie Datei für Datei docs/demo/ (Parität mit de
         fclose($rohre[2]);
         gleich(0, proc_close($prozess), 'docs/demo-erzeugen.php --ziel läuft durch: ' . trim($aus));
 
+        gleich('bleibt', (string) @file_get_contents($temp . '/demo/eigenes.txt'), 'Eine eigene Datei im Zielordner bleibt');
+        unlink($temp . '/demo/eigenes.txt');
         $neu = [];
         foreach (glob($temp . '/demo/*') ?: [] as $datei) {
             $neu[basename($datei)] = (string) file_get_contents($datei);

@@ -550,7 +550,13 @@ for ordner in "$APPS"/*/; do
     alt=(-mmin +"$((TAGE * 24 * 60))")
   fi
   install -d -m 700 "$ZIEL/$name" "$zwischen/$name"
-  [ "$(id -u)" != 0 ] || chown "app-$name" "$zwischen/$name"
+  # Ein Ordner ohne den Benutzer app-NAME (von Hand angelegt oder übrig): die anderen Apps werden trotzdem gesichert.
+  if [ "$(id -u)" = 0 ] && ! chown "app-$name" "$zwischen/$name"; then
+    echo "FEHLER beim Sichern: den Benutzer app-$name gibt es nicht" >&2
+    fehler=1
+    find "$ZIEL/$name" -type f "${alt[@]}" -delete
+    continue
+  fi
   for db in "${ordner}data"/*.sqlite "${ordner}data"/*.sqlite3 "${ordner}data"/*.db; do
     [ -f "$db" ] || continue
     case "$db" in

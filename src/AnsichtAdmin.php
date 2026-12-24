@@ -79,12 +79,15 @@ trait AnsichtAdmin
             . '<label>Anderer Tag <input type="date" name="datum" value="' . e($datum) . '" required></label>'
             . self::knopf('Zeigen', 'zweit') . '</form>';
         // Tage bleiben bis zum Stichtag (bis zu einem Kita-Jahr). Zuerst nur die der letzten
-        // AUFHEBEN_TAGE Tage (und künftige); die übrigen über „Ältere Tage“ (derselbe Aufruf mit aeltere=1).
+        // AUFHEBEN_TAGE Tage, die künftigen in einer eigenen Zeile; die übrigen über „Ältere Tage“ (derselbe Aufruf mit aeltere=1).
         $ab = nb_tag_weiter($heute, -Notbetreuung::AUFHEBEN_TAGE);
+        $kommende = [];
         $letzte = [];
         $alte = [];
         foreach ($nb->letzteDaten() as $d) {
-            if ($d >= $ab) {
+            if ($d > $heute) {
+                array_unshift($kommende, $d);
+            } elseif ($d >= $ab) {
                 $letzte[] = $d;
             } else {
                 $alte[] = $d;
@@ -97,6 +100,9 @@ trait AnsichtAdmin
             }
             return implode(' · ', $links);
         };
+        if (count($kommende) > 0) {
+            $inhalt .= '<p class="leise">Kommende rote Tage: ' . $tagLinks($kommende) . '</p>';
+        }
         if (count($letzte) > 0) {
             $inhalt .= '<p class="leise">Letzte Tage: ' . $tagLinks($letzte) . '</p>';
         }
@@ -194,7 +200,10 @@ trait AnsichtAdmin
                     . $this->form(
                         '/admin',
                         $felder + ['aktion' => 'ausloesen', 'bereich' => $bereich],
-                        '<label>Plätze <input type="number" name="plaetze" min="1" max="99" value="' . e((string) ($vorher['plaetze'] ?? $nb->vorgabePlaetze($bereich))) . '" required></label>'
+                        // Die Eingabetaste in einem der Felder: ohne diesen ersten Knopf täte sie nichts, weil das Feld für „rot“
+                        // noch zu ist. So antwortet die App mit dem Hinweis, dass „rot“ fehlt; ausgelöst wird nichts.
+                        '<button type="submit" formnovalidate hidden>Weiter</button>'
+                        . '<label>Plätze <input type="number" name="plaetze" min="1" max="99" value="' . e((string) ($vorher['plaetze'] ?? $nb->vorgabePlaetze($bereich))) . '" required></label>'
                         . '<label>Rot bis (freiwillig) <input type="date" name="bis_tag" min="' . e(max($datum, $this->jetzt->format('Y-m-d'))) . '" max="' . e(nb_tag_weiter($datum, Notbetreuung::ZEITRAUM_TAGE - 1)) . '"'
                         . ' value="' . e($vorher['bis_tag'] ?? '') . '"></label>'
                         . '<label>Abholung bis (freiwillig) <input type="time" name="abholen" value="' . e($vorher['abholen'] ?? '') . '"></label>'
@@ -274,20 +283,22 @@ trait AnsichtAdmin
             unset($tage['morgen']);
         }
         $html = '<section class="karte eltern-link">' . $this->hilfe('eltern_link') . '<h2>Link für die Eltern</h2>'
-            . '<p>Die Eltern-Seite öffnet sich nur mit dem Link des Tages. Schick ihn den Eltern, zum Beispiel per Mail oder im Gruppen-Chat.</p>'
+            . '<p>Die Eltern-Seite öffnet sich nur mit dem Link des Tages. ' . ($this->nb->mailBereit('eltern')
+                ? 'Bei Rot schickt ihn die App von selbst per Mail an die Eltern; du kannst ihn auch selbst weitergeben, zum Beispiel im Gruppen-Chat.'
+                : 'Schick ihn den Eltern, zum Beispiel per Mail oder im Gruppen-Chat.') . '</p>'
             . '<div class="link-tage">';
         foreach ($tage as $wann => $tag) {
             $link = $basis . '/l/' . Notbetreuung::linkAnzeige($this->nb->elternLink($tag, $this->jetzt));
             $id = 'link-' . $wann;
             $bis = $this->nb->elternLinkGiltBis($tag);
             // Bis wann der jetzige Link gilt, auch auf Tagen, auf die er beim Aufheben gewandert ist.
-            $altBis = $this->nb->elternLinkGiltBis($this->nb->elternLinkDatum($tag, $this->jetzt) ?? $tag);
+            $altBis = $this->nb->elternLinkErneuernTrifftBis($tag, $this->jetzt);
             if ($bis === $tag) {
                 $gilt = $wann === 'heute'
                     ? 'Gilt heute bis 24 Uhr.'
                     : 'Gilt ab sofort bis morgen 24 Uhr. So kannst du ihn schon am Abend vorher schicken.';
             } else {
-                $gilt = 'Gilt ' . ($wann === 'heute' ? '' : 'ab sofort ') . 'bis ' . self::tagKurz($bis) . ', 24 Uhr, solange die Tage dazwischen rot sind'
+                $gilt = 'Gilt ' . ($wann === 'heute' ? '' : 'ab sofort ') . 'bis ' . self::tagKurz($bis) . ', 24 Uhr'
                     . ($wann === 'heute' ? '; morgen ist es derselbe Link.' : '. So kannst du ihn schon am Abend vorher schicken.');
             }
             $html .= '<div class="link-tag">'
@@ -382,7 +393,7 @@ trait AnsichtAdmin
             . $this->form(
                 '/admin',
                 $felder + ['aktion' => 'mail_nochmal', 'link_datum' => $tag],
-                '<label>Text der Mail, nur für diesen Tag <textarea name="text" rows="6" maxlength="' . Mail::TEXT_MAX . '" required>' . e($nb->mailTextAm($tag)) . '</textarea></label>'
+                '<label>Text der Mail, nur für diesen Tag <textarea name="text" rows="6" maxlength="' . Mail::TEXT_MAX . '" required>' . e(($this->abgelehnt['link_datum'] ?? '') === $tag ? $this->eingabe('mail_nochmal', 'text', $nb->mailTextAm($tag)) : $nb->mailTextAm($tag)) . '</textarea></label>'
                 . '<p class="leise">' . ($nb->mailTextAmEigen($tag)
                     ? 'Das ist der eigene Text für diesen Tag. Für die anderen Tage gilt der Text unter Einstellungen bei „Mail“.'
                     : 'Änderst du ihn hier, gilt er nur für diesen Tag. Für alle Tage stellst du ihn unter Einstellungen bei „Mail“ ein.') . '</p>'
@@ -578,7 +589,12 @@ trait AnsichtAdmin
         // „Morgen auch rot“: der nächste Werktag mit Bereich und Plätzen dieses Tages, solange er noch nicht rot ist.
         $morgen = Notbetreuung::naechsterWerktag((string) $tag['datum']);
         $heute = $this->jetzt->format('Y-m-d');
-        if (($morgen > $heute || ($morgen === $heute && $this->jetzt->format('H:i') < $nb->schliesszeit())) && $nb->tag($morgen, (string) $tag['bereich']) === null) {
+        if (($morgen > $heute || ($morgen === $heute && $this->jetzt->format('H:i') < $nb->schliesszeit())) && $nb->tag($morgen, (string) $tag['bereich']) === null
+            && $nb->vergabeArt() !== 'sofort' && $nb->anmeldenBisVorschlag($this->jetzt, $morgen) >= $morgen . ' ' . $nb->schliesszeit()) {
+            // Das Anmelden endete erst nach dem Schließen: hier gibt es kein Feld für eine frühere Uhrzeit.
+            $html .= '<p class="leise">Soll auch ' . e(nb_datum_lang($morgen)) . ' rot sein, lös es bitte auf der <a href="/admin?seite=tag&amp;datum=' . e($morgen)
+                . '">Seite dieses Tages</a> aus. Dort wählst du, bis wann sich die Eltern anmelden.</p>';
+        } elseif (($morgen > $heute || ($morgen === $heute && $this->jetzt->format('H:i') < $nb->schliesszeit())) && $nb->tag($morgen, (string) $tag['bereich']) === null) {
             $id = 'morgen-' . (string) $tag['bereich'];
             $name = nb_bereich_name((string) $tag['bereich']);
             $html .= $this->form(
@@ -588,7 +604,7 @@ trait AnsichtAdmin
                 . '<div class="bestaetigen" id="' . e($id) . '" popover role="dialog" aria-labelledby="' . e($id) . '-titel">'
                 . '<h3 class="bestaetigen-titel" id="' . e($id) . '-titel">' . e($name) . ' auch am ' . e(nb_datum_lang($morgen)) . ' auslösen?</h3>'
                 . '<p class="warnung">Alle Eltern sehen für diesen Tag Rot und die Liste für ' . e($name) . ', mit ' . nb_anzahl((int) $tag['plaetze'], 'Platz', 'Plätzen') . '. '
-                . 'Die sicheren Plätze werden sofort neu vergeben: wer ' . ((string) $tag['datum'] === $this->jetzt->format('Y-m-d') ? 'heute' : 'am ' . e(nb_datum_kurz((string) $tag['datum']))) . ' einen Platz hat, rückt dann etwas nach hinten.' . e($this->ntfyVorher($morgen)) . '</p>'
+                . ($nb->sicherePlaetze((string) $tag['bereich']) === 0 ? 'Sichere Plätze gibt es dabei keine.' : 'Die sicheren Plätze werden sofort neu vergeben: wer ' . ((string) $tag['datum'] === $this->jetzt->format('Y-m-d') ? 'heute' : 'am ' . e(nb_datum_kurz((string) $tag['datum']))) . ' einen Platz hat, rückt dann etwas nach hinten.') . e($this->ntfyVorher($morgen, false)) . '</p>'
                 . '<label>Tippe rot, um auszulösen <input type="text" name="bestaetigung" required pattern="\\s*[Rr][Oo][Tt]\\s*"'
                 . ' title="Tippe rot" autocomplete="off" autocapitalize="off" spellcheck="false"></label>'
                 . '<p class="knoepfe">' . self::knopf('Auslösen', 'warn')
@@ -605,16 +621,20 @@ trait AnsichtAdmin
                 return $nb->streckeBleibtNachAufheben($tag, $abHier) ? ' Der Link für die Eltern bleibt gleich.' : '';
             };
             // Ein Tausch mit einem Tag, der bleibt, wird dort aufgelöst (oder lässt sich nicht mehr auflösen).
-            $tauschSatz = static function (bool $abHier) use ($nb, $tag, $spaeter): string {
+            $heute = $this->jetzt->format('Y-m-d');
+            $tauschSatz = static function (bool $abHier) use ($nb, $tag, $spaeter, $heute): string {
                 $weg = [(int) $tag['id'] => true];
                 foreach ($abHier ? $spaeter : [] as $t) {
                     $weg[(int) $t['id']] = true;
                 }
                 $geht = [];
                 $nicht = [];
-                foreach ($nb->tauscheAnTagen(array_keys($weg)) as $tausch) {
+                $vorbei = [];
+                foreach ($nb->tauscheAnTagen(array_keys($weg), $heute) as $tausch) {
                     $datum = (string) $tausch['tag']['datum'];
-                    if ($tausch['geht']) {
+                    if ($tausch['vorbei']) {
+                        $vorbei[$datum] = true;
+                    } elseif ($tausch['geht']) {
                         $geht[$datum] = true;
                     } else {
                         $nicht[$datum] = true;
@@ -622,6 +642,7 @@ trait AnsichtAdmin
                 }
                 ksort($geht);
                 ksort($nicht);
+                ksort($vorbei);
                 $satz = '';
                 if (count($geht) > 0) {
                     $satz .= ' Ausnahme: ein Tausch mit ' . implode(', ', array_map([self::class, 'tagKurz'], array_keys($geht)))
@@ -629,6 +650,9 @@ trait AnsichtAdmin
                 }
                 if (count($nicht) > 0) {
                     $satz .= ' Ein Tausch mit ' . implode(', ', array_map([self::class, 'tagKurz'], array_keys($nicht))) . ' lässt sich nicht mehr auflösen, weil sich dort danach etwas geändert hat. Schau dir die Plätze dort bitte an.';
+                }
+                if (count($vorbei) > 0) {
+                    $satz .= ' Ein Tausch mit ' . implode(', ', array_map([self::class, 'tagKurz'], array_keys($vorbei))) . ' bleibt dort bestehen, weil der Tag schon vorbei ist.';
                 }
                 return $satz;
             };
@@ -678,9 +702,37 @@ trait AnsichtAdmin
                     'stapel'
                 );
             }
-            $html .= '<p class="leise">Danach sehen die Eltern für diese Tage wieder Grün (oder Gelb, wenn es eingeschaltet ist).</p></details>';
+            $html .= $this->nachAufheben($tag, $spaeter) . '</details>';
         }
         return $html;
+    }
+
+    /**
+     * Was die Eltern nach „Rot aufheben“ sehen: Grün oder Gelb, außer an Tagen, an denen der andere
+     * Bereich noch rot ist. Leer an einem vergangenen Tag (den sehen die Eltern nicht mehr).
+     *
+     * @param array<int,array<string,mixed>> $spaeter spaetereAufhebbare()
+     */
+    private function nachAufheben(array $tag, array $spaeter): string
+    {
+        if ((string) $tag['datum'] < $this->jetzt->format('Y-m-d')) {
+            return '';
+        }
+        $anderer = '';
+        $bleibt = [];
+        foreach (array_merge([$tag], $spaeter) as $t) {
+            foreach ($this->nb->tageAm((string) $t['datum']) as $bereich => $u) {
+                if ($bereich !== (string) $tag['bereich']) {
+                    $anderer = nb_bereich_name($bereich);
+                    $bleibt[] = (string) $t['datum'];
+                }
+            }
+        }
+        if (count($bleibt) > count($spaeter)) {
+            return '<p class="leise">Die Eltern sehen danach weiter Rot, weil ' . e($anderer) . ' noch rot ist.</p>';
+        }
+        return '<p class="leise">Danach sehen die Eltern für ' . (count($spaeter) > 0 ? 'diese Tage' : 'diesen Tag') . ' wieder Grün (oder Gelb, wenn es eingeschaltet ist).'
+            . ($bleibt !== [] ? ' Weiter Rot, weil ' . e($anderer) . ' noch rot ist: ' . e(implode(', ', array_map('nb_datum_kurz', $bleibt))) . '.' : '') . '</p>';
     }
 
     /**
@@ -708,7 +760,7 @@ trait AnsichtAdmin
         }));
         $id = 'reduzieren-' . (string) $tag['bereich'];
         $html = '<div class="bestaetigen reduzieren" id="' . e($id) . '" role="alert" aria-labelledby="' . e($id) . '-titel">'
-            . '<h3 class="bestaetigen-titel" id="' . e($id) . '-titel">Achtung: Alle Plätze sind bereits belegt.</h3>'
+            . '<h3 class="bestaetigen-titel" id="' . e($id) . '-titel">' . ($this->nb->frei($tag) > 0 ? 'Achtung: Es sind mehr Plätze belegt.' : 'Achtung: Alle Plätze sind bereits belegt.') . '</h3>'
             . '<p class="warnung">Bei ' . $plaetze . ($plaetze === 1 ? ' Platz' : ' Plätzen') . ' ' . (count($plan['weichen']) === 1 ? 'verliert dieses Kind seinen Platz: ' : 'verlieren diese Kinder ihren Platz: ')
             . e($namen($plan['weichen'])) . '.</p>';
         if (count($sichere) > 0) {
@@ -794,7 +846,7 @@ trait AnsichtAdmin
         foreach ($nb->angemeldetDabei($tag) as $a) {
             $namen[] = e(nb_kindname($a)) . ' <span class="leise">(' . e((string) $a['gruppe']) . ')</span>';
         }
-        $html .= '<p class="frei"><strong>Anmelden bis ' . e(nb_wann((string) $tag['anmelden_bis'], $heute, false)) . '</strong> · '
+        $html .= '<p class="frei"><strong>Anmelden bis ' . e(nb_wann($this->nb->anmeldenEnde($tag), $heute, false)) . '</strong> · '
             . (count($namen) === 1 ? '1 Anmeldung' : count($namen) . ' Anmeldungen') . ' für '
             . ($frei === 1 ? '1 freien Platz' : $frei . ' freie Plätze') . '.</p>'
             . '<p>Angemeldet: ' . (count($namen) === 0 ? '<span class="leise">noch niemand</span>' : implode(', ', $namen)) . '</p>'
@@ -838,7 +890,7 @@ trait AnsichtAdmin
             }
             $anmeldungen = $nb->anmeldungen((int) $tag['id']);
             $html .= '<h3>Vergabe der freien Plätze · ' . e(nb_bereich_name((string) $tag['bereich'])) . '</h3>'
-                . '<p class="leise">' . e(self::artName($art)) . ' · Anmelden bis ' . e(nb_wann((string) $tag['anmelden_bis'], $heute, false));
+                . '<p class="leise">' . e(self::artName($art)) . ' · Anmelden bis ' . e(nb_wann((string) ($tag['vergeben_am'] ?? '') === '' ? $this->nb->anmeldenEnde($tag) : (string) $tag['anmelden_bis'], $heute, false));
             $vergeben = (string) ($tag['vergeben_am'] ?? '');
             if ($vergeben === '') {
                 $html .= ' · noch nicht vergeben</p>';
@@ -1309,7 +1361,7 @@ trait AnsichtAdmin
             . '</section>';
 
         $inhalt .= '<section class="karte">' . $this->hilfe('eltern_passwort') . '<h2>Eltern-Passwort</h2>'
-            . '<p>Zurzeit <strong>' . ($an ? 'eingeschaltet' : 'ausgeschaltet') . '</strong>. Eingeschaltet fragt die Eltern-Seite zuerst nach diesem Passwort.</p>'
+            . '<p>Zurzeit <strong>' . ($an ? 'eingeschaltet' : 'ausgeschaltet') . '</strong>. Eingeschaltet fragt die Eltern-Seite nach dem Öffnen des Links noch nach diesem Passwort.</p>'
             . $this->form(
                 '/admin',
                 $felder + ['aktion' => 'eltern_passwort'],
@@ -1380,20 +1432,20 @@ trait AnsichtAdmin
                 . $this->form(
                     '/admin',
                     $felder + ['aktion' => 'mail'],
-                    '<label>Name als Absender (freiwillig, zum Beispiel der Name der Kita) <input type="text" name="name" maxlength="' . Mail::NAME_MAX . '" value="' . e($nb->mailName()) . '"></label>'
-                    . '<label>Adresse als Absender <input type="email" name="absender" maxlength="' . Mail::ADRESSE_MAX . '" required autocomplete="off" value="' . e($nb->mailAbsender()) . '"></label>'
-                    . '<label>Verteiler der Eltern (leer = keine Mail an die Eltern) <input type="email" name="eltern" maxlength="' . Mail::ADRESSE_MAX . '" autocomplete="off" value="' . e($nb->mailVerteiler('eltern')) . '"></label>'
-                    . '<label>Verteiler des Teams (leer = keine Mail an das Team) <input type="email" name="team" maxlength="' . Mail::ADRESSE_MAX . '" autocomplete="off" value="' . e($nb->mailVerteiler('team')) . '"></label>'
+                    '<label>Name als Absender (freiwillig, zum Beispiel der Name der Kita) <input type="text" name="name" maxlength="' . Mail::NAME_MAX . '" value="' . e($this->eingabe('mail', 'name', $nb->mailName())) . '"></label>'
+                    . '<label>Adresse als Absender <input type="email" name="absender" maxlength="' . Mail::ADRESSE_MAX . '" required autocomplete="off" value="' . e($this->eingabe('mail', 'absender', $nb->mailAbsender())) . '"></label>'
+                    . '<label>Verteiler der Eltern (leer = keine Mail an die Eltern) <input type="email" name="eltern" maxlength="' . Mail::ADRESSE_MAX . '" autocomplete="off" value="' . e($this->eingabe('mail', 'eltern', $nb->mailVerteiler('eltern'))) . '"></label>'
+                    . '<label>Verteiler des Teams (leer = keine Mail an das Team) <input type="email" name="team" maxlength="' . Mail::ADRESSE_MAX . '" autocomplete="off" value="' . e($this->eingabe('mail', 'team', $nb->mailVerteiler('team'))) . '"></label>'
                     . '<p>Betreff (setzt die App, fest): „Notbetreuung“ und das Datum des roten Tages, zum Beispiel <strong>'
                     . e(Mail::betreff(nb_tag_weiter($this->jetzt->format('Y-m-d'), 1))) . '</strong>; '
                     . 'sind mehrere Tage auf einmal rot, der erste bis letzte Tag, zum Beispiel <strong>'
                     . e(Mail::betreff(nb_tag_weiter($this->jetzt->format('Y-m-d'), 1), nb_tag_weiter($this->jetzt->format('Y-m-d'), 3))) . '</strong>. '
                     . 'Damit kannst du im Mailprogramm eine Filterregel anlegen; Eltern und Team können das auch.</p>'
-                    . '<label>Text <textarea name="text" rows="6" maxlength="' . Mail::TEXT_MAX . '" required>' . e($nb->mailText()) . '</textarea></label>'
+                    . '<label>Text <textarea name="text" rows="6" maxlength="' . Mail::TEXT_MAX . '" required>' . e($this->eingabe('mail', 'text', $nb->mailText())) . '</textarea></label>'
                     . '<p class="leise">Unter dem Text setzt die App den Link des Tages, fett und auf eigener Zeile; den kannst du nicht ändern. '
                     . 'Im Text und im Abbinder setzt sie ein: {datum} den Tag (bei mehreren Tagen auf einmal den ersten bis letzten), {bereich} die Bereiche, die rot sind, '
                     . '{abholung} die Abholzeiten (zum Beispiel „U3: ' . Notbetreuung::ABHOLEN_SATZ . '14:00“). Fehlt {abholung}, stehen die Abholzeiten unter dem Text.</p>'
-                    . '<label>Abbinder (der Gruß unter dem Link) <textarea name="abbinder" rows="3" maxlength="' . Mail::ABBINDER_MAX . '">' . e($nb->mailAbbinder()) . '</textarea></label>'
+                    . '<label>Abbinder (der Gruß unter dem Link) <textarea name="abbinder" rows="3" maxlength="' . Mail::ABBINDER_MAX . '">' . e($this->eingabe('mail', 'abbinder', $nb->mailAbbinder())) . '</textarea></label>'
                     . self::knopf('Speichern'),
                     'stapel'
                 )

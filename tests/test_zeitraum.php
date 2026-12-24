@@ -459,6 +459,16 @@ test('Seiten: Zeitraum, „Morgen auch rot“ und „Rot aufheben ab diesem Tag�
     enthaelt('Rot ist aufgehoben für ', $text);
     gleich([$werktage[0]], zrDaten($app->nb(), 'UE3'));
     gleich('gruen', $app->nb()->ampel($zweiter));
+    gleich(false, strpos($text, 'Weiter rot für den anderen Bereich'));
+
+    // Bleibt der andere Bereich rot, sagen es beide Meldungen.
+    $app->nb()->ausloesen($zweiter, 'UE3', 1, nb_jetzt());
+    $app->nb()->ausloesen($zweiter, 'U3', 1, nb_jetzt());
+    $felder = ['aktion' => 'rot_aufheben_ab', 'seite' => 'tag', 'datum' => $zweiter, 'tag_id' => (string) $app->nb()->tag($zweiter, 'UE3')['id'], 'sicher' => '1'];
+    enthaelt('Weiter rot für den anderen Bereich: ' . nb_datum_kurz($zweiter) . '.', $app->schicken('l', '/admin?seite=tag&datum=' . $zweiter, $felder)['text']);
+    $app->nb()->ausloesen($zweiter, 'UE3', 1, nb_jetzt());
+    $felder = ['aktion' => 'tag_loeschen', 'seite' => 'tag', 'datum' => $zweiter, 'tag_id' => (string) $app->nb()->tag($zweiter, 'UE3')['id'], 'sicher' => '1'];
+    enthaelt('Rot ist für diesen Tag aufgehoben. U3 ist an dem Tag weiter rot.', $app->schicken('l', '/admin?seite=tag&datum=' . $zweiter, $felder)['text']);
 
     // „Rot aufheben“ für den ersten.
     $felder = ['aktion' => 'tag_loeschen', 'seite' => 'tag', 'datum' => $werktage[0], 'tag_id' => (string) $app->nb()->tag($werktage[0], 'UE3')['id'], 'sicher' => '1'];

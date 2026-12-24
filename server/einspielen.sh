@@ -30,6 +30,7 @@ HIER="$(cd "$(dirname "$0")" && pwd)"
 
 PROBE=0
 ZIEL_DATEI=""
+ZIEL_ANGABE=""
 ZWEIG_ANGABE=""
 NUR_PAKET=0
 NUR_PRUEFEN=0
@@ -100,6 +101,8 @@ else
   [ -z "$APP_ANGABE$DOMAIN_ANGABE$WEBROOT_ANGABE" ] || abbruch "--app, --domain und --webroot gibt es nur mit --agent; sonst stehen sie in der Ziel-Datei."
   [ "$NUR_PAKET$NUR_PRUEFEN" = 00 ] || abbruch "--nur-paket und --nur-pruefen gibt es nur mit --agent."
   [ "$BETRIEB" = 0 ] || abbruch "--betrieb gibt es nur mit --agent."
+  # Hinweise unten nennen die eigene Ziel-Datei mit, sonst träfe der Befehl die erste App.
+  [ -z "$ZIEL_DATEI" ] || ZIEL_ANGABE=" --ziel $(printf '%q' "$ZIEL_DATEI")"
   [ -n "$ZIEL_DATEI" ] || ZIEL_DATEI="$REPO/privat/ziel.env"
   lies_ziel "$ZIEL_DATEI"
   [ -n "$ZWEIG_ANGABE" ] && ZWEIG="$ZWEIG_ANGABE"
@@ -374,7 +377,7 @@ case "$code" in
   000 | "")
     if [ "$OHNE_ZERTIFIKAT" = 1 ]; then
       # Ohne Zertifikat: Die Adresse zeigt nicht auf den Server, oder dort gibt es die Seite der App nicht.
-      abbruch "Die Seite antwortet nicht (keine Antwort über HTTP). Zeigt die Adresse auf den Server, und ist die App dort angelegt (server/einrichten.sh --ohne-zertifikat)? $UEBERTRAGEN"
+      abbruch "Die Seite antwortet nicht (keine Antwort über HTTP). Zeigt die Adresse auf den Server, und ist die App dort angelegt (server/einrichten.sh --ohne-zertifikat$ZIEL_ANGABE)? $UEBERTRAGEN"
     fi
     # Meist fehlt noch das HTTPS-Zertifikat (beim ersten Mal) oder die Adresse zeigt nicht auf den Server.
     abbruch "Die Seite antwortet nicht (keine Antwort über HTTPS). Fehlt noch das HTTPS-Zertifikat, gilt es nach dem Neuladen von Apache (auf dem Server: systemctl reload apache2, sonst nachts von selbst). $UEBERTRAGEN"
@@ -389,7 +392,7 @@ esac
 if [ -f "$PAKET/$WEBROOT/robots.txt" ]; then
   code="$(curl -sS -o /dev/null -m 20 -w '%{http_code}' "$ADRESSE/robots.txt" || true)"
   if [ "$code" != 200 ] && [ "$OHNE_ZERTIFIKAT" = 1 ] && [ "${code#30}" != "$code" ]; then
-    abbruch "$ADRESSE/robots.txt leitet um (Antwort: $code). Vermutlich hat die App am Server noch die Seite mit HTTPS; server/einrichten.sh --nur-app --ohne-zertifikat schreibt sie nur für HTTP. $UEBERTRAGEN"
+    abbruch "$ADRESSE/robots.txt leitet um (Antwort: $code). Vermutlich hat die App am Server noch die Seite mit HTTPS; server/einrichten.sh --nur-app --ohne-zertifikat$ZIEL_ANGABE schreibt sie nur für HTTP. $UEBERTRAGEN"
   fi
   [ "$code" = 200 ] ||
     abbruch "$ADRESSE/robots.txt antwortet nicht mit 200 (Antwort: ${code:-keine}). Vermutlich darf der Webserver den Code nicht lesen (Rechte unter $ZIEL_ORDNER prüfen). $UEBERTRAGEN"

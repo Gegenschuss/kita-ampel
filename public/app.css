@@ -36,7 +36,8 @@ body {
   margin: 0;
   background: var(--grund);
   color: var(--text);
-  font: 17px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font: 1.0625rem/1.45 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  overflow-wrap: break-word; /* bei großer Schrift passt am Handy manches Wort nicht mehr in die Zeile */
 }
 
 .haus { background: #fff; border-bottom: 3px solid var(--orange); }
@@ -57,7 +58,7 @@ main {
 
 body.leitung main { max-width: 52rem; }
 
-h1 { font-size: 1.45rem; margin: 0; color: var(--orange-text); }
+h1 { font-size: 1.45rem; margin: 0; color: var(--orange-text); overflow-wrap: anywhere; }
 h2 { font-size: 1.15rem; margin: 0 0 0.5rem; color: var(--orange-text); }
 h3 { font-size: 1rem; margin: 1rem 0 0.35rem; }
 p { margin: 0.4rem 0; }
@@ -142,8 +143,9 @@ body.ampel-gruen .licht:not(.klein), body.ampel-gelb .licht:not(.klein), body.of
 
 /* Listen */
 ul.liste, ul.verlauf, ul.kommentare { list-style: none; margin: 0.25rem 0; padding: 0; }
-ul.liste li > span:first-child { min-width: 0; overflow-wrap: anywhere; } /* lange Namen brechen um */
+ul.liste li > span:first-child { flex: 1 1 7em; min-width: min(7em, 100%); overflow-wrap: anywhere; } /* lange Namen brechen um; passt die Marke nicht daneben (große Schrift), rutscht sie darunter */
 ul.liste li {
+  flex-wrap: wrap;
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -182,6 +184,7 @@ ul.kommentare p { overflow-wrap: anywhere; }
 
 .kind { padding: 0.5rem 0; border-bottom: 1px solid var(--linie); }
 .kind .name { font-size: 1.1rem; margin: 0; }
+summary, .kind, fieldset.wahl label, .team-kinder li, table.kinder td:first-child { overflow-wrap: anywhere; } /* lange Namen brechen um */
 /* Ein Angebot zum Tauschen bei „Mein Kind“ */
 .angebot { border-left: 3px solid var(--orange); padding: 0.1rem 0 0.1rem 0.6rem; margin: 0.5rem 0; }
 .angebot p { margin: 0.2rem 0; }
@@ -216,11 +219,12 @@ section.so-gehts:not(.karte) { background: var(--karte); border: 1px solid var(-
 .so-gehts li { margin: 0.35rem 0; }
 
 /* Formulare */
-form.stapel { display: grid; gap: 0.6rem; margin: 0.5rem 0; }
+form.stapel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.6rem; margin: 0.5rem 0; }
 form.reihe { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: end; margin: 0.5rem 0; }
+form.reihe > * { min-width: 0; max-width: 100%; } /* bei großer Schrift bricht der Text um, statt hinauszuragen */
 form.inline { display: inline-block; margin: 0.2rem 0.3rem 0.2rem 0; }
 
-label { display: grid; gap: 0.2rem; font-size: 0.92rem; color: var(--leise); }
+label { display: grid; min-width: 0; gap: 0.2rem; font-size: 0.92rem; color: var(--leise); }
 label.haken { display: flex; gap: 0.55rem; align-items: center; font-size: 1rem; color: var(--text); padding: 0.4rem 0; }
 label.haken input { width: 1.35rem; height: 1.35rem; flex: none; }
 
@@ -236,14 +240,14 @@ input[type="text"], input[type="email"], input[type="password"], input[type="num
   max-width: 100%;
 }
 input[type="color"] { width: 4.5rem; height: 2.75rem; padding: 0.15rem; border: 1px solid #767676; border-radius: 0.5rem; background: #fff; }
-input[type="file"] { font: inherit; color: var(--text); max-width: 100%; }
+input[type="file"] { font: inherit; color: var(--text); width: 100%; min-width: 0; }
 form.reihe input[type="number"] { width: 6rem; }
 form.reihe input[type="date"], form.reihe input[type="time"] { width: auto; }
 input.link { font-size: 0.9rem; }
 /* Link für die Eltern: Link und „Kopieren“ in einer Zeile; der Link steht als Text und bricht wenn nötig um. */
-.link-feld { display: flex; gap: 0.5rem; align-items: center; margin: 0.35rem 0; }
-.link-feld input.link { flex: 1 1 auto; min-width: 0; }
-.link-feld .link-text { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; font-weight: 600; -webkit-user-select: all; user-select: all; }
+.link-feld { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin: 0.35rem 0; }
+.link-feld input.link { flex: 1 1 9em; width: auto; min-width: min(9em, 100%); }
+.link-feld .link-text { flex: 1 1 9em; min-width: min(9em, 100%); overflow-wrap: anywhere; font-weight: 600; -webkit-user-select: all; user-select: all; }
 /* Die Mail beim Link: Link und Abbinder nur zum Ansehen, abgesetzt wie ein Zitat. */
 .mail-rest { border-left: 3px solid var(--linie); padding-left: 0.65rem; }
 .mail-rest p { margin: 0.25rem 0; overflow-wrap: anywhere; }
@@ -271,6 +275,7 @@ fieldset.wahl legend { font-weight: 600; padding: 0 0.3rem; }
   background: var(--knopf);
   color: var(--knopf-text);
   cursor: pointer;
+  max-width: 100%;
 }
 .knopf.zweit { background: #fff; color: var(--knopf); }
 .knopf.warn { background: #fff; color: var(--rot); border-color: var(--rot); }
@@ -371,6 +376,8 @@ nav.reiter a.aktiv { background: var(--orange); color: var(--orange-schrift); bo
 table.kinder { width: 100%; border-collapse: collapse; margin: 0.5rem 0; }
 table.kinder th { text-align: left; font-size: 0.85rem; color: var(--leise); padding: 0.3rem 0.25rem; }
 table.kinder td { padding: 0.4rem 0.25rem; border-top: 1px solid var(--linie); vertical-align: middle; }
+.tage-uebersicht { overflow-x: auto; } /* viele Kinder: die Tabelle rollt in ihrer Karte, nicht die ganze Seite */
+table.kinder td:first-child { min-width: 9em; } /* sonst bräche in einem schmalen Fenster auch ein normaler Name um */
 table.kinder td.zahl { font-variant-numeric: tabular-nums; }
 
 pre.beispiel, code { font: 0.9rem/1.4 ui-monospace, Menlo, Consolas, monospace; }
@@ -382,8 +389,9 @@ pre.beispiel { background: var(--grau-hell); border-radius: 0.5rem; padding: 0.6
   .knopf.klein { min-height: 2.75rem; } /* am Handy mindestens 44 Pixel */
   table.kinder thead { display: none; }
   table.kinder tr { display: block; border-top: 1px solid var(--linie); padding: 0.45rem 0; }
-  table.kinder td { display: inline-block; border: 0; padding: 0.1rem 0.5rem 0.1rem 0; }
+  table.kinder td { display: inline-block; max-width: 100%; overflow-wrap: anywhere; border: 0; padding: 0.1rem 0.5rem 0.1rem 0; }
   table.kinder td.knoepfe { display: block; }
+  table.kinder td:first-child { min-width: 0; }
   /* Kopfzeile ist aus: jede Zelle der Tage-Übersicht nennt ihr Kind selbst */
   table.kinder td[data-label]::before { content: attr(data-label) ": "; font-size: 0.85rem; color: var(--leise); }
 }

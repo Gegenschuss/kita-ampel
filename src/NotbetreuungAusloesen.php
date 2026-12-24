@@ -30,7 +30,7 @@ trait NotbetreuungAusloesen
 
     /**
      * Das Ende des Anmeldens prüfen: eine gültige Zeit, nicht vorbei und
-     * vor dem Schließen des Tages. Ohne Angabe: jetzt + die eingestellten Minuten.
+     * vor dem Schließen des Tages. Ohne Angabe: anmeldenBisVorschlag().
      *
      * @return string "2026-12-02 08:00:00"
      */
@@ -62,8 +62,8 @@ trait NotbetreuungAusloesen
      *
      * Der Tag merkt sich, wie seine freien Plätze vergeben werden, so
      * wie es gerade eingestellt ist. Bei 'losen' und 'reihe' dazu das Ende des
-     * Anmeldens ($anmeldenBis "2026-12-02 08:00"; ohne Angabe jetzt + die
-     * eingestellten Minuten). Bei 'sofort' ist alles wie bisher.
+     * Anmeldens ($anmeldenBis "2026-12-02 08:00"; ohne Angabe
+     * anmeldenBisVorschlag()). Bei 'sofort' ist alles wie bisher.
      * $abholenBis ist die Abholzeit des Tages ("14:00"; leer oder null = keine,
      * siehe abholzeitPruefen); sie steht schon in der Mitteilung über Ntfy.
      */
@@ -153,7 +153,7 @@ trait NotbetreuungAusloesen
     /**
      * Einen Zeitraum für einen Bereich rot setzen: Tag für Tag mit ausloesen(),
      * ältester zuerst, damit die Plätze früherer Tage vorläufig mitzählen (wer
-     * heute einen Platz hat, steht morgen hinten). Samstag und Sonntag und Tage,
+     * heute einen Platz hat, rückt morgen etwas nach hinten). Samstag und Sonntag und Tage,
      * die für den Bereich schon rot sind, werden übersprungen. Bricht ein Tag
      * ab, bleiben die schon angelegten Tage; die Meldung nennt, bis wohin es ging.
      * Die Mitteilung über Ntfy geht einmal, für den ersten neuen Tag, der noch
@@ -363,7 +363,7 @@ trait NotbetreuungAusloesen
                 return [];
             }
             if ($lage === null || $lage === '') {
-                throw new Hinweis('Achtung: Alle Plätze sind bereits belegt. Bei ' . $plaetze . ($plaetze === 1 ? ' Platz' : ' Plätzen')
+                throw new Hinweis(($this->frei((array) $this->tagNachId($tagId)) > 0 ? 'Achtung: Es sind mehr Plätze belegt. Bei ' : 'Achtung: Alle Plätze sind bereits belegt. Bei ') . $plaetze . ($plaetze === 1 ? ' Platz' : ' Plätzen')
                     . ' verlieren ' . count($plan['weichen']) . ' Kinder ihren Platz. Noch ist nichts geändert.');
             }
             if (!hash_equals($plan['lage'], $lage)) {
@@ -679,7 +679,7 @@ trait NotbetreuungAusloesen
         }
         if (self::sicherAmTag($tag) !== $teile['auf']) {
             throw new Hinweis('Die Zahl der sicheren Plätze ist seit diesem Schritt geändert (jetzt ' . self::sicherAmTag($tag) . '). '
-                . 'Zurücknehmen geht nur, solange es ' . $teile['auf'] . ' sind. Nimm bitte zuerst die neuere Änderung zurück.');
+                . 'Zurücknehmen geht nur, solange es ' . $teile['auf'] . ' sind. Stell die Zahl sonst bitte bei „Sichere Plätze“ von Hand zurück.');
         }
         $this->tun('UPDATE tage SET sichere_plaetze = ? WHERE id = ?', [$teile['von'], $tagId]);
         foreach ($zeilen as $zeile) {
@@ -707,7 +707,7 @@ trait NotbetreuungAusloesen
         $this->schreiben(function () use ($tagId, $jetzt) {
             $tag = $this->tagNachId($tagId);
             if ($tag === null) {
-                return;
+                throw new Hinweis('Den Tag gibt es nicht mehr. Lade die Seite bitte neu.');
             }
             if (!self::aufhebbar($tag)) {
                 throw new Hinweis('Der Tag ist schon gesperrt oder geschlossen und bleibt deshalb stehen.');

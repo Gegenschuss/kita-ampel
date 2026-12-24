@@ -307,7 +307,8 @@ test('Seiten: der 21. Kommentar einer IP wird freundlich abgelehnt; eine andere 
     enthaelt('Dein Kommentar steht jetzt bei den Kommentaren', $seite['text'], 'Der 20. geht');
     $seite = $app->schicken('e', '/?tag=' . $datum, ['aktion' => 'kommentar', 'datum' => $datum, 'text' => 'Der einundzwanzigste.']);
     enthaelt(BREMSE_IP_VOLL, $seite['text'], 'Der 21. wird abgelehnt');
-    enthaeltNicht('Der einundzwanzigste.', $seite['text']);
+    gleich(1, substr_count($seite['text'], 'Der einundzwanzigste.'), 'Der Text steht nur in der Meldung zum Kopieren, nicht bei den Kommentaren');
+    enthaelt('Das war dein Text: „Der einundzwanzigste.“', $seite['text']);
 
     $app->ip = '192.0.2.81';
     $app->schicken('f', '/?tag=' . $datum, ['aktion' => 'wahl', 'datum' => $datum, 'kinder' => [(string) $kind]]);

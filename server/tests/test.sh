@@ -702,6 +702,7 @@ EOF
 leeren
 (cd / && bash "$SERVER_ORDNER/einrichten.sh" --ziel "$ZIEL2" --nur-app) >"$aus" 2>&1
 pruefe "läuft mit eigener Liste durch" [ $? -eq 0 ]
+pruefe "sagt, dass auch das Einspielen die Ziel-Datei braucht (sonst ginge es in die erste App)" enthaelt "$aus" "Die App kommt mit server/einspielen.sh --ziel $ZIEL2 dorthin"
 pruefe "Pfad des Schlüssels gilt ab dem Ordner der Ziel-Datei" enthaelt "$PROTOKOLL" "^ssh .*-i $Z2/ssh/schluessel "
 pruefe "nimmt die eigene Liste der bekannten Server" enthaelt "$PROTOKOLL" "^ssh .*UserKnownHostsFile=$Z2/ssh/bekannt "
 pruefe "lehnt unbekannte Server ab" enthaelt "$PROTOKOLL" '^ssh .*StrictHostKeyChecking=yes '
@@ -1152,6 +1153,13 @@ fuellen '-taeglich.timer" 644' >"$TIMER"
 fuellen 'pool.d/$BENUTZER.conf" 644' >"$POOL"
 pruefe "Zeitplan: Dienst und Timer lassen sich lösen" [ -s "$DIENST" -a -s "$TIMER" -a -s "$POOL" ]
 
+pruefe "HTTPS-Zertifikat: das Warten endet auch, wenn es schon freigeschaltet ist" \
+  bash -c 'awk "/while .*ZERTIFIKAT_WARTEN/ { g = 1 } g && /done/ { exit } g" "$1" | grep -qF "if [ -s \"\$zertifikat\" ]; then break; fi"' _ "$ANLEGEN"
+warten="$(sed -n 's/^process_control_timeout = \([0-9]*\)s$/\1/p' "$ANLEGEN")"
+pruefzeit="$(sed -n 's/.*curl .*-m \([0-9]*\).*/\1/p' "$SERVER_ORDNER/einspielen.sh" | sort -n | head -1)"
+pruefe "PHP neu laden: laufende Anfragen dürfen fertig werden, aber kürzer, als einspielen.sh auf die Seite wartet" \
+  [ "${warten:-0}" -ge 10 -a "${warten:-99}" -lt "${pruefzeit:-0}" ]
+
 # Grenzen je Anfrage (PHP-Bereich und Apache) und die PHP-Fehlerdatei.
 SEITE="$ARBEIT/app-beispiel-app.conf"
 LOGROTATE="$ARBEIT/logrotate"
@@ -1519,6 +1527,17 @@ if command -v sqlite3 >/dev/null 2>&1; then
   pruefe "als root: die Sicherung läuft durch" [ $? -eq 0 ]
   pruefe "als root: Datenbank, Kopie und Bilder liest der Benutzer der App" \
     bash -c 'grep -q "^-u app-eins -- sqlite3 " "$1" && grep -q "^-u app-eins -- cat " "$1" && grep -q "^-u app-eins -- tar " "$1"' _ "$ARBEIT/als-root/runuser.log"
+  # Ein Ordner ohne eigenen Benutzer (von Hand angelegt): die Apps danach werden trotzdem gesichert.
+  mkdir -p "$ARBEIT/srv/aaa-ohne/data" "$ARBEIT/backups/aaa-ohne"
+  touch -t 202001010000 "$ARBEIT/backups/aaa-ohne/alt.sqlite.gz"
+  printf '#!/bin/sh\n[ "$1" != app-aaa-ohne ]\n' >"$ARBEIT/als-root/chown"
+  rm -rf "$ARBEIT/backups/eins"
+  PATH="$ARBEIT/als-root:$PATH" bash "$SICH" >"$aus" 2>&1
+  pruefe "als root: ein Ordner ohne Benutzer meldet einen Fehler" [ $? -ne 0 ]
+  pruefe "als root: und nennt den Benutzer" enthaelt "$aus" 'FEHLER beim Sichern: den Benutzer app-aaa-ohne gibt es nicht'
+  pruefe "als root: die Apps danach sind trotzdem gesichert" [ -n "$(find "$ARBEIT/backups/eins" -name '*-app.sqlite.gz' 2>/dev/null | head -1)" ]
+  pruefe "als root: alte Sicherungen des Ordners ohne Benutzer gehen auch" [ ! -e "$ARBEIT/backups/aaa-ohne/alt.sqlite.gz" ]
+  rm -rf "$ARBEIT/srv/aaa-ohne" "$ARBEIT/backups/aaa-ohne"
   pruefe "kein sqlite3, cat oder tar im Datenordner ohne als_app" \
     bash -c '! grep -E "sqlite3 -cmd|tar -c|cat .*kopie" "$1" | grep -v als_app | grep -q .' _ "$SICH"
   rm -f "$ARBEIT/srv/eins/data/favicon.png"
@@ -1612,19 +1631,28 @@ if command -v sqlite3 >/dev/null 2>&1; then
   pruefe "Bilder: sagt, was gesichert ist" enthaelt "$aus" 'gesichert: .*-bilder\.tar\.gz$'
 
   # Der Befehl aus server/README.md holt sie zurück (hier ohne chown, mit Ordnern im Arbeitsverzeichnis).
-  befehl="$(grep -E '^cd /srv/apps/NAME/data && tar -xzf .*-bilder\.tar\.gz' "$SERVER_ORDNER/README.md" | head -1)"
+  befehl="$(grep -E '^cd /srv/apps/NAME/data && tar -tzf /root/bilder\.tar\.gz && rm ' "$SERVER_ORDNER/README.md" | head -1)"
   pruefe "Bilder: server/README.md nennt den Befehl zum Zurückholen" [ -n "$befehl" ]
-  pruefe "Bilder: der Befehl gibt die Dateien der App zurück" enthaelt "$SERVER_ORDNER/README.md" 'chown -h app-NAME:app-NAME \$\(tar -tzf /var/backups/apps/NAME/STEMPEL-bilder\.tar\.gz\)'
+  pruefe "Bilder: der Befehl gibt die Dateien der App zurück" enthaelt "$SERVER_ORDNER/README.md" 'chown -h app-NAME:app-NAME \$\(tar -tzf /root/bilder\.tar\.gz\)'
+  # Beiseitegelegt wird die Datei vor „apps-sicherung NAME“: das räumt alte Sicherungen weg.
+  beiseite="$(sed -n 's|^ *\(cp /var/backups/apps/NAME/STEMPEL-bilder\.tar\.gz /root/bilder\.tar\.gz\)$|\1|p' "$SERVER_ORDNER/README.md")"
+  pruefe "Bilder: server/README.md legt die Datei vor dem Sichern beiseite" \
+    [ -n "$beiseite" -a "$(grep -n '^ *cp /var/backups/apps/NAME/STEMPEL-bilder' "$SERVER_ORDNER/README.md" | cut -d: -f1)" -lt "$(grep -n '^   apps-sicherung NAME$' "$SERVER_ORDNER/README.md" | cut -d: -f1)" ]
   mkdir -p "$ARBEIT/zurueck-bilder"
+  # Inzwischen ist ein Logo in einem anderen Format hochgeladen: die App nähme es zuerst.
+  printf 'NEU' >"$ARBEIT/zurueck-bilder/logo-hochgeladen.jpg"
+  printf 'NEU' >"$ARBEIT/zurueck-bilder/favicon.png"
   stempel_bilder="$(basename "${bilder:-x}" -bilder.tar.gz)"
-  befehl="${befehl%% && chown *}"
+  befehl="$beiseite && ${befehl%% && chown *}"
   befehl="${befehl//\/srv\/apps\/NAME\/data/$ARBEIT/zurueck-bilder}"
   befehl="${befehl//\/var\/backups\/apps\/NAME/$ARBEIT/backups/bilder}"
+  befehl="${befehl//\/root\/bilder/$ARBEIT/root-bilder}"
   befehl="${befehl//STEMPEL/$stempel_bilder}"
   (eval "$befehl") >"$aus" 2>&1
   pruefe "Bilder: der Befehl aus dem README läuft" [ $? -eq 0 ]
   pruefe "Bilder: das Logo ist wieder da" cmp -s "$ARBEIT/srv/bilder/data/logo-hochgeladen.png" "$ARBEIT/zurueck-bilder/logo-hochgeladen.png"
   pruefe "Bilder: das Favicon ist wieder da" cmp -s "$ARBEIT/srv/bilder/data/favicon.ico" "$ARBEIT/zurueck-bilder/favicon.ico"
+  pruefe "Bilder: das inzwischen hochgeladene Format ist weg" [ ! -e "$ARBEIT/zurueck-bilder/logo-hochgeladen.jpg" -a ! -e "$ARBEIT/zurueck-bilder/favicon.png" ]
 
   # Datenbank zurückholen nach server/README.md: erst in app.sqlite.neu entpacken und prüfen, dann austauschen.
   readme_befehl() {

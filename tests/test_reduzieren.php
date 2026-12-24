@@ -425,7 +425,7 @@ test('Seiten: hat sich zwischen Warnung und Klick etwas geändert, kommt die War
 
     $seite = $app->schicken('l', $adresse, ['aktion' => 'plaetze', 'seite' => 'tag', 'datum' => $datum, 'tag_id' => (string) $tagId, 'plaetze' => '10', 'lage' => $lage]);
     enthaelt('Seit der Warnung hat sich etwas geändert. Es ist nichts reduziert.', $seite['text']);
-    enthaelt('Achtung: Alle Plätze sind bereits belegt.', $seite['text'], 'die Warnung kommt neu');
+    enthaelt('Achtung: Es sind mehr Plätze belegt.', $seite['text'], 'die Warnung kommt neu (einer der 12 Plätze ist jetzt frei)');
     gleich($app->nb()->reduzierPlan($tagId, 10)['lage'], redLage($seite['text']), 'mit der neuen Lage');
     gleich(12, (int) $app->nb()->tagNachId($tagId)['plaetze'], 'nichts geändert');
     gleich(0, count(mitPlatz($app->nb(), $tagId, 'weggefallen')));

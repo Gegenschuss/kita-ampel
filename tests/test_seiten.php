@@ -40,6 +40,10 @@ final class SeitenApp
         $this->nb()->setzeNamenVerstecken(false);
         // Die Seitentests laufen mit der echten Uhr (php-cgi kennt kein NB_TEST_ZEIT). Damit „heute rot“
         // auch abends geht und heute nicht mitten im Test schließt, schließt der Tag hier erst um 23:59.
+        // In den letzten zwei Minuten des Tages wartet der Test auf morgen, sonst liefe er über 23:59 hinweg.
+        while (nb_jetzt()->format('H:i') >= '23:58') {
+            sleep(1);
+        }
         $this->nb()->setzeSchliesszeit('23:59');
     }
 
@@ -1534,7 +1538,9 @@ test('Seite „Tag“: „U3 auslösen“ öffnet je Bereich ein Fenster mit War
         gleich($id, $zu->item(0)->getAttribute('popovertarget'));
         gleich('hide', $zu->item(0)->getAttribute('popovertargetaction'));
         // Außer „Auslösen“ schickt kein Knopf dieses Formular ab.
-        gleich(1, $x->query('.//button[not(@type="button")]', $form)->length, $name . ': nur „Auslösen“ schickt ab');
+        // Der erste, unsichtbare Knopf ist nur für die Eingabetaste da: er schickt ohne „rot“ ab, und das lehnt die App ab.
+        gleich(1, $x->query('.//button[not(@type="button") and not(@hidden)]', $form)->length, $name . ': nur „Auslösen“ schickt ab');
+        gleich(1, $x->query('.//button[@hidden and @formnovalidate and not(@name)]', $form)->length, $name . ': ein Knopf für die Eingabetaste');
     }
 });
 

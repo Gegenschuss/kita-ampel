@@ -17,8 +17,8 @@ trait AnsichtTechnik
     {
         // Die neuesten 20; Datensicherung und neues Passwort der Leitung stehen immer da, auch wenn seither viele Mails rausgingen.
         $eintraege = [];
-        foreach ($this->nb->technikVerlauf(Notbetreuung::TECHNIK_VERLAUF_MAX) as $nr => $eintrag) {
-            if ($nr < 20 || in_array($eintrag['was'], ['sicherung', 'leitung_passwort'], true)) {
+        foreach ($this->nb->technikVerlauf(2 * Notbetreuung::TECHNIK_VERLAUF_MAX) as $nr => $eintrag) {
+            if ($nr < 20 || in_array($eintrag['was'], Notbetreuung::TECHNIK_BLEIBT, true)) {
                 $eintraege[] = $eintrag;
             }
         }
@@ -149,7 +149,7 @@ trait AnsichtTechnik
             . '<p><input type="text" class="link" readonly value="' . e($link) . '" aria-label="Adresse der App"></p>'
             . '<p class="leise">'
             . ($an
-                ? 'Die Liste sehen die Eltern erst nach dem Link und dem Eltern-Passwort.'
+                ? ($versteckt ? 'Die Zahlen (keine Namen)' : 'Die Liste') . ' sehen die Eltern erst nach dem Link und dem Eltern-Passwort.'
                 : ($versteckt
                     ? 'Wer den Link des Tages hat, sieht die Zahlen, aber keine Namen. Das Eltern-Passwort ist aus.'
                     : 'Wer den Link des Tages hat, sieht die Liste. Das Eltern-Passwort ist aus.'))
@@ -360,7 +360,7 @@ trait AnsichtTechnik
         $mailFehler = $nb->mailLetzterFehler();
         $artWahl = '';
         foreach (Mail::ARTEN as $wert => $name) {
-            $artWahl .= '<option value="' . e($wert) . '"' . ($nb->mailArt() === $wert ? ' selected' : '') . '>' . e($name) . '</option>';
+            $artWahl .= '<option value="' . e($wert) . '"' . ($this->eingabe('mail_server', 'art', $nb->mailArt()) === $wert ? ' selected' : '') . '>' . e($name) . '</option>';
         }
         $inhalt .= '<section class="karte"><h2>Mail (SMTP)</h2>'
             . '<p>Über diesen Server schickt die App bei Rot eine Mail an den Verteiler der Eltern (mit dem Link des Tages) und eine an den des Teams (mit dem Team-Link oder ohne Link). '
@@ -376,13 +376,13 @@ trait AnsichtTechnik
                 '/technik',
                 ['aktion' => 'mail_server'],
                 '<label>Server (nur der Name, zum Beispiel smtp.example.org) <input type="text" name="server" maxlength="' . Mail::SERVER_MAX . '" autocomplete="off" '
-                . 'placeholder="smtp.example.org" value="' . e($nb->mailServer()) . '"></label>'
-                . '<label>Port <input type="number" name="port" min="1" max="65535" value="' . $nb->mailPort() . '"></label>'
+                . 'placeholder="smtp.example.org" value="' . e($this->eingabe('mail_server', 'server', $nb->mailServer())) . '"></label>'
+                . '<label>Port <input type="number" name="port" min="1" max="65535" value="' . e($this->eingabe('mail_server', 'port', (string) $nb->mailPort())) . '"></label>'
                 . '<label>Verschlüsselung <select name="art">' . $artWahl . '</select></label>'
-                . '<label>Benutzer (frei lassen = ohne Anmeldung) <input type="text" name="benutzer" maxlength="' . Mail::BENUTZER_MAX . '" autocomplete="off" value="' . e($nb->mailBenutzer()) . '"></label>'
+                . '<label>Benutzer (frei lassen = ohne Anmeldung) <input type="text" name="benutzer" maxlength="' . Mail::BENUTZER_MAX . '" autocomplete="off" value="' . e($this->eingabe('mail_server', 'benutzer', $nb->mailBenutzer())) . '"></label>'
                 . '<label>' . ($mailPasswort ? 'Passwort neu setzen (leer lassen = es bleibt)' : 'Passwort (frei lassen = keins)')
                 . ' <input type="password" name="passwort" maxlength="' . Mail::PASSWORT_MAX . '" autocomplete="new-password"></label>'
-                . ($mailPasswort ? '<label class="haken"><input type="checkbox" name="passwort_entfernen" value="1"> <span>Passwort entfernen</span></label>' : '')
+                . ($mailPasswort ? '<label class="haken"><input type="checkbox" name="passwort_entfernen" value="1"' . ($this->eingabe('mail_server', 'passwort_entfernen', '') === '1' ? ' checked' : '') . '> <span>Passwort entfernen</span></label>' : '')
                 . self::knopf('Speichern'),
                 'stapel'
             )

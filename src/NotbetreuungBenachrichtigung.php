@@ -582,7 +582,8 @@ trait NotbetreuungBenachrichtigung
                 continue; // entfallen: der Tag war am Vortag nicht mehr rot
             }
             $liste[(string) $datum] = ['zeit' => $eintrag['zeit'], 'bis' => (string) $eintrag['bis'], 'an' => $an,
-                'fehler' => is_string($eintrag['fehler'] ?? null) ? $eintrag['fehler'] : ''];
+                'fehler' => is_string($eintrag['fehler'] ?? null) ? $eintrag['fehler'] : '']
+                + (is_string($eintrag['link'] ?? null) ? ['link' => $eintrag['link']] : []);
         }
         ksort($liste);
         return $liste;
@@ -614,13 +615,73 @@ trait NotbetreuungBenachrichtigung
         return $gefunden;
     }
 
+    /** Woran die App den Link einer gesendeten Mail wiedererkennt, ohne ihn zu speichern. */
+    private function mailLinkSiegel(string $code): string
+    {
+        return substr(hash_hmac('sha256', 'mail|' . $code, $this->einstellung('geheim')), 0, 16);
+    }
+
+    /**
+     * Öffnet der Link, der in dieser gesendeten Mail stand, die Eltern-Seite an $tag? Nicht mehr, wenn der
+     * Tag aufgehoben war und der Link inzwischen abgelaufen ist; wird der Tag wieder rot, braucht es eine neue Mail.
+     * Ohne gemerkten Link (Mail nur an das Team, ältere Einträge): ja.
+     *
+     * @param array<string,mixed> $eintrag
+     */
+    private function mailLinkGilt(array $eintrag, string $tag, DateTimeImmutable $jetzt): bool
+    {
+        if (!isset($eintrag['link'])) {
+            return true;
+        }
+        $links = $this->elternLinksRoh();
+        foreach ($this->linksGueltig($links, $jetzt) as $von => $ende) {
+            // Ein beim Aufheben auf später gewanderter Link gilt auch an den Tagen davor (linksGueltig).
+            if ($tag <= $ende
+                && in_array($eintrag['link'], array_map(fn (string $code): string => $this->mailLinkSiegel($code), self::linkCodes($links[$von])), true)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * „Link erneuern“ hat Links ersetzt: Den neuen gibt die Leitung selbst weiter, von selbst geht dafür keine Mail raus.
+     *
+     * @param array<int,string> $alt
+     */
+    private function mailLinkErsetzt(array $alt, string $neu): void
+    {
+        $siegel = array_map(fn (string $code): string => $this->mailLinkSiegel($code), $alt);
+        $liste = $this->mailGesendetRoh();
+        $vorher = $liste;
+        foreach ($liste as $von => $eintrag) {
+            if (in_array($eintrag['link'] ?? '', $siegel, true)) {
+                $liste[$von]['link'] = $this->mailLinkSiegel($neu);
+            }
+        }
+        if ($liste !== $vorher) {
+            $this->setze('mail_gesendet', (string) json_encode((object) $liste, JSON_UNESCAPED_UNICODE));
+        }
+    }
+
+    /**
+     * Wie mailStandAm(), aber null, wenn die Mail gesendet ist und ihr Link an $datum nicht mehr gilt.
+     *
+     * @return array<string,mixed>|null
+     */
+    private function mailStandMitLink(string $datum, DateTimeImmutable $jetzt): ?array
+    {
+        $stand = $this->mailStandAm($datum);
+        return $stand !== null && in_array('gesendet', $stand['an'], true) && !$this->mailLinkGilt($stand, $datum, $jetzt) ? null : $stand;
+    }
+
     /**
      * Ist für dieses Datum (oder die Strecke, zu der es gehört) schon eine Mail
      * gesendet, wartet sie oder läuft sie gerade (mailBeiRot schickt dann keine)?
      */
     public function mailSchonAm(string $datum, DateTimeImmutable $jetzt): bool
     {
-        $eintrag = $this->mailStandAm($datum);
+        $eintrag = $this->mailStandMitLink($datum, $jetzt);
         if ($eintrag === null || in_array('fehler', $eintrag['an'], true)) {
             return false;
         }
@@ -639,25 +700,65 @@ trait NotbetreuungBenachrichtigung
     }
 
     /**
-     * Vor einem neuen Versuch: Kam die Mail noch bei keinem Verteiler an, nennt sie nur die Tage, die noch rot sind.
+     * Rote Tage, nach roten Strecken getrennt: Ist ein Tag dazwischen aufgehoben, gilt der Link
+     * nur bis zur Lücke. Jeder Teil bekommt deshalb seine eigene Mail.
+     *
+     * @param array<int,string> $rot rote Daten, frühestes zuerst
+     * @return array<int,array<int,string>>
+     */
+    private function mailTeile(array $rot): array
+    {
+        $teile = [];
+        while ($rot !== []) {
+            $teil = array_values(array_intersect($rot, $this->rotStrecke($rot[0])));
+            $teile[] = $teil;
+            $rot = array_values(array_diff($rot, $teil));
+        }
+        return $teile;
+    }
+
+    /**
+     * Der erste Tag eines Teils, unter dem noch keine Mail steht; null = alle haben schon eine eigene.
+     *
+     * @param array<int,string> $teil
+     * @param array<string,mixed> $liste mailGesendetRoh()
+     */
+    private static function mailFreierTag(array $teil, array $liste): ?string
+    {
+        return array_values(array_diff($teil, array_map('strval', array_keys($liste))))[0] ?? null;
+    }
+
+    /**
+     * Vor einem neuen Versuch für den roten Tag $datum: Kam die Mail noch bei keinem Verteiler an, nennt sie nur
+     * die Tage, die mit $datum noch in einer Strecke rot sind. Spätere Teile hinter einer Lücke warten auf ihren Vortag.
      *
      * @param array{zeit:string,bis:string,an:array<string,string>,fehler:string} $eintrag
      * @return array{0:string,1:array{zeit:string,bis:string,an:array<string,string>,fehler:string}} Datum und Eintrag
      */
-    private function mailNurRote(string $von, array $eintrag, DateTimeImmutable $jetzt): array
+    private function mailNurRote(string $von, array $eintrag, string $datum, DateTimeImmutable $jetzt): array
     {
         $rot = $this->roteTageZwischen($von, $eintrag['bis']);
-        if ($rot === [] || in_array('gesendet', $eintrag['an'], true) || self::mailLaeuft($eintrag, $jetzt)) {
+        if (!in_array($datum, $rot, true) || in_array('gesendet', $eintrag['an'], true) || self::mailLaeuft($eintrag, $jetzt)) {
             return [$von, $eintrag];
         }
-        $eintrag['bis'] = max($rot);
         $liste = $this->mailGesendetRoh();
-        if ($rot[0] !== $von && !isset($liste[$rot[0]])) {
-            unset($liste[$von]);
-            $this->setze('mail_gesendet', (string) json_encode((object) $liste, JSON_UNESCAPED_UNICODE));
-            $von = $rot[0];
+        $stand = $liste[$von] ?? null;
+        unset($liste[$von]);
+        $ergebnis = [$von, $eintrag];
+        foreach ($this->mailTeile($rot) as $teil) {
+            $frei = self::mailFreierTag($teil, $liste);
+            if (in_array($datum, $teil, true)) {
+                $ergebnis = [$frei ?? $datum, ['bis' => max($teil)] + $eintrag];
+            } elseif ($frei !== null && $stand !== null) {
+                $liste[$frei] = ['bis' => max($teil)] + $stand;
+                if ($frei > $datum) {
+                    $liste[$frei] = ['an' => array_fill_keys($this->mailVerteilerBereit(), 'wartet'), 'fehler' => ''] + $liste[$frei];
+                }
+            }
         }
-        return [$von, $eintrag];
+        ksort($liste);
+        $this->setze('mail_gesendet', (string) json_encode((object) $liste, JSON_UNESCAPED_UNICODE));
+        return $ergebnis;
     }
 
     /**
@@ -666,7 +767,7 @@ trait NotbetreuungBenachrichtigung
      * Ist sie für das Datum (oder die Strecke einer früheren Mail, zu der es
      * gehört) schon gesendet, wartet sie oder läuft sie gerade, passiert
      * nichts; ist sie an einen Verteiler gescheitert, versucht es das nächste
-     * Auslösen an diesem Datum für ihn noch einmal (dieselbe Mail, für dieselben Tage). Liegt $von weiter
+     * Auslösen an diesem Datum für ihn noch einmal (dieselbe Mail; kam sie noch bei niemandem an, nur für die noch roten Tage, mailNurRote). Liegt $von weiter
      * weg als morgen, gibt es noch keinen Link: die Mail wartet (mailNachholen).
      * Gesendet wird außerhalb der Schreibsperre; ein Fehler wirft nicht.
      *
@@ -685,10 +786,11 @@ trait NotbetreuungBenachrichtigung
         $an = (array) $this->schreiben(function () use ($von, $bis, $verteiler, $warten, $jetzt, &$schluessel): array {
             $this->mailAdresseMerken();
             // Gehört das Datum zur Strecke einer früheren Mail, gilt deren Stand.
-            $schluessel = $this->mailStandAm($von)['datum'] ?? $von;
-            $eintrag = $this->mailGesendetRoh()[$schluessel] ?? ['zeit' => '', 'bis' => $bis, 'an' => [], 'fehler' => ''];
+            $stand = $this->mailStandMitLink($von, $jetzt);
+            $schluessel = $stand['datum'] ?? $von;
+            $eintrag = ($stand === null ? null : $this->mailGesendetRoh()[$schluessel] ?? null) ?? ['zeit' => '', 'bis' => $bis, 'an' => [], 'fehler' => ''];
             if (in_array('fehler', $eintrag['an'], true)) {
-                [$schluessel, $eintrag] = $this->mailNurRote($schluessel, $eintrag, $jetzt);
+                [$schluessel, $eintrag] = $this->mailNurRote($schluessel, $eintrag, $von, $jetzt);
             }
             $los = [];
             foreach ($verteiler as $wer) {
@@ -759,35 +861,29 @@ trait NotbetreuungBenachrichtigung
                 if ($eintrag === null) {
                     return [];
                 }
-                $los = [];
                 $rot = $this->roteTageZwischen($von, $eintrag['bis']);
-                $abgebrochen = !self::mailLaeuft($eintrag, $jetzt);
-                foreach ($eintrag['an'] as $wer => $stand) {
-                    $stand = $stand === 'sendet' && $abgebrochen ? 'wartet' : $stand;
-                    if ($stand === 'wartet' && (!$this->mailBereit($wer) || $this->mailDecktAb($wer, $von, $rot))) {
-                        // Der Verteiler ist ausgetragen, oder er hat für alle diese Tage schon eine Mail.
-                        unset($eintrag['an'][$wer]);
-                    } elseif ($stand === 'wartet') {
-                        $los[] = $wer;
-                        $eintrag['an'][$wer] = 'sendet';
+                if (!self::mailLaeuft($eintrag, $jetzt)) {
+                    $eintrag['an'] = array_map(static fn (string $stand): string => $stand === 'sendet' ? 'wartet' : $stand, $eintrag['an']); // abgebrochen
+                }
+                // Ist dazwischen ein Tag aufgehoben, geht diese Mail nur für die Tage bis zur Lücke; der Rest wartet auf seinen Vortag.
+                $teile = $von < $heute || ($rot[0] ?? '') !== $von ? [] : $this->mailTeile($rot);
+                foreach (array_slice($teile, 1) as $teil) {
+                    $rest = $this->mailNochOffen($eintrag['an'], $von, $teil, $jetzt);
+                    $frei = self::mailFreierTag($teil, $this->mailGesendetRoh());
+                    if ($frei !== null && in_array('wartet', $rest, true)) {
+                        $this->mailGesendetMerken($frei, ['bis' => max($teil), 'an' => $rest] + $eintrag);
                     }
                 }
-                if ($los === []) {
-                    $this->mailGesendetMerken($von, $eintrag);
-                    return [];
-                }
-                if ($von < $heute || $this->ampel($von) !== 'rot') {
-                    // Zu spät oder nicht mehr rot: diese Mail entfällt.
-                    foreach ($los as $wer) {
-                        unset($eintrag['an'][$wer]);
-                    }
-                    $los = [];
-                }
+                // Zu spät oder nicht mehr rot: diese Mail entfällt.
+                $eintrag['an'] = $teile === []
+                    ? array_filter($eintrag['an'], static fn (string $stand): bool => $stand !== 'wartet')
+                    : $this->mailNochOffen($eintrag['an'], $von, $teile[0], $jetzt);
+                $los = array_keys($eintrag['an'], 'wartet', true);
                 if ($los !== []) {
-                    // Sind die letzten Tage inzwischen aufgehoben, nennt die Mail nur die Zeit bis zum letzten roten.
-                    $eintrag['bis'] = max($rot);
+                    $eintrag['an'] = array_replace($eintrag['an'], array_fill_keys($los, 'sendet'));
+                    $eintrag['bis'] = max($teile[0]);
+                    $eintrag['zeit'] = $jetzt->format('Y-m-d H:i:s');
                 }
-                $eintrag['zeit'] = $jetzt->format('Y-m-d H:i:s');
                 $this->mailGesendetMerken($von, $eintrag);
                 return $los;
             });
@@ -798,14 +894,30 @@ trait NotbetreuungBenachrichtigung
     }
 
     /**
+     * Der Stand je Verteiler für die Tage $tage der Mail $von, ohne die, an die keine mehr rausmuss:
+     * der Verteiler ist ausgetragen, oder er hat für alle diese Tage schon eine andere Mail.
+     *
+     * @param array<string,string> $an
+     * @param array<int,string> $tage
+     * @return array<string,string>
+     */
+    private function mailNochOffen(array $an, string $von, array $tage, DateTimeImmutable $jetzt): array
+    {
+        return array_filter($an, function (string $stand, string $wer) use ($von, $tage, $jetzt): bool {
+            return $stand !== 'wartet' || ($this->mailBereit($wer) && !$this->mailDecktAb($wer, $von, $tage, $jetzt));
+        }, ARRAY_FILTER_USE_BOTH);
+    }
+
+    /**
      * Hat der Verteiler $wer für alle Tage in $tage schon eine andere Mail als die von $ohne?
      *
      * @param array<int,string> $tage
      */
-    private function mailDecktAb(string $wer, string $ohne, array $tage): bool
+    private function mailDecktAb(string $wer, string $ohne, array $tage, DateTimeImmutable $jetzt): bool
     {
         foreach ($this->mailGesendetRoh() as $von => $eintrag) {
-            if ((string) $von !== $ohne && ($eintrag['an'][$wer] ?? '') === 'gesendet' && $tage !== [] && $von <= min($tage) && max($tage) <= $eintrag['bis']) {
+            if ((string) $von !== $ohne && ($eintrag['an'][$wer] ?? '') === 'gesendet' && $tage !== [] && $von <= min($tage) && max($tage) <= $eintrag['bis']
+                && $this->mailLinkGilt($eintrag, min($tage), $jetzt)) {
                 return true;
             }
         }
@@ -863,7 +975,7 @@ trait NotbetreuungBenachrichtigung
 
     /**
      * Die Leitung drückt auf der Seite „Tag“ beim Link für $datum (heute oder
-     * morgen) „Nochmal senden“: dieselbe feste Mail noch einmal, jedem
+     * morgen) „Nochmal senden“: dieselbe feste Mail noch einmal (siehe mailNurRote), jedem
      * Verteiler seine eigene (mailRaus). Ist sie an
      * einen Verteiler gescheitert, nur an den (die anderen haben sie schon),
      * sonst an alle. Scheitert es, wirft es einen Hinweis.
@@ -891,7 +1003,7 @@ trait NotbetreuungBenachrichtigung
             if (self::mailLaeuft($eintrag, $jetzt)) {
                 throw new Hinweis('Die Mail wird gerade gesendet. Lade die Seite gleich noch einmal.');
             }
-            [$von, $eintrag] = $this->mailNurRote($von, $eintrag, $jetzt);
+            [$von, $eintrag] = $this->mailNurRote($von, $eintrag, $datum, $jetzt);
             $offen = array_values(array_filter($verteiler, static function (string $wer) use ($eintrag): bool {
                 return in_array($eintrag['an'][$wer] ?? '', ['fehler', 'wartet', 'sendet'], true); // „sendet“: abgebrochen
             }));
@@ -963,7 +1075,7 @@ trait NotbetreuungBenachrichtigung
             $ergebnis[$wer] = $art;
             $this->technikVermerken($art === null ? 'mail_' . $wer : 'mail_' . $wer . '_fehler', $jetzt);
         }
-        $this->schreiben(function () use ($von, $ergebnis, $jetzt): void {
+        $this->schreiben(function () use ($von, $linkDatum, $ergebnis, $jetzt): void {
             $eintrag = $this->mailGesendetRoh()[$von] ?? ['zeit' => '', 'bis' => $von, 'an' => [], 'fehler' => ''];
             $eintrag['zeit'] = $jetzt->format('Y-m-d H:i:s');
             $eintrag['fehler'] = '';
@@ -971,6 +1083,8 @@ trait NotbetreuungBenachrichtigung
                 $eintrag['an'][$wer] = $art === null ? 'gesendet' : 'fehler';
                 if ($art !== null) {
                     $eintrag['fehler'] = $art;
+                } elseif ($wer === 'eltern') {
+                    $eintrag['link'] = $this->mailLinkSiegel($this->elternLink($linkDatum, $jetzt));
                 }
             }
             if (in_array('fehler', $eintrag['an'], true) && $eintrag['fehler'] === '') {

@@ -148,7 +148,7 @@ test('Rückfrage „Platz abgeben“: der erste Klick ändert nichts und nennt K
 
     // Ein zweites „Ja“ (etwa neu geladen) gibt nichts mehr ab.
     $app->anfrage('e', 'POST', '/', $felder);
-    enthaelt('hat gerade keinen Platz, der abgegeben werden kann', $app->anfrage('e', 'GET', $link)['text']);
+    enthaelt(' ist schon abgegeben.', $app->anfrage('e', 'GET', $link)['text']);
     gleich($verlauf + 1, count($app->nb()->verlauf($tagId)));
 });
 

@@ -379,7 +379,7 @@ test('Seiten: nach dem Weitergeben „Freien Platz nehmen“ wie alle anderen, k
     gleich(0, $nb->frei($nb->tagNachId($tagId)));
     $text = $mein('e2');
     enthaeltNicht('Platz doch wieder nehmen', $text);
-    enthaelt('Der Platz ist inzwischen vergeben', $text);
+    enthaelt('Gerade ist kein Platz mehr frei', $text);
 });
 
 test('Namen versteckt: keine Auswahlliste, Vorname + Gruppe eintippen, „nicht gefunden“ und Bremse', function (): void {

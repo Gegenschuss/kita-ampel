@@ -40,6 +40,8 @@ while [ $# -gt 0 ]; do
   shift
 done
 
+ZIEL_ANGABE=""
+[ -z "$ZIEL_DATEI" ] || ZIEL_ANGABE=" --ziel $(printf '%q' "$ZIEL_DATEI")"
 if [ -z "$ZIEL_DATEI" ]; then
   ZIEL_DATEI="$(git -C "$HIER" rev-parse --show-toplevel)/privat/ziel.env"
 fi
@@ -90,10 +92,11 @@ schritt "Erledigt"
 if [ "$PROBE" = 1 ]; then
   sag "Das war der Probelauf. Ohne --probe wird es ausgeführt."
 else
+  # Mit einer eigenen Ziel-Datei (weitere App) braucht sie auch das Einspielen, sonst ginge es in die erste App.
   if [ "$OHNE_ZERTIFIKAT" = 1 ]; then
-    sag "Der Server ist bereit, nur über HTTP. Die App kommt mit server/einspielen.sh --ohne-zertifikat dorthin."
+    sag "Der Server ist bereit, nur über HTTP. Die App kommt mit server/einspielen.sh --ohne-zertifikat$ZIEL_ANGABE dorthin."
   else
-    sag "Der Server ist bereit. Die App kommt mit server/einspielen.sh dorthin."
+    sag "Der Server ist bereit. Die App kommt mit server/einspielen.sh$ZIEL_ANGABE dorthin."
   fi
 fi
 [ "$OHNE_ZERTIFIKAT" = 1 ] && warne_ohne_zertifikat

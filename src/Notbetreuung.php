@@ -43,6 +43,8 @@ final class Notbetreuung
     public const LINK_SPERRE = 300;
     /** So viele sichtbare Kommentare je Tag dürfen die Eltern schreiben; die Leitung ist ausgenommen. */
     public const KOMMENTARE_JE_TAG = 300;
+    /** So viele Schritte (abgeben, nehmen, weitergeben, tauschen) machen Eltern je Kind und Tag; danach geht nur noch Abgeben, sonst hilft die Leitung. */
+    public const SCHRITTE_JE_KIND = 50;
     /** So viele Kommentare je IP in BREMSE_MINUTEN dürfen die Eltern schreiben (gelöschte zählen mit). */
     public const KOMMENTARE_JE_IP = 20;
     /** So lange bleibt die Leitung höchstens angemeldet. */
@@ -70,6 +72,8 @@ final class Notbetreuung
     public const TECHNIK_SITZUNG_STUNDEN = 2;
     /** So viele Einträge behält der Verlauf der Technik. */
     public const TECHNIK_VERLAUF_MAX = 200;
+    /** Diese Einträge sieht die Leitung immer: andere Schritte verdrängen sie nicht. */
+    public const TECHNIK_BLEIBT = ['sicherung', 'leitung_passwort'];
     /**
      * So viele Tage bleiben Kommentare und die Einträge der Vorwarnung (Gelb);
      * danach löscht die App sie (alteTageLoeschen). Zugleich die Schonfrist der Tage: ein
@@ -100,7 +104,7 @@ final class Notbetreuung
     /** Art der Fehlversuche beim Team-Link (eigener Zähler, sonst wie LINK_ART). */
     public const TEAM_ART = 'team';
     /**
-     * Art, unter der es zählt, wenn die Leitung ihr Passwort ändert; gebremst je IP wie eine Anmeldung.
+     * Art, unter der es zählt, wenn Leitung oder Technik ihr Passwort ändern; gebremst je IP wie eine Anmeldung.
      */
     public const NEU_ART = 'neu';
     /** Die Arten mit der Grenze LINK_VERSUCHE und LINK_SPERRE. */
@@ -715,7 +719,8 @@ final class Notbetreuung
                 // Nur beim Wechsel des Bereichs; sonst bleibt der Zähler in der Datenbank, wie er ist.
                 $this->tun('UPDATE kinder SET zaehler = ? WHERE id = ?', [$this->durchschnitt($bereich, $id), $id]);
                 // Schon gezählte Plätze stecken im neuen Startwert nicht: sie ändern ihn auch bei einer Berichtigung nicht (zaehlen).
-                $this->tun('UPDATE plaetze SET gezaehlt = 2 WHERE kind_id = ? AND gezaehlt = 1', [$id]);
+                // Ebenso ein abgegebener oder gestrichener Platz, den die Leitung später zurückgibt.
+                $this->tun('UPDATE plaetze SET gezaehlt = CASE gezaehlt WHEN 1 THEN 2 ELSE -2 END WHERE kind_id = ? AND gezaehlt IN (0, 1)', [$id]);
             }
             $this->tun(
                 'UPDATE kinder SET vorname = ?, zusatz = ?, gruppe_id = ?, aktiv = ? WHERE id = ?',
@@ -731,13 +736,19 @@ final class Notbetreuung
     }
 
     /**
-     * Ein Kind ganz löschen (nur die Leitung). Geht nur bei einem Kind,
-     * das schon von der Liste genommen ist, und nur, wenn es an keinem Tag, der
-     * noch nicht geschlossen und gezählt ist, einen Platz oder eine Anmeldung
-     * hat. Gelöscht werden in einem Schritt seine Plätze, Anmeldungen,
-     * Schritte im Verlauf, Abwesenheiten und das Kind selbst. Die Zähler der
-     * anderen Kinder und die Zählung der Tage bleiben, wie sie sind.
+     * Tage ab heute, die noch nicht geschlossen sind und an denen das Kind einen Platz hat, frühester zuerst (für den Hinweis nach dem Austragen).
+     *
+     * @return array<int,string>
      */
+    public function kommendePlaetze(int $kindId, string $heute): array
+    {
+        return array_map('strval', array_column($this->alle(
+            "SELECT t.datum FROM plaetze p JOIN tage t ON t.id = p.tag_id
+             WHERE p.kind_id = ? AND p.status = 'belegt' AND t.status <> 'geschlossen' AND t.datum >= ? ORDER BY t.datum",
+            [$kindId, $heute]
+        ), 'datum'));
+    }
+
     /**
      * Alle ausgetragenen Kinder ganz löschen (wie kindLoeschen je Kind). Wer noch bei einem
      * Tag steht, der nicht geschlossen ist, bleibt und steht in 'geblieben'.
@@ -758,6 +769,14 @@ final class Notbetreuung
         return $ergebnis;
     }
 
+    /**
+     * Ein Kind ganz löschen (nur die Leitung). Geht nur bei einem Kind,
+     * das schon von der Liste genommen ist, und nur, wenn es an keinem Tag, der
+     * noch nicht geschlossen und gezählt ist, einen Platz oder eine Anmeldung
+     * hat. Gelöscht werden in einem Schritt seine Plätze, Anmeldungen,
+     * Schritte im Verlauf, Abwesenheiten und das Kind selbst. Die Zähler der
+     * anderen Kinder und die Zählung der Tage bleiben, wie sie sind.
+     */
     public function kindLoeschen(int $id): void
     {
         $this->schreiben(function () use ($id): void {
@@ -881,6 +900,15 @@ final class Notbetreuung
                 $altVon = (string) $alt['von'];
                 $altBis = (string) $alt['bis'];
                 $this->tun('DELETE FROM abwesenheiten WHERE id = ?', [(int) $alt['id']]);
+                // Was nur noch Samstag und Sonntag ist, fällt mit weg: der Kalender zeigt das Wochenende nicht.
+                if ($art === 'frei') {
+                    while ($altVon < $von && self::istWochenende($altVon)) {
+                        $altVon = nb_tag_weiter($altVon, 1);
+                    }
+                    while ($altBis > $bis && self::istWochenende($altBis)) {
+                        $altBis = nb_tag_weiter($altBis, -1);
+                    }
+                }
                 if ($altVon < $von) {
                     $this->tun(
                         'INSERT INTO abwesenheiten (kind_id, von, bis, grund) VALUES (?, ?, ?, ?)',
@@ -1134,6 +1162,15 @@ final class Notbetreuung
     }
 
     /**
+     * Wann das Anmelden wirklich endet ("2026-12-02 08:00"): hat die Leitung die Schließzeit danach
+     * vor das eingestellte Ende gelegt, mit dem Schließen (faelligeSchliessen vergibt dann vorher).
+     */
+    public function anmeldenEnde(array $tag): string
+    {
+        return min(substr((string) $tag['anmelden_bis'], 0, 16), $this->schliesstAm($tag));
+    }
+
+    /**
      * Die Anmeldungen eines Tages mit dem Kind, in der Reihenfolge des Anmeldens.
      * 'status': angemeldet, zurueck (zurückgenommen), erledigt (hat anders einen
      * Platz bekommen), entfallen (bei der Vergabe abwesend oder ausgetragen),
@@ -1335,7 +1372,7 @@ final class Notbetreuung
         }
         $abwesend = $this->abwesendAm((string) $tag['datum']);
         // Bei „Der Reihe nach“ zählen die Plätze früherer, noch nicht gezählter Tage
-        // des Bereichs vorläufig mit, wie beim Auslösen (gespeichert wird nur, was
+        // des Bereichs vorläufig mit (beim Auslösen auch spätere; gespeichert wird nur, was
         // bei der Vergabe galt: zaehler_damals, letzter_damals). „Losen“ bleibt, wie es ist.
         $vorlaeufig = $this->artVon($tag) === 'reihe' ? $this->vorlaeufigePlaetze((string) $tag['bereich'], (string) $tag['datum']) : [];
         $dabei = [];
@@ -1701,6 +1738,9 @@ final class Notbetreuung
             if ($kind === null || (string) $kind['bereich'] !== (string) $tag['bereich']) {
                 throw new Hinweis('Dieses Kind gehört nicht zu diesem Bereich.');
             }
+            if (!$leitung && $aktion === 'notplatz') {
+                $this->schrittGrenze($tagId, $kindId); // Abgeben geht immer
+            }
             $gezaehlt = (int) $tag['gezaehlt'] === 1;
             if ($gezaehlt) {
                 $this->zaehlungZurueck($tagId);
@@ -1712,7 +1752,9 @@ final class Notbetreuung
 
             if ($aktion === 'abgabe') {
                 if (!$hatPlatz) {
-                    throw new Hinweis($name . ' hat gerade keinen Platz, der abgegeben werden kann.');
+                    throw new Hinweis($platz !== null && (string) $platz['status'] === 'abgegeben'
+                        ? 'Der Platz von ' . $name . ' ist schon abgegeben.'
+                        : $name . ' hat gerade keinen Platz, der abgegeben werden kann.');
                 }
                 $this->tun("UPDATE plaetze SET status = 'abgegeben' WHERE id = ?", [(int) $platz['id']]);
             } elseif ($aktion === 'streichen') {
@@ -1740,7 +1782,7 @@ final class Notbetreuung
                     // Solange das Anmelden läuft, nimmt niemand einen freien Platz sofort.
                     // Nur den eigenen, gerade abgegebenen Platz kann man wieder nehmen (nicht nach einem Weitergeben).
                     if ($this->anmeldenLaeuft($tag) && !$this->darfWiederNehmen($tag, $kindId)) {
-                        throw new Hinweis('Die freien Plätze werden ' . self::schlussWann((string) $tag['anmelden_bis'], (string) $tag['datum'], $jetzt->format('Y-m-d'))
+                        throw new Hinweis('Die freien Plätze werden ' . self::schlussWann($this->anmeldenEnde($tag), (string) $tag['datum'], $jetzt->format('Y-m-d'))
                             . ' vergeben. Melde dein Kind bitte bis dahin dafür an.');
                     }
                 }
@@ -1763,7 +1805,7 @@ final class Notbetreuung
                     // nehmen einen freien Platz wie alle anderen: einen Notplatz.
                     $this->tun("UPDATE plaetze SET art = 'not', status = 'belegt' WHERE id = ?", [(int) $platz['id']]);
                 } elseif ($platz !== null) {
-                    $this->tun("UPDATE plaetze SET status = 'belegt' WHERE id = ?", [(int) $platz['id']]);
+                    $this->tun("UPDATE plaetze SET art = ?, status = 'belegt' WHERE id = ?", [$this->artMitGrenze($tag, (string) $platz['art']), (int) $platz['id']]);
                 } else {
                     $this->tun(
                         "INSERT INTO plaetze (tag_id, kind_id, art, status) VALUES (?, ?, 'not', 'belegt')",
@@ -1784,6 +1826,38 @@ final class Notbetreuung
         });
     }
 
+    /** Haben die Eltern für dieses Kind an diesem Tag schon SCHRITTE_JE_KIND Schritte gemacht? */
+    public function schrittGrenzeErreicht(int $tagId, int $kindId): bool
+    {
+        return (int) $this->wert(
+            "SELECT COUNT(*) FROM verlauf WHERE tag_id = ? AND kind_id = ? AND wer = 'eltern'
+               AND (aktion IN ('abgabe', 'notplatz', 'weitergabe') OR aktion LIKE 'tausch:%')",
+            [$tagId, $kindId]
+        ) >= self::SCHRITTE_JE_KIND;
+    }
+
+    /** Die Meldung und der Satz bei „Mein Kind“, wenn die Grenze erreicht ist. */
+    public const SCHRITTE_SATZ = 'Für dieses Kind gab es an diesem Tag schon sehr viele Änderungen. Sprich bitte die Leitung an.';
+
+    /** Grenze für Schritte der Eltern, damit der Verlauf eines Tages lesbar bleibt. */
+    private function schrittGrenze(int $tagId, int $kindId): void
+    {
+        if ($this->schrittGrenzeErreicht($tagId, $kindId)) {
+            throw new Hinweis(self::SCHRITTE_SATZ);
+        }
+    }
+
+    /**
+     * „Platz doch wieder nehmen“: ein sicherer Platz bleibt sicher, solange der Tag noch einen hergibt.
+     * Hat die Leitung die Zahl der sicheren Plätze inzwischen gesenkt, ist er ein Notplatz. „Rückgängig“
+     * fragt nicht danach: es stellt genau den Stand von vorher her, sonst passten ältere Schritte nicht mehr.
+     */
+    private function artMitGrenze(array $tag, string $art): string
+    {
+        $sichere = (int) $this->wert("SELECT COUNT(*) FROM plaetze WHERE tag_id = ? AND status = 'belegt' AND art = 'sicher'", [(int) $tag['id']]);
+        return $art === 'sicher' && $sichere >= self::sicherAmTag($tag) ? 'not' : $art;
+    }
+
     /** Ab dieser Uhrzeit am Vorabend bekommt auch ein Kind mit Platz in der roten Strecke einen weiteren freien Platz. */
     public const STRECKE_FREI_AB = '18:00';
 
@@ -1797,11 +1871,9 @@ final class Notbetreuung
      * es nicht (das tun die Aufrufer).
      *
      * $nachSchritt (der Schritt „Platz abgeben“, wenn das Kind seinen eigenen
-     * Platz wieder nimmt): dann zählt nur ein Platz an einem anderen Tag, den
-     * das Kind nach diesem Schritt bekommen hat (auch beim Auslösen jenes Tages).
-     * Einen Platz, den es vorher
-     * schon hatte, darf es zurücknehmen; so geht kein Umweg über Abgeben,
-     * anderen Tag nehmen, wieder nehmen.
+     * Platz wieder nimmt): Es darf, wenn es an allen Tagen, an denen es dann einen
+     * Platz hat, schon einmal zugleich einen hatte (zugleichGehabt). Es holt so nur
+     * Eigenes zurück; der Umweg über Abgeben, anderen Tag nehmen, wieder nehmen geht nicht.
      *
      * @return string|null ab wann es geht ("2026-12-06 18:00"); null = es geht jetzt
      */
@@ -1821,29 +1893,53 @@ final class Notbetreuung
             return null;
         }
         $platzhalter = implode(',', array_fill(0, count($andere), '?'));
-        foreach ($this->alle(
-            "SELECT p.tag_id, t.ausgeloest_am FROM plaetze p JOIN tage t ON t.id = p.tag_id
+        $belegt = array_map('intval', array_column($this->alle(
+            "SELECT p.tag_id FROM plaetze p JOIN tage t ON t.id = p.tag_id
              WHERE t.bereich = ? AND t.datum IN ($platzhalter) AND p.kind_id = ? AND p.status = 'belegt'",
             array_merge([$bereich], $andere, [$kindId])
-        ) as $zeile) {
-            if ($nachSchritt === null) {
-                return $ab;
-            }
-            // Der Stand dort beim Abgeben: „vorher“ des ersten gültigen Schritts danach (ohne Schritt: wie jetzt).
-            $vorher = $this->wert(
-                'SELECT vorher FROM verlauf WHERE tag_id = ? AND kind_id = ? AND zurueck = 0 AND id > ? ORDER BY id LIMIT 1',
-                [(int) $zeile['tag_id'], $kindId, $nachSchritt]
-            );
-            if ($vorher !== null && substr((string) $vorher, -7) !== ':belegt') {
-                return $ab;
-            }
-            // Wurde jener Tag erst nach dem Abgeben ausgelöst, ist auch ein Platz ohne Schritt danach entstanden.
-            $abgegeben = (string) $this->wert('SELECT zeit FROM verlauf WHERE id = ?', [$nachSchritt]);
-            if ((string) $zeile['ausgeloest_am'] > $abgegeben) {
-                return $ab;
+        ), 'tag_id'));
+        if ($belegt === [] || ($nachSchritt !== null && $this->zugleichGehabt(array_merge([(int) $tag['id']], $belegt), $kindId))) {
+            return null;
+        }
+        return $ab;
+    }
+
+    /**
+     * Hatte das Kind an allen diesen Tagen schon einmal zugleich einen Platz? Dann ist keiner davon zusätzlich,
+     * in welcher Reihenfolge es auch abgegeben und wieder genommen hat. Der Verlauf wird dafür der Zeit nach durchgegangen.
+     *
+     * @param array<int,int> $tagIds
+     */
+    private function zugleichGehabt(array $tagIds, int $kindId): bool
+    {
+        $ereignisse = [];
+        foreach ($tagIds as $tagId) {
+            $schritte = $this->alle('SELECT * FROM verlauf WHERE tag_id = ? AND kind_id = ? ORDER BY id', [$tagId, $kindId]);
+            $anfang = $schritte === [] ? self::zustand($this->platz($tagId, $kindId)) : (string) $schritte[0]['vorher'];
+            $ereignisse[] = [(string) ((array) $this->tagNachId($tagId))['ausgeloest_am'], 0, $tagId, $anfang, false];
+            foreach ($schritte as $schritt) {
+                $tausch = self::tauschTeil((string) $schritt['aktion']) !== null;
+                $ereignisse[] = [(string) $schritt['zeit'], (int) $schritt['id'], $tagId, (string) $schritt['nachher'], $tausch];
+                if ((int) $schritt['zurueck'] === 1) {
+                    $ereignisse[] = [(string) $schritt['zurueck_zeit'], PHP_INT_MAX, $tagId, (string) $schritt['vorher'], $tausch];
+                }
             }
         }
-        return null;
+        sort($ereignisse);
+        $hat = [];
+        foreach ($ereignisse as $i => [$zeit, , $tagId, $stand, $tausch]) {
+            if (substr($stand, -7) === ':belegt') {
+                $hat[$tagId] = true;
+            } else {
+                unset($hat[$tagId]);
+            }
+            // Ein Tausch schreibt „bekommt“ und „gibt“ nacheinander, zugleich hat das Kind beide nie: erst nach seiner letzten Zeile nachsehen.
+            $weiter = $ereignisse[$i + 1] ?? null;
+            if (count($hat) === count($tagIds) && !($tausch && $weiter !== null && $weiter[4] && $weiter[0] === $zeit)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Die Meldung, wenn streckenSperreBis() greift ($wer: der Name des Kindes oder „Dein Kind“). */
@@ -1903,7 +1999,7 @@ final class Notbetreuung
      * („Platz doch wieder nehmen“)? Nur wenn es auf „abgegeben“ steht und sein
      * letzter gültiger Schritt ein „Platz abgeben“ war. Wer weitergegeben hat,
      * meldet sich im Anmelden an wie alle anderen und nimmt danach einen
-     * freien Platz wie alle anderen über „Notplatz belegen“.
+     * freien Platz wie alle anderen über „Freien Platz nehmen“.
      */
     public function darfWiederNehmen(array $tag, int $kindId): bool
     {
@@ -1974,6 +2070,9 @@ final class Notbetreuung
             $von = $this->kind($vonKindId);
             if ($von === null || (string) $von['bereich'] !== $bereich) {
                 throw new Hinweis('Dieses Kind gehört nicht zu diesem Bereich.');
+            }
+            if (!$leitung) {
+                $this->schrittGrenze($tagId, $vonKindId);
             }
             $vonPlatz = $this->platz($tagId, $vonKindId);
             if ($vonPlatz === null || (string) $vonPlatz['status'] !== 'belegt') {
@@ -2195,6 +2294,7 @@ final class Notbetreuung
                 $status = $teile[1] ?? '';
                 $hatPlatz = $platz !== null && (string) $platz['status'] === 'belegt';
                 if ($status === 'belegt' && !$hatPlatz && !$leitung) {
+                    $this->schrittGrenze($tagId, $kindId);
                     // Wie „Platz doch wieder nehmen“: in einer roten Strecke nicht, wenn das Kind seit
                     // diesem Schritt an einem anderen Tag der Strecke einen Platz bekommen hat (bis zum Vorabend).
                     $bis = $this->streckenSperreBis($tag, $kindId, $jetzt, $verlaufId);
@@ -2232,8 +2332,8 @@ final class Notbetreuung
     }
 
     /**
-     * Verlauf eines Tages, neueste zuerst. 'neuester' sagt, ob der Eintrag der
-     * neueste noch gültige Schritt seines Kindes ist (nur der lässt sich zurücknehmen).
+     * Verlauf eines Tages, neueste zuerst. 'neuester' sagt, ob er sich zurücknehmen lässt: der Eintrag ist der
+     * neueste noch gültige Schritt seines Kindes, kein Kind des Schritts ist gelöscht, und die Zahl gilt noch.
      *
      * @return array<int,array<string,mixed>>
      */
@@ -2267,6 +2367,7 @@ final class Notbetreuung
             }
             $j = $stelle[(int) $eintrag['id'] + 1] ?? null;
             if ($j === null || (string) $eintraege[$j]['aktion'] !== 'erhalten') {
+                $eintraege[$i]['neuester'] = false; // das andere Kind ist gelöscht: zurücknehmen geht nicht mehr
                 continue;
             }
             $eintraege[$i]['an_name'] = nb_kindname($eintraege[$j]);
@@ -2284,7 +2385,8 @@ final class Notbetreuung
             }
             $zeilen = $this->tauschZeilen($eintrag);
             if ($zeilen === null) {
-                continue; // ein Kind oder der andere Tag ist gelöscht: die Zeile steht für sich
+                $eintraege[$i]['neuester'] = false;
+                continue; // ein Kind oder der andere Tag ist gelöscht: die Zeile steht für sich, zurücknehmen geht nicht mehr
             }
             if ($teil === 2 || $teil === 4) {
                 $eintraege[$i]['teil'] = true;
@@ -2303,6 +2405,9 @@ final class Notbetreuung
         // Reduzieren und das Ändern der sicheren Plätze stehen als eine Zeile je Kind direkt hintereinander
         // ('reduziert:VON:AUF:I/N', 'sicherzahl:VON:AUF:I/N'). Angezeigt wird jeder Schritt als ein Eintrag
         // bei seiner ersten Zeile ('reduziert' bzw. 'sicherzahl'); zurücknehmen geht nur, wenn alle Teile die neuesten sind.
+        // Gilt inzwischen eine andere Zahl, oder ist ein Kind des Schritts gelöscht, geht es nicht mehr (reduziertZurueck, sicherZurueck).
+        $tag = $this->tagNachId($tagId);
+        $zahlen = $tag === null ? [] : [self::REDUZIERT => (int) $tag['plaetze'], self::SICHERZAHL => self::sicherAmTag($tag)];
         foreach ([self::REDUZIERT => 'reduziert', self::SICHERZAHL => 'sicherzahl'] as $praefix => $feld) {
             foreach ($eintraege as $i => $eintrag) {
                 $teile = self::gruppenTeile($praefix, (string) $eintrag['aktion']);
@@ -2310,11 +2415,12 @@ final class Notbetreuung
                     continue;
                 }
                 $kinder = [['name' => nb_kindname($eintrag), 'gruppe' => (string) $eintrag['gruppe'], 'art' => explode(':', (string) $eintrag['vorher'])[0]]];
-                $neuester = $eintrag['neuester'];
+                $neuester = $eintrag['neuester'] && ($zahlen[$praefix] ?? null) === $teile['auf'];
                 for ($k = 1; $k < $teile['n']; $k++) {
                     $j = $stelle[(int) $eintrag['id'] + $k] ?? null;
                     $t = $j === null ? null : self::gruppenTeile($praefix, (string) $eintraege[$j]['aktion']);
                     if ($t === null || $t['i'] !== $k + 1 || $t['n'] !== $teile['n']) {
+                        $neuester = false;
                         break;
                     }
                     $kinder[] = ['name' => nb_kindname($eintraege[$j]), 'gruppe' => (string) $eintraege[$j]['gruppe'], 'art' => explode(':', (string) $eintraege[$j]['vorher'])[0]];
@@ -2323,6 +2429,14 @@ final class Notbetreuung
                 }
                 $eintraege[$i][$feld] = $teile + ['kinder' => $kinder];
                 $eintraege[$i]['neuester'] = $neuester;
+            }
+        }
+        // Zeilen, deren erste fehlt (deren Kind ist gelöscht), stehen für sich und lassen sich nicht zurücknehmen.
+        foreach ($eintraege as $i => $eintrag) {
+            $aktion = (string) $eintrag['aktion'];
+            if (!isset($eintrag['teil']) && !isset($eintrag['reduziert']) && !isset($eintrag['sicherzahl'])
+                && ($aktion === 'erhalten' || self::gruppenTeile(self::REDUZIERT, $aktion) !== null || self::gruppenTeile(self::SICHERZAHL, $aktion) !== null)) {
+                $eintraege[$i]['neuester'] = false;
             }
         }
         return $eintraege;
@@ -2431,6 +2545,7 @@ final class Notbetreuung
             $this->ipLeeren($jetzt);
             $this->versucheAufraeumen($uhr);
             $this->geraeteAufraeumen($uhr);
+            $this->tun('DELETE FROM sitzungen WHERE bis < ?', [$uhr]); // abgelaufene Anmeldungen
             $this->setze('ip_geleert_am', $heute);
         });
     }
@@ -2589,25 +2704,36 @@ final class Notbetreuung
         if (nb_laenge($sauber) > 500) {
             throw new Hinweis('Der Kommentar ist zu lang (höchstens 500 Zeichen).');
         }
-        $von = $this->nameSaeubern($von, 'Der Absender', 200, true);
-        if ($ip !== null) {
-            if ((int) $this->wert('SELECT COUNT(*) FROM kommentare WHERE datum = ? AND geloescht = 0', [$datum]) >= self::KOMMENTARE_JE_TAG) {
-                throw new Hinweis('Für diesen Tag gibt es schon sehr viele Kommentare. Sprich bitte die Leitung an.');
+        $von = $this->nameSaeubern($von, 'Der Absender', 450, true);
+        // Prüfen und Schreiben in einer Sperre: zwei Anfragen zugleich sehen einander.
+        return (int) $this->schreiben(function () use ($datum, $von, $sauber, $jetzt, $ip): int {
+            // Zweimal auf „Kommentar senden“ getippt: derselbe Kommentar steht nur einmal da.
+            $schon = $this->wert(
+                'SELECT id FROM kommentare WHERE datum = ? AND von = ? AND text = ? AND ip IS ? AND geloescht = 0 AND zeit > ?',
+                [$datum, $von, $sauber, nb_ip($ip), $jetzt->modify('-1 minute')->format('Y-m-d H:i:s')]
+            );
+            if ($schon !== null) {
+                return (int) $schon;
             }
-            $seit = $jetzt->modify('-' . self::BREMSE_MINUTEN . ' minutes')->format('Y-m-d H:i:s');
-            // Je Anschluss wie bei den anderen Bremsen (IPv6 je /64); gespeichert ist die ganze Adresse.
-            $gleiche = array_filter($this->alle('SELECT ip FROM kommentare WHERE zeit > ?', [$seit]), static function (array $k) use ($ip): bool {
-                return self::bremseIp((string) $k['ip']) === self::bremseIp((string) nb_ip($ip));
-            });
-            if (count($gleiche) >= self::KOMMENTARE_JE_IP) {
-                throw new Hinweis('Du hast gerade sehr viele Kommentare geschrieben. Warte bitte eine Viertelstunde, dann geht es wieder.');
+            if ($ip !== null) {
+                if ((int) $this->wert('SELECT COUNT(*) FROM kommentare WHERE datum = ? AND geloescht = 0', [$datum]) >= self::KOMMENTARE_JE_TAG) {
+                    throw new Hinweis('Für diesen Tag gibt es schon sehr viele Kommentare. Sprich bitte die Leitung an.');
+                }
+                $seit = $jetzt->modify('-' . self::BREMSE_MINUTEN . ' minutes')->format('Y-m-d H:i:s');
+                // Je Anschluss wie bei den anderen Bremsen (IPv6 je /64); gespeichert ist die ganze Adresse.
+                $gleiche = array_filter($this->alle('SELECT ip FROM kommentare WHERE zeit > ?', [$seit]), static function (array $k) use ($ip): bool {
+                    return self::bremseIp((string) $k['ip']) === self::bremseIp((string) nb_ip($ip));
+                });
+                if (count($gleiche) >= self::KOMMENTARE_JE_IP) {
+                    throw new Hinweis('Du hast gerade sehr viele Kommentare geschrieben. Warte bitte eine Viertelstunde, dann geht es wieder.');
+                }
             }
-        }
-        $this->tun(
-            'INSERT INTO kommentare (datum, von, text, zeit, ip) VALUES (?, ?, ?, ?, ?)',
-            [$datum, $von, $sauber, $jetzt->format('Y-m-d H:i:s'), nb_ip($ip)]
-        );
-        return (int) $this->db->lastInsertId();
+            $this->tun(
+                'INSERT INTO kommentare (datum, von, text, zeit, ip) VALUES (?, ?, ?, ?, ?)',
+                [$datum, $von, $sauber, $jetzt->format('Y-m-d H:i:s'), nb_ip($ip)]
+            );
+            return (int) $this->db->lastInsertId();
+        });
     }
 
     /**
@@ -2649,7 +2775,7 @@ final class Notbetreuung
      * Ältere Listen haben nach dem Zusatz noch die Hälfte. Steht dort genau
      * A oder B (groß oder klein), ist es eine ältere Zeile: das Feld wird übergangen.
      *
-     * @return array{neu:int,vorhanden:int,gruppen:int,fehler:array<int,string>,zaehler_ueberlesen:bool}
+     * @return array{neu:int,vorhanden:int,gruppen:int,fehler:array<int,string>,zaehler_ueberlesen:bool,ausgetragen:array<int,string>}
      */
     public function importieren(string $text): array
     {
@@ -2659,12 +2785,14 @@ final class Notbetreuung
         if (strlen($text) > 200000) {
             throw new Hinweis('Die Liste ist zu lang.');
         }
+        // Manche Programme setzen vor den Text ein unsichtbares Zeichen (BOM): das gehört nicht zur ersten Zeile.
+        $text = (string) preg_replace('/^\x{FEFF}/u', '', $text);
         $zeilen = preg_split('/\r\n|\r|\n/', $text);
         if ($zeilen === false) {
             $zeilen = [];
         }
         return $this->schreiben(function () use ($zeilen) {
-            $ergebnis = ['neu' => 0, 'vorhanden' => 0, 'gruppen' => 0, 'fehler' => [], 'zaehler_ueberlesen' => false];
+            $ergebnis = ['neu' => 0, 'vorhanden' => 0, 'gruppen' => 0, 'fehler' => [], 'zaehler_ueberlesen' => false, 'ausgetragen' => []];
             $gruppeId = null;
             foreach ($zeilen as $nr => $roh) {
                 $zeile = nb_text((string) $roh);
@@ -2683,6 +2811,7 @@ final class Notbetreuung
                             $gruppeId = null;
                             throw new Hinweis('Der Bereich muss U3 oder Ü3 sein.');
                         }
+                        $gruppeId = null; // lehnt gruppeFinden den Namen ab, landen die Kinder darunter nicht in der vorigen Gruppe
                         $gruppeId = $this->gruppeFinden($m[1], $bereich, $ergebnis);
                         continue;
                     }
@@ -2713,8 +2842,12 @@ final class Notbetreuung
                         $ergebnis['zaehler_ueberlesen'] = true;
                     }
                     $letzter = isset($rest[3]) && $rest[3] !== '' ? $rest[3] : null;
-                    if ($this->kindVorhanden($vorname, $zusatz, $ziel)) {
+                    $vorhanden = $this->kindVorhanden($vorname, $zusatz, $ziel);
+                    if ($vorhanden !== null) {
                         $ergebnis['vorhanden']++;
+                        if ((int) $vorhanden['aktiv'] !== 1) {
+                            $ergebnis['ausgetragen'][] = nb_kindname($vorhanden);
+                        }
                         continue;
                     }
                     $this->kindAnlegen($vorname, $zusatz, $ziel, $letzter);
@@ -2738,20 +2871,22 @@ final class Notbetreuung
         return $this->gruppeAnlegen($name, $bereich);
     }
 
-    private function kindVorhanden(string $vorname, string $zusatz, int $gruppeId): bool
+    /** Das Kind mit diesem Namen im Bereich der Gruppe, zuerst eins auf der Liste, sonst ein ausgetragenes; null = keins. */
+    private function kindVorhanden(string $vorname, string $zusatz, int $gruppeId): ?array
     {
         $gruppe = $this->gruppe($gruppeId);
-        if ($gruppe === null) {
-            return false;
-        }
-        // Derselbe Vergleich wie beim Anlegen (doppeltPruefen).
-        foreach ($this->kinder((string) $gruppe['bereich']) as $kind) {
+        $ausgetragen = null;
+        foreach ($gruppe === null ? [] : $this->kinder((string) $gruppe['bereich'], false) as $kind) {
+            // Derselbe Vergleich wie beim Anlegen (doppeltPruefen).
             if (nb_vergleichsform((string) $kind['vorname']) === nb_vergleichsform($vorname)
                 && nb_vergleichsform((string) $kind['zusatz']) === nb_vergleichsform($zusatz)) {
-                return true;
+                if ((int) $kind['aktiv'] === 1) {
+                    return $kind;
+                }
+                $ausgetragen = $kind;
             }
         }
-        return false;
+        return $ausgetragen;
     }
 
     // ------------------------------------------- Anmeldung: Bremse, Sitzung
@@ -2864,7 +2999,7 @@ final class Notbetreuung
                 'n' => $this->versucheGesamt($art, $jetzt),
                 'bis' => $jetzt,
             ];
-            $this->setze('technik_verlauf', (string) json_encode(array_slice($liste, -self::TECHNIK_VERLAUF_MAX)));
+            $this->setze('technik_verlauf', (string) json_encode(self::technikVerlaufKuerzen($liste)));
         });
     }
 
@@ -3030,10 +3165,6 @@ final class Notbetreuung
         $this->setze('eltern_passwort_an', $an ? '1' : '0');
     }
 
-    /**
-     * Namen auf der Eltern-Seite verstecken: eine Zeile bei den
-     * Einstellungen, Vorgabe aus. Unabhängig vom Eltern-Passwort.
-     */
     /**
      * Sind die Namen auf der Eltern-Seite versteckt? Eine neue Datenbank startet mit „an“ (nb_schema);
      * fehlt die Zeile (ältere Datenbank, nie umgeschaltet), gilt wie bisher „aus“.
@@ -3366,9 +3497,22 @@ final class Notbetreuung
         $this->schreiben(function () use ($was, $jetzt): void {
             $liste = $this->technikVerlaufRoh();
             $liste[] = ['zeit' => $jetzt->format('Y-m-d H:i:s'), 'was' => $was];
-            $liste = array_slice($liste, -self::TECHNIK_VERLAUF_MAX);
-            $this->setze('technik_verlauf', (string) json_encode($liste));
+            $this->setze('technik_verlauf', (string) json_encode(self::technikVerlaufKuerzen($liste)));
         });
+    }
+
+    /**
+     * Die neuesten TECHNIK_VERLAUF_MAX Einträge, dazu ebenso viele ältere aus TECHNIK_BLEIBT.
+     *
+     * @param array<int,array<string,mixed>> $liste älteste zuerst
+     * @return array<int,array<string,mixed>>
+     */
+    private static function technikVerlaufKuerzen(array $liste): array
+    {
+        $bleibt = array_filter(array_slice($liste, 0, -self::TECHNIK_VERLAUF_MAX), static function (array $eintrag): bool {
+            return in_array($eintrag['was'], self::TECHNIK_BLEIBT, true);
+        });
+        return array_merge(array_slice($bleibt, -self::TECHNIK_VERLAUF_MAX), array_slice($liste, -self::TECHNIK_VERLAUF_MAX));
     }
 
     /** @return array<int,array{zeit:string,was:string,n?:int,bis?:int}> */
@@ -3440,7 +3584,7 @@ final class Notbetreuung
         $kopie->exec("DELETE FROM einstellungen WHERE name = 'technik_hash'");
         // Die Technik sieht den Link der Eltern nirgends, auch nicht in der Sicherung.
         $kopie->exec("DELETE FROM einstellungen WHERE name = 'eltern_links'");
-        // Der Team-Link auch nicht: wer die Sicherung hat, sähe sonst unter /team/… laufend die Namen von heute und morgen.
+        // Der Team-Link auch nicht: wer die Sicherung hat, sähe sonst unter /team/… laufend die Namen von heute und vom nächsten Werktag.
         // Nach dem Zurückholen legt die Leitung einen neuen an.
         $kopie->exec("UPDATE einstellungen SET wert = '' WHERE name = 'team_link'");
         // Der Zugangs-Schlüssel für Ntfy und das Passwort für den Mail-Server stehen nicht in der Sicherung.

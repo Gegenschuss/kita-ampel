@@ -103,7 +103,7 @@ trap aufraeumen EXIT
 # ---------------------------------------------------------------------------
 schritt "Prüfen"
 
-[ -d "$BASIS/app" ] || abbruch "Die App \"$APP\" gibt es auf diesem Server nicht ($BASIS/app fehlt). Zuerst server/einrichten.sh."
+[ -d "$BASIS/app" ] || abbruch "Die App \"$APP\" gibt es auf diesem Server nicht ($BASIS/app fehlt). Zuerst server/einrichten.sh, bei einer eigenen Ziel-Datei mit derselben Angabe --ziel."
 for befehl in apps-sicherung rsync tar; do
   command -v "$befehl" >/dev/null 2>&1 || abbruch "$befehl fehlt auf dem Server. Zuerst server/einrichten.sh."
 done

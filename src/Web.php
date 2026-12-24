@@ -457,9 +457,47 @@ final class Web
         return PHP_SAPI === 'cli-server' && in_array($this->ip(), ['127.0.0.1', '::1'], true);
     }
 
+    /** Ein abgelehnter Kommentar steht in der Meldung, damit er nicht noch einmal getippt werden muss. */
+    private function deinText(): string
+    {
+        $text = trim($this->p('text'));
+        if ($text === '' || preg_match('/^.{0,300}/us', $text, $m) !== 1) {
+            return '';
+        }
+        while (strlen($m[0]) > 600) { // Emojis zählen in der Meldung viel (siehe melden)
+            $m[0] = (string) preg_replace('/.$/us', '', $m[0]);
+        }
+        return ' Das war dein Text: „' . $m[0] . ($m[0] !== $text ? ' …“ (nur der Anfang)' : '“');
+    }
+
+    /**
+     * Namen für eine Meldung: so viele, wie sicher hineinpassen (siehe melden), dann „und 12 weitere“.
+     *
+     * @param array<int,string> $namen
+     */
+    private static function namenKurz(array $namen, int $hoechstens = 600): string
+    {
+        $text = '';
+        foreach (array_values($namen) as $nr => $name) {
+            if ($nr > 0 && strlen($text . $name) > $hoechstens) {
+                return $text . ' und ' . nb_anzahl(count($namen) - $nr, 'weiteres', 'weitere');
+            }
+            $text .= ($nr > 0 ? ', ' : '') . $name;
+        }
+        return $text;
+    }
+
     private function melden(string $art, string $text): void
     {
-        $this->keksSetzen('nb_m', $art . '|' . substr($text, 0, 900), 0);
+        // Ein Cookie fasst nur etwa 4000 Zeichen, Umlaute zählen darin sechs: lange Texte enden mit „…“, nie mitten in einem Zeichen.
+        if (strlen($text) > 900) {
+            $text = substr($text, 0, 897);
+            while (preg_match('//u', $text) !== 1) {
+                $text = substr($text, 0, -1);
+            }
+            $text .= '…';
+        }
+        $this->keksSetzen('nb_m', $art . '|' . $text, 0);
     }
 
     /** @return array{art:string,text:string}|null */
@@ -509,14 +547,13 @@ final class Web
      * letzten Tag seiner roten Strecke (sonst an diesem Tag). Hat das Gerät
      * schon einen Link, der länger gilt (etwa den für morgen), bleibt der.
      */
-    private function zugangMerken(string $datum): void
+    private function zugangMerken(string $datum, ?string $link = null): void
     {
-        $bisher = $this->elternZugangDatum();
-        $ende = $this->nb->elternLinkGiltBis($datum);
-        if ($bisher !== null && $this->nb->elternLinkGiltBis($bisher) > $ende) {
+        $ende = $this->nb->elternLinkGiltBis($datum, $link);
+        if ((string) $this->nb->elternZugangBis($this->keks(self::ZUGANG_KEKS), $this->jetzt) > $ende) {
             return;
         }
-        $this->keksSetzen(self::ZUGANG_KEKS, $this->nb->elternZugang($datum), 0, '/', Notbetreuung::tagesEnde($ende, $this->jetzt->getTimezone()));
+        $this->keksSetzen(self::ZUGANG_KEKS, $this->nb->elternZugang($datum, $link), 0, '/', Notbetreuung::tagesEnde($ende, $this->jetzt->getTimezone()));
     }
 
     /**
@@ -529,8 +566,8 @@ final class Web
         if ($this->istPost()) {
             return;
         }
-        $ende = $this->nb->elternLinkGiltBis($datum);
-        if ($ende > $datum) {
+        $ende = $this->nb->elternZugangBis($this->keks(self::ZUGANG_KEKS), $this->jetzt);
+        if ($ende !== null && $ende > $datum) {
             $this->keksSetzen(self::ZUGANG_KEKS, $this->keks(self::ZUGANG_KEKS), 0, '/', Notbetreuung::tagesEnde($ende, $this->jetzt->getTimezone()));
         }
     }
@@ -565,7 +602,7 @@ final class Web
             return;
         }
         // Kein Löschen der Fehlversuche: sonst ließe sich mit dem bekannten Link die Bremse lösen.
-        $this->zugangMerken($datum);
+        $this->zugangMerken($datum, $roh);
         $this->geraetSichern(); // erst mit gültigem Link
         $this->weiter('/');
     }
@@ -712,7 +749,13 @@ final class Web
 
         if ($this->nb->elternPasswortAn() && !hash_equals($this->elternSiegel(), $this->keks('nb_p'))) {
             if ($this->istPost()) {
-                $this->elternPasswortPruefen();
+                if (array_key_exists('passwort', $_POST)) {
+                    $this->elternPasswortPruefen();
+                } else {
+                    // Ein Schritt von einer Seite, die noch offen war: kein falsches Passwort.
+                    $this->melden('fehler', 'Die Seite fragt jetzt nach dem Eltern-Passwort. Dein Schritt ist noch nicht gemacht: Gib es bitte ein und versuch es dann noch einmal.'
+                        . ($this->p('aktion') === 'kommentar' ? $this->deinText() : ''));
+                }
                 $this->weiter($basis);
             }
             echo $ansicht->elternPasswort($basis, $this->meldungHolen());
@@ -812,7 +855,8 @@ final class Web
     {
         $datum = nb_datum_gueltig($this->p('datum')) ? $this->p('datum') : '';
         if (!$this->schutzStimmt()) {
-            $this->melden('fehler', 'Das Formular war abgelaufen. Versuch es bitte noch einmal (Cookies müssen erlaubt sein).');
+            $this->melden('fehler', 'Das Formular war abgelaufen. Versuch es bitte noch einmal (Cookies müssen erlaubt sein).'
+                . ($this->p('aktion') === 'kommentar' ? $this->deinText() : ''));
             return $datum;
         }
         $aktion = $this->p('aktion');
@@ -839,7 +883,9 @@ final class Web
                 }
                 $this->auswahlSetzen($ids);
                 $this->melden('ok', count($ids) === 0 ? 'Deine Auswahl ist geleert.' : 'Deine Auswahl ist gespeichert.');
-            } elseif ($aktion === 'finden' && $this->nb->namenVersteckt()) {
+            } elseif ($aktion === 'finden' && !$this->nb->namenVersteckt()) {
+                throw new Hinweis('Die Namen sind inzwischen wieder zu sehen. Wähl dein Kind bitte in der Liste aus.');
+            } elseif ($aktion === 'finden') {
                 $kind = $this->kindPerEingabe($this->p('vorname'), (int) $this->p('gruppe_id'));
                 $id = (int) $kind['id'];
                 if (in_array($id, $auswahl, true)) {
@@ -881,7 +927,7 @@ final class Web
                     $this->nb->anmelden($tagId, $kindId, $this->jetzt, $this->ip());
                     $tag = $this->nb->tagNachId($tagId);
                     $this->melden('ok', 'Dein Kind ist angemeldet. Die freien Plätze werden '
-                        . Notbetreuung::schlussWann((string) $tag['anmelden_bis'], (string) $tag['datum'], $heute) . ' vergeben. Schau dann bitte wieder hier vorbei.');
+                        . Notbetreuung::schlussWann($this->nb->anmeldenEnde($tag), (string) $tag['datum'], $heute) . ' vergeben. Schau dann bitte wieder hier vorbei.');
                 } else {
                     $this->nb->abmelden($tagId, $kindId, $this->jetzt, $this->ip());
                     $this->melden('ok', 'Die Anmeldung ist zurückgenommen.');
@@ -954,11 +1000,10 @@ final class Web
                 $this->melden('ok', 'Der Schritt ist zurückgenommen.');
             } elseif ($aktion === 'kommentar') {
                 if (count($auswahl) === 0) {
-                    throw new Hinweis('Wähl bitte zuerst dein Kind aus.');
+                    throw new Hinweis('Wähl bitte zuerst dein Kind aus.' . $this->deinText());
                 }
                 if ($datum === '' || $datum < $heute || count($this->nb->tageAm($datum)) === 0) {
-                    throw new Hinweis('Für diesen Tag gibt es keine Notbetreuung mehr (er ist vorbei, oder es war keiner offen). Dein Kommentar wurde nicht gespeichert. Das war dein Text: „'
-                        . (preg_match('/^.{0,300}/us', trim($this->p('text')), $m) === 1 ? $m[0] . ($m[0] !== trim($this->p('text')) ? ' …“ (nur der Anfang)' : '“') : '“'));
+                    throw new Hinweis('Für diesen Tag gibt es keine Notbetreuung mehr (er ist vorbei, oder es war keiner offen). Dein Kommentar wurde nicht gespeichert.' . $this->deinText());
                 }
                 // Sind die Namen versteckt, steht am Kommentar nur die Gruppe („Eltern (Gruppe Eulen)“), kein Vorname.
                 $versteckt = $this->nb->namenVersteckt();
@@ -973,7 +1018,11 @@ final class Web
                     }
                 }
                 $von = $versteckt ? 'Eltern (Gruppe ' . implode(' und ', $namen) . ')' : 'Eltern von ' . implode(' und ', $namen);
-                $this->nb->kommentarAnlegen($datum, $von, $this->p('text'), $this->jetzt, $this->ip());
+                try {
+                    $this->nb->kommentarAnlegen($datum, $von, $this->p('text'), $this->jetzt, $this->ip());
+                } catch (Hinweis $e) {
+                    throw new Hinweis($e->getMessage() . $this->deinText());
+                }
                 $this->melden('ok', 'Dein Kommentar steht jetzt bei den Kommentaren.');
             } else {
                 throw new Hinweis('Unbekannter Schritt.');
@@ -1151,7 +1200,16 @@ final class Web
             echo $ansicht->adminAnmeldung($meldung);
             return;
         }
-        $seite = in_array($this->g('seite'), self::SEITEN, true) ? $this->g('seite') : 'tag';
+        $this->adminSeite($ansicht, $this->g('seite'), $this->g('datum'), $meldung);
+    }
+
+    /**
+     * Eine Seite der Leitung ausgeben (unbekannt = „Tag“).
+     *
+     * @param array{art:string,text:string}|null $meldung
+     */
+    private function adminSeite(Ansicht $ansicht, string $seite, string $datum, ?array $meldung): void
+    {
         $heute = $this->jetzt->format('Y-m-d');
         if ($seite === 'kinder') {
             echo $ansicht->adminKinder($meldung);
@@ -1161,7 +1219,7 @@ final class Web
             // Die Leitung braucht keinen Link; dieser Weg gibt ihrem Gerät den Zugang für heute.
             echo $ansicht->adminEinstellungen('/admin/eltern', $meldung, $this->basisAdresse());
         } else {
-            $datum = nb_datum_gueltig($this->g('datum')) ? $this->g('datum') : $heute;
+            $datum = nb_datum_gueltig($datum) ? $datum : $heute;
             // „Ältere Tage“ zeigt die übrigen gespeicherten Tage auf derselben Seite.
             echo $ansicht->adminTag(
                 $datum,
@@ -1276,6 +1334,13 @@ final class Web
                 } elseif ($aktion === 'sichere') {
                     $warnung = $this->sicherWarnung();
                 }
+            }
+            // Lange Texte passen nicht in die Adresse: die Seite kommt gleich als Antwort, mit den Eingaben im Formular.
+            if ($aktion === 'mail' || $aktion === 'mail_nochmal') {
+                $ansicht = new Ansicht($this->nb, $this->jetzt, $this->formularSchutz());
+                $ansicht->abgelehnt = $_POST;
+                $this->adminSeite($ansicht, $seite, $datum, ['art' => 'fehler', 'text' => $e->getMessage()]);
+                return;
             }
             if ($warnung === '' || $this->p('lage') !== '') {
                 $this->melden('fehler', $e->getMessage());
@@ -1509,7 +1574,7 @@ final class Web
                     return 'Die Platzzahl ist geändert.';
                 }
                 return 'Die Plätze sind auf ' . $plaetze . ' reduziert. Den Platz verloren haben: '
-                    . implode(', ', array_map(static function (array $p): string {
+                    . self::namenKurz(array_map(static function (array $p): string {
                         return nb_kindname($p) . ((string) $p['art'] === 'sicher' ? ' (sicherer Platz)' : '');
                     }, $weg))
                     . '. Im Verlauf kannst du das als Ganzes zurücknehmen.';
@@ -1526,7 +1591,7 @@ final class Web
                 return $satz . ($ergebnis['neu'] === 'not'
                         ? ' Einen Notplatz statt des sicheren Platzes haben jetzt: '
                         : ' Einen sicheren Platz statt des Notplatzes haben jetzt: ')
-                    . implode(', ', array_map('nb_kindname', $ergebnis['aendern']))
+                    . self::namenKurz(array_map('nb_kindname', $ergebnis['aendern']))
                     . '. Alle behalten ihren Platz. Im Verlauf kannst du das als Ganzes zurücknehmen.';
             case 'abholen':
                 // Bis wann die Eltern ihr Kind an diesem Tag abholen; leer nimmt die Angabe heraus.
@@ -1552,14 +1617,18 @@ final class Web
                 if ($this->p('sicher') !== '1') {
                     throw new Hinweis('Setze bitte das Häkchen, wenn du Rot aufheben willst.');
                 }
+                $weg = (array) $nb->tagNachId((int) $this->p('tag_id'));
                 $nb->tagLoeschen((int) $this->p('tag_id'), $this->jetzt);
-                return 'Rot ist für diesen Tag aufgehoben.';
+                $rot = array_keys($nb->tageAm((string) ($weg['datum'] ?? '')));
+                return 'Rot ist für diesen Tag aufgehoben.' . ($rot !== [] ? ' ' . nb_bereich_name($rot[0]) . ' ist an dem Tag weiter rot.' : '');
             case 'rot_aufheben_ab':
                 if ($this->p('sicher') !== '1') {
                     throw new Hinweis('Setze bitte das Häkchen, wenn du Rot ab diesem Tag aufheben willst.');
                 }
                 $ergebnis = $nb->rotAufhebenAb((int) $this->p('tag_id'), $this->jetzt);
+                $rot = array_filter($ergebnis['aufgehoben'], static fn (string $d): bool => $nb->tageAm($d) !== []);
                 return 'Rot ist aufgehoben für ' . implode(', ', array_map('nb_datum_kurz', $ergebnis['aufgehoben'])) . '.'
+                    . ($rot !== [] ? ' Weiter rot für den anderen Bereich: ' . implode(', ', array_map('nb_datum_kurz', $rot)) . '.' : '')
                     . (count($ergebnis['geblieben']) > 0
                         ? ' Gesperrt oder geschlossen und deshalb geblieben: ' . implode(', ', array_map('nb_datum_kurz', $ergebnis['geblieben'])) . '.'
                         : '');
@@ -1613,7 +1682,9 @@ final class Web
                     (int) $this->p('gruppe_id'),
                     $this->p('aktiv') === '1'
                 );
-                return 'Das Kind ist geändert.';
+                $plaetze = $this->p('aktiv') === '1' ? [] : $nb->kommendePlaetze((int) $this->p('id'), $this->jetzt->format('Y-m-d'));
+                return 'Das Kind ist geändert.' . ($plaetze === [] ? ''
+                    : ' Es hat noch einen Platz am ' . implode(', ', array_map('nb_datum_kurz', $plaetze)) . '. Kommt es nicht mehr, mach ihn auf der Seite „Tag“ frei.');
             case 'kind_loeschen':
                 if ($this->p('sicher') !== '1') {
                     throw new Hinweis('Setze bitte das Häkchen, wenn du das Kind ganz löschen willst.');
@@ -1642,6 +1713,10 @@ final class Web
                     if (count($ergebnis['fehler']) > 5) {
                         $text .= ' / und ' . nb_anzahl(count($ergebnis['fehler']) - 5, 'weitere Zeile', 'weitere Zeilen');
                     }
+                }
+                if ($ergebnis['ausgetragen'] !== []) {
+                    $text .= ' Ausgetragen und darum nicht neu angelegt: ' . self::namenKurz(array_unique($ergebnis['ausgetragen']), 150)
+                        . '. Soll ein Kind wieder auf die Liste, änder es unter „Ausgetragen“.';
                 }
                 return $text;
             case 'abwesend_neu':
@@ -1754,11 +1829,7 @@ final class Web
                 if ($this->p('neu') !== $this->p('neu2')) {
                     throw new Hinweis('Die beiden neuen Eingaben sind nicht gleich.');
                 }
-                // Auch das Ändern ist gebremst (NEU_ART).
-                if ($nb->gebremst(Notbetreuung::NEU_ART, $this->ip(), time())) {
-                    throw new Hinweis(self::PASSWORT_GEBREMST_SATZ);
-                }
-                $nb->fehlversuch(Notbetreuung::NEU_ART, $this->ip(), time());
+                $this->neuesPasswortBremsen();
                 $nb->setzeAdminPasswort($this->p('neu'));
                 $this->anmelden();
                 return 'Das Admin-Passwort ist geändert.';
@@ -1795,6 +1866,15 @@ final class Web
             $this->nb->fehlversuch($art, $this->ip(), $zeit);
             throw new Hinweis('Das bisherige Passwort stimmt nicht.');
         }
+    }
+
+    /** Auch das Ändern des eigenen Passworts ist gebremst, für Leitung und Technik (NEU_ART). */
+    private function neuesPasswortBremsen(): void
+    {
+        if ($this->nb->gebremst(Notbetreuung::NEU_ART, $this->ip(), time())) {
+            throw new Hinweis(self::PASSWORT_GEBREMST_SATZ);
+        }
+        $this->nb->fehlversuch(Notbetreuung::NEU_ART, $this->ip(), time());
     }
 
     public const PASSWORT_GEBREMST_SATZ = 'Zu viele falsche Versuche. Versuch es bitte später noch einmal, frühestens in einer Viertelstunde.';
@@ -1932,6 +2012,14 @@ final class Web
         try {
             $this->melden('ok', $this->technikSchritt($aktion));
         } catch (Hinweis $e) {
+            if ($aktion === 'mail_server') {
+                $ansicht = new Ansicht($this->nb, $this->jetzt, $this->formularSchutz());
+                $ansicht->abgelehnt = $_POST;
+                // Das Passwort steht nie wieder im Formular: das muss die Meldung sagen.
+                echo $ansicht->technik($this->technikStand(), $this->basisAdresse() . '/', ['art' => 'fehler', 'text' => $e->getMessage()
+                    . ($this->p('passwort') !== '' ? ' Gib auch das Passwort bitte noch einmal ein.' : '')]);
+                return;
+            }
             $this->melden('fehler', $e->getMessage());
         }
         $this->weiter('/technik');
@@ -1952,6 +2040,7 @@ final class Web
                 if ($this->p('neu') !== $this->p('neu2')) {
                     throw new Hinweis('Die beiden neuen Eingaben sind nicht gleich.');
                 }
+                $this->neuesPasswortBremsen();
                 $this->nb->setzeTechnikPasswort($this->p('neu'));
                 $this->technikAnmelden();
                 return 'Das Passwort der Technik ist geändert. Alle anderen Geräte der Technik sind abgemeldet.';

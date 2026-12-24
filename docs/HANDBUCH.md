@@ -238,7 +238,7 @@ Die Eltern-Seite öffnet sich nur mit dem **Link des Tages**:
   eine eigene Mail: mit dem Team-Link (nur zum Lesen) oder, wenn es keinen gibt, ohne Link; der Link der Eltern geht nie
   ans Team (siehe „Mail“ bei „Technik“). Die Leitung kann ihn außerdem kopieren und selbst weitergeben.
 - **Gültig:** Jeder Link gehört zu einem Kalendertag (Zeitzone der App) und gilt bis 24 Uhr. Die App erzeugt den Link für
-  heute und für morgen, sobald die Leitung ihre Seite „Tag“ öffnet; der für morgen gilt ab dann bis morgen 24 Uhr. An
+  heute und für morgen, sobald die Leitung ihre Seite „Tag“ öffnet oder eine Mail bei Rot ihn braucht; der für morgen gilt ab dann bis morgen 24 Uhr. An
   einzelnen Tagen gelten also höchstens zwei zugleich (dazu ein Link, der beim Aufheben auf einen späteren Tag gewandert
   ist, siehe unten).
 - **Rote Strecke:** Tage hintereinander, an denen mindestens ein Bereich rot ist; Samstag und Sonntag dazwischen
@@ -248,9 +248,9 @@ Die Eltern-Seite öffnet sich nur mit dem **Link des Tages**:
   Gerät: hebt die Leitung die letzten Tage auf, gilt er sofort kürzer, kommt ein roter Tag dazu, länger. Hebt sie einen
   Tag am Anfang oder in der Mitte auf, wandert der Link mit: derselbe Link steht dann in `eltern_links` zusätzlich unter
   dem ersten roten Tag, den er vorher abgedeckt hat und jetzt nicht mehr abdecken würde (`Notbetreuung::linksNachziehen()`,
-  in derselben Schreibsperre wie das Aufheben); steht dort schon ein anderer Link, ersetzt der ältere ihn. Es entsteht kein neuer Link, und er gilt nie länger als vorher. Die
+  in derselben Schreibsperre wie das Aufheben); steht dort schon ein anderer Link, gelten beide (jeder kann in einer Mail stehen), gezeigt wird der ältere. Es entsteht kein neuer Link, und er gilt nie länger als vorher. Die
   Bestätigung beim Aufheben sagt dann „Der Link für die Eltern bleibt gleich.“ „Link erneuern“ ersetzt den Link der
-  ganzen Strecke unter allen seinen Daten, dazu jeden anderen gültigen Link, dessen Strecke den Tag berührt (auch einen
+  ganzen Strecke unter allen seinen Daten, dazu jeden anderen gültigen Link, dessen Strecke den Tag berührt oder der irgendwo neben ihm steht (auch einen
   unter einem späteren Tag, wenn die Strecke danach nach vorne gewachsen ist); der neue gilt für ihren Rest, die Warnung nennt den letzten roten Tag, bis zu
   dem der alte gegolten hätte. Ein abgelaufener Link gilt nicht wieder, auch wenn später ein roter Tag an seine Strecke
   anschließt: beim Schließen eines Tages und bevor ein neuer roter Tag entsteht, nimmt die App die Links, deren Strecke
@@ -286,9 +286,10 @@ Die Eltern-Seite öffnet sich nur mit dem **Link des Tages**:
   nicht. Die Datensicherung enthält die Links nicht.
 - **Datenbank:** kein Umbau, kein neuer Stand: die Zeile `eltern_links` bei den Einstellungen (`{"Datum": "Link"}`, nur
   Links, die noch gelten; ein Link einer roten Strecke steht unter dem Tag, für den er entstand, nach dem Aufheben einzelner Tage auch unter
-  dem nächsten roten Tag; Älteres wird überschrieben) und `eltern_link_verlauf` (wann erneuert, ohne Link). Der Link steht im
+  dem nächsten roten Tag; stehen dort zwei, trennt sie ein Leerzeichen; Älteres wird überschrieben) und `eltern_link_verlauf` (wann erneuert, ohne Link). Der Link steht im
   Klartext darin, weil die Leitung ihn wieder sehen und kopieren muss. Ältere Stände der App lassen beide Zeilen liegen
-  und zeigen die Eltern-Seite weiter ohne Link.
+  und zeigen die Eltern-Seite weiter ohne Link; Stände, die den Link schon kennen, aber nicht zwei unter einem Tag, überlesen
+  einen solchen Eintrag: nach einer Rückkehr dorthin den Link an die Eltern neu schicken.
 
 ## Team-Link
 
@@ -493,12 +494,20 @@ Die Tests brauchen kein fremdes Werkzeug. Jeder Test läuft auf einer eigenen, l
 | `test_gesamtbremse.php` | Gesamtbremse für Leitung und Technik: 49 Fehlversuche von verschiedenen IPs noch nicht, der 50. schon, nach 15 Minuten frei, je Art für sich; bekanntes Gerät kommt durch (auch von neuer IP), unbekanntes wartet ohne Prüfung des Passworts (kein neuer Fehlversuch, dieselbe Meldung), Bremse je IP für bekannte Geräte wie bisher; nur HMAC gespeichert; nach 180 Tagen vergessen, neue Anmeldung verlängert, täglicher Lauf löscht; höchstens 20 je Art; Eltern-Passwort, Namens-Suche, Tages-Link ohne Gesamtbremse; Verlauf der Technik ohne IP, höchstens einmal je 15 Minuten; nicht in der Sicherung; Tabelle ohne neuen Stand; Texte aus den Konstanten |
 | `test_haertung.php` | Passwörter beim Setzen (Länge in Zeichen, Technik ab 14, zu leichte für Leitung und Technik abgelehnt, Eltern nur die Länge, ein altes leichtes gilt weiter), Bremse beim bisherigen Passwort (Leitung und Technik, je IP, gezählt unter ihrer Art), HSTS nur über HTTPS, Formular-Schutz an der Anmeldung (bestehendes `nb_g` gleicher Wert ohne Anmeldung, untergeschobenes `nb_g` abgelehnt, nach dem Abmelden ungültig), `nb_g` bei jeder Nutzung verlängert |
 | `test_nachbesserung.php` | Eltern nur ab heute (Schritt, Weitergeben, Zurücknehmen, Tausch anbieten und annehmen, auch wieder geöffnet; die Leitung schon), Ntfy beim Zeitraum am ersten ungemeldeten Datum, neuere Datenbank öffnet nicht (nichts geändert), zwei Indizes für `versuche` (auch in älterer Datenbank, genutzt), doppelte Namen wie die Suche, ausgetragene Kinder auf einmal löschen (auch über die Seiten, Häkchen, Formular-Schutz, nur Leitung), Einstellungen in einem Zug, nur ganze Platzzahlen und gültiges „Rot bis“, Abwesenheit ohne freien Grund |
+| `test_anrede.php` | die App duzt überall, keine förmliche Anrede |
+| `test_aushang.php` | Aushang: der QR-Code zurückgelesen, die Seite `/admin/aushang` |
+| `test_eltern_tage.php` | Übersicht „Mein Kind an den roten Tagen“ |
+| `test_texte_strecke.php` | Texte zu roten Strecken, zum Anmelden und zur Mitteilung stimmen mit dem Verhalten |
+| `test_titel.php` | eigener Titel der App |
+| `test_trennung.php` | im Repository steht nichts von einer bestimmten Kita |
+| `test_vergabe_luecken.php` | Wiedernehmen im Anmelden, vorläufige Plätze beim Auslösen, Zähler nur durch die App |
+| `test_zeitraum.php` | „Rot bis“, „Morgen auch rot“, Rot aufheben, ein Link für die rote Strecke |
 | `test_uebersprungen.php` | ein zweiter Lauf ohne `php-cgi` (`NB_TEST_OHNE_CGI=1`): übersprungene Tests mit Namen, Grund und Zahl, kein Fehlschlag, die anderen laufen |
 
 `test_seiten.php` braucht `php-cgi` (bei PHP dabei) und legt je Test eine eigene Datenbank in einem Wegwerf-Ordner an;
 es läuft ohne Netz und ohne gestarteten Server. Fehlt `php-cgi`, werden diese Tests übersprungen und das wird gesagt:
 jeder steht mit „ÜBER“ und dem Grund in der Ausgabe (die Seitentests von `test_seiten`, `test_tageslink`,
-`test_verlauf_ip`, `test_tage_loeschen` und `test_zeitraum` je Datei als ein Eintrag), und die letzte Zeile zählt sie („…, N übersprungen“ und darunter
+`test_verlauf_ip`, `test_tage_loeschen`, `test_zeitraum`, `test_technik`, `test_technik_aussehen` und `test_technik_favicon` je Datei als ein Eintrag), und die letzte Zeile zählt sie („…, N übersprungen“ und darunter
 „Übersprungen, php-cgi fehlt: N Tests (nicht geprüft)“). Übersprungene Tests zählen nicht als bestanden, machen den
 Lauf aber auch nicht rot. Ein Test meldet das mit `uebersprungen('Grund')` aus `tests/run.php`. Mit
 `NB_TEST_OHNE_CGI=1 php tests/run.php` sieht man, was ohne `php-cgi` liefe.
@@ -520,7 +529,8 @@ Im Admin-Bereich unter „Kinder" → „Kinderliste importieren" die Liste als 
 - Eine Überschrift je Gruppe, der Bereich (`U3` oder `Ü3`) in Klammern. Gruppen, die es noch nicht gibt, entstehen dabei.
 - Ein Kind je Zeile. Bei gleichem Vornamen im selben Bereich kommt hinter ein Semikolon ein Zusatz.
 - Auch möglich, eine Zeile je Kind: `Bereich; Gruppe; Vorname; Zusatz`, freiwillig danach `Zähler; letzter Platz`.
-- Kinder, die es schon gibt, bleiben unverändert; die Liste lässt sich also mehrfach einspielen.
+- Kinder, die es schon gibt, bleiben unverändert; die Liste lässt sich also mehrfach einspielen. Das gilt auch für
+  ausgetragene Kinder: sie bleiben ausgetragen, und das Ergebnis nennt sie.
 - Den Zähler bringt keine Liste mit: Jedes neue Kind startet mit dem Durchschnitt seines Bereichs. Steht in der Liste
   ein Zähler, wird er überlesen, und das Ergebnis des Imports sagt es; der letzte Platz (`2026-11-05`) gilt.
 - Ältere Listen gehen weiter: Steht nach dem Zusatz genau `A` oder `B` (die frühere Hälfte), wird das Feld übergangen.
@@ -612,7 +622,7 @@ Im Admin-Bereich unter „Kinder" → „Kinderliste importieren" die Liste als 
 - Ändert die Leitung nach dem Zählen noch etwas, wird die Zählung des Tages sofort berichtigt.
 - **Plätze reduzieren, auch wenn alle belegt sind:** Fällt noch mehr Personal aus, senkt die Leitung bei „Plätze“ auf
   der Seite „Tag“ die Zahl auch unter die belegten Plätze (kleinste Zahl 1, wie bisher). Erst kommt eine Warnung
-  „Achtung: Alle Plätze sind bereits belegt.“ mit den Kindern, die ihren Platz verlieren, die mit sicherem Platz in
+  „Achtung: Alle Plätze sind bereits belegt.“ (sind noch welche frei: „Achtung: Es sind mehr Plätze belegt.“) mit den Kindern, die ihren Platz verlieren, die mit sicherem Platz in
   einer eigenen Zeile; geändert wird erst mit „Trotzdem reduzieren“. Es weichen zuerst die Notplätze, reicht das nicht,
   auch sichere Plätze, jeweils der zuletzt vergebene zuerst (nach dem neuesten gültigen Schritt im Verlauf; sichere
   Plätze ohne Schritt in umgekehrter Reihenfolge des Auslösens). Die Bestätigung schickt die gezeigte Lage mit (Zahl
@@ -655,8 +665,8 @@ Im Admin-Bereich unter „Kinder" → „Kinderliste importieren" die Liste als 
   Die anderen Tage behalten ihre Verteilung (die Eltern kennen sie schon). Ausnahme: ein Tausch mit einem Tag, der bleibt,
   wird dort vorher aufgelöst (`Notbetreuung::tauscheAufloesen()`, in derselben Schreibsperre): der andere Tag geht an das
   Kind zurück, das ihn vor dem Tausch hatte, und die beiden Zeilen dort gelten als von der Leitung zurückgenommen (ist der
-  Tag gezählt, wird neu gezählt). Hat sich dort nach dem Tausch bei einem der beiden Kinder etwas geändert, bleibt der Tag,
-  wie er ist. Die Rückfrage beim Aufheben nennt beides. Kommentare bleiben stehen; ist der Tag danach nicht mehr rot,
+  Tag gezählt, wird neu gezählt). Hat sich dort nach dem Tausch bei einem der beiden Kinder etwas geändert oder ist der Tag
+  schon vorbei (vergangen oder geschlossen), bleibt er, wie er ist. Die Rückfrage beim Aufheben nennt beides. Kommentare bleiben stehen; ist der Tag danach nicht mehr rot,
   stehen seine Kommentare nur noch auf seiner eigenen Seite (bei der Leitung, mit „Löschen“; die Eltern sehen sie nicht), nicht mehr bei den anderen Tagen der Strecke. Auch das sagt
   die Rückfrage, wenn der Tag Kommentare hat. Danach zeigt die Ampel für diese Tage wieder
   Grün (oder Gelb, wenn es eingeschaltet ist).
@@ -772,9 +782,9 @@ Eltern sehen keinen Unterschied zwischen sicherem Platz und Notplatz: bei „Mei
 heißen „1 Platz ist frei." / „2 Plätze sind frei.", und die Fragen und Antworten kommen ohne beide Wörter aus. Die
 Leitung sieht auf der Seite „Tag" und in ihrer Hilfe weiter „sicherer Platz" und „Notplatz".
 
-Den **Verlauf** (wer hat wann was geändert) sieht nur die Leitung auf der Seite „Tag", mit „Rückgängig" für jeden
-Schritt. Eltern nehmen einen eigenen Schritt bei „Mein Kind" zurück: „Platz doch wieder nehmen" nach dem Abgeben (solange
-ein Platz frei ist; ein sicherer Platz ist danach wieder ein sicherer Platz; nicht nach einem Weitergeben oder Tausch) und „Platz abgeben" nach dem Belegen.
+Den **Verlauf** (wer hat wann was geändert) sieht nur die Leitung auf der Seite „Tag", mit „Rückgängig" beim neuesten
+Schritt eines Kindes (nicht mehr, wenn die Platzzahl seither anders ist oder ein Kind des Schritts ganz gelöscht). Eltern nehmen einen eigenen Schritt bei „Mein Kind" zurück: „Platz doch wieder nehmen" nach dem Abgeben (solange
+ein Platz frei ist; ein sicherer Platz ist danach wieder ein sicherer Platz, außer die Leitung hat die Zahl der sicheren Plätze inzwischen so weit gesenkt, dass keiner mehr übrig ist: dann ein Notplatz („Rückgängig“ stellt dagegen immer genau den alten Stand her); nicht nach einem Weitergeben oder Tausch) und „Platz abgeben" nach dem Belegen.
 
 **IP-Adresse im Verlauf:** Hinter jedem Schritt der Eltern steht im Verlauf der Leitung die IP, von der er kam
 („… · Eltern · IP 203.0.113.7“): Platz abgeben, nehmen, weitergeben (beide Kinder), tauschen (alle vier Zeilen, die IP
@@ -811,7 +821,7 @@ Abwesenheiten, die davor enden. `tageGrenze()` ist das frühere von „letzter 1
 im Dezember oder März geht nichts aus dem laufenden Kita-Jahr. Kommentare mit einem Datum vor `loeschGrenze()` und
 vergangene Einträge der Vorwarnung (`ampel_gelb`) gehen schon nach 14 Tagen. Gelöscht wird nur ein **fertiger** Tag
 (nicht offen und gezählt); ein wieder geöffneter alter Tag bleibt bis zum ersten Lauf nach dem Zählen. Bis dahin ändert
-sich an einem Tag nichts. „Letzte Tage“ zeigt zuerst die Tage der letzten 14 Tage (`AUFHEBEN_TAGE`, dazu künftige),
+sich an einem Tag nichts. „Letzte Tage“ zeigt zuerst die Tage der letzten 14 Tage (`AUFHEBEN_TAGE`; künftige stehen darüber unter „Kommende rote Tage“),
 darunter einen Link „Ältere Tage (N)“: derselbe Aufruf mit `aeltere=1` zeigt alle übrigen. Es werden nur Zeilen
 gelöscht, nie über `zaehlungZurueck()`: `zaehler` und `letzter_platz` der Kinder bleiben, auch über den 1.8. hinaus
 (am Stichtag wird nichts zurückgesetzt); ein neues Kind startet wie bisher mit dem Durchschnitt seines Bereichs. Eine früher gemerkte Einstellung
@@ -820,7 +830,8 @@ Tages den letzten Platz eines Kindes genauso zurückrechnet, steht das Datum ein
 `plaetze.letzter_vorher` der gezählten Plätze desselben Kindes, die bleiben. „Rot aufheben“ der Leitung (auch
 „ab diesem Tag“) merkt sich nichts. **Ganz löschen** (`kindLoeschen()`, Seite „Kinder“, nur bei einem ausgetragenen Kind, mit
 Häkchen) löscht in einer Transaktion Plätze, Anmeldungen, Verlauf, Abwesenheiten und das Kind; das geht nicht, solange
-es an einem Tag, der noch nicht geschlossen und gezählt ist, einen Platz oder eine Anmeldung hat. Die Zähler der anderen
+es an einem Tag, der noch nicht geschlossen und gezählt ist, einen Platz oder eine Anmeldung hat. An den Kommentaren fällt
+der Name heraus, auch wenn ein anderes Kind genauso heißt: Löschen geht hier vor. Die Zähler der anderen
 Kinder und die Zählung der Tage bleiben. `secure_delete` überschreibt das Gelöschte in der Datei. Ausgetragene Kinder
 bleiben gespeichert, bis die Leitung sie löscht: Unter „Ausgetragen“ steht darum, wie viele es sind, und ein Knopf
 „Alle ausgetragenen löschen“ (mit Häkchen, `ausgetrageneLoeschen()`), der jedes wie „Ganz löschen“ löscht; wer noch
@@ -882,7 +893,8 @@ eigenem Passwort. Von den Seiten der Leitung führt kein Link dorthin. Er kann:
    `nb-sicherung-…` im Daten-Ordner (nicht im Temp-Ordner des Systems) und ist nach dem Senden weg: im `finally`, dazu
    beim Beenden des Skripts (`register_shutdown_function`, mit `ignore_user_abort`, auch wenn der Browser den Download
    abbricht). Reste eines hart beendeten Laufs, älter als eine Stunde (`Web::SICHERUNG_REST_SEKUNDEN`), räumt der
-   nächste Abruf weg. Jeder Abruf steht im Verlauf; die Leitung sieht ihn in den Einstellungen unter „Schritte der Technik“.
+   nächste Abruf weg. Jeder Abruf steht im Verlauf; die Leitung sieht ihn in den Einstellungen unter „Schritte der Technik“
+   (dort bleiben Abrufe und ein neu gesetztes Passwort der Leitung stehen, auch wenn über 200 andere Schritte folgen).
 5. **Logo** und **Favicon** hochladen oder entfernen (siehe „Ordner der Kita“).
 6. **Farben**: die zwei Hausfarben (`--orange`, `--hausgruen`) und die Farbe der Knöpfe (`--knopf`) aus `public/app.css`.
    Angenommen wird nur `#rrggbb`; eine Knopf-Farbe, auf der weiße Schrift einen Kontrast unter 4,5 : 1 hätte oder die als Link auf dem hellen Kasten darunter läge (WCAG),
@@ -975,19 +987,22 @@ Mail. Kopieren und Einfügen ist nicht mehr nötig, geht aber weiter.
   einmal je Datum (nicht je Bereich), bei mehreren Tagen auf einmal („Rot bis“) einmal für die ganze Strecke (vom
   ersten neuen Tag bis zum letzten). Ein Tag, der zur Strecke einer schon gesendeten Mail gehört, bekommt keine neue (auch eine wartende Mail entfällt, wenn
   eine andere ihre Tage inzwischen abgedeckt hat);
-  ein neuer roter Tag danach („Morgen auch rot“) schon. Eine Sperre (`sendet`, 120 Sekunden) verhindert doppeltes
+  ein neuer roter Tag danach („Morgen auch rot“) schon, ebenso ein aufgehobener Tag, der wieder rot wird, wenn der Link aus der
+  ersten Mail inzwischen abgelaufen ist (`mailLinkGilt()`; dafür merkt sich die App an der Mail ein Siegel des Links, nicht den Link). Eine Sperre (`sendet`, 120 Sekunden) verhindert doppeltes
   Senden aus zwei Anfragen. Gelb, freie Plätze, Sperren und Zählen schicken nichts.
 - **Erst ab dem Vortag:** Den Link gibt es nur für heute und morgen. Liegt der rote Tag weiter weg, wartet die Mail
   (`wartet`) und geht am Vortag raus: beim ersten Aufruf der App ab 0 Uhr (`Notbetreuung::schliessen` →
   `mailNachholen`) oder spätestens mit dem täglichen Lauf um 04:10. Ist der Tag bis dahin nicht mehr rot, geht sie am
   Vortag des nächsten roten Tages ihrer Strecke raus und nennt nur die Zeit, die noch rot ist; gibt es keinen, entfällt sie.
+  Ist ein Tag in der Mitte aufgehoben, gilt der Link nur bis zur Lücke: dann bekommt jeder Teil seine eigene Mail, jede am
+  Vortag ihres Teils (`Notbetreuung::mailTeile()`).
   Die Adresse der App für den Link merkt sich die App beim Auslösen und bei „Nochmal senden“ aus der Anfrage der angemeldeten Leitung
   (`mail_adresse`, `Notbetreuung::setzeAdresse`); nie aus der Anfrage von Eltern oder Fremden, deren Host-Kopf sie
   selbst bestimmen. Ohne bekannte Adresse geht keine Mail raus (Fehler „Adresse der App unbekannt“).
 - **Betreff fest:** `Mail::BETREFF` = „Notbetreuung {datum}“, also etwa „Notbetreuung 08.12.2026“; bei einer Strecke
   (mehrere rote Tage auf einmal, eine Mail) der erste bis letzte Tag, der erste ohne Jahr: „Notbetreuung 08.12. bis
   10.12.2026“; liegen die Tage in zwei Jahren, steht das Jahr bei beiden: „Notbetreuung 30.12.2026 bis 02.01.2027“
-  (`Mail::betreff($von, $bis)`). „Nochmal senden“ schickt denselben Betreff wie die erste Mail der Strecke. Der Anfang
+  (`Mail::betreff($von, $bis)`). „Nochmal senden“ schickt denselben Betreff wie die erste Mail der Strecke; kam sie noch bei niemandem an, nennt er nur die Tage, die noch rot sind. Der Anfang
   ist immer „Notbetreuung “. Niemand kann ihn ändern, damit Eltern und Team im Mailprogramm eine Filterregel anlegen
   können (so steht es auch in den Einstellungen der Leitung und in „Fragen und Antworten“ der Eltern).
 - **Inhalt:** der Text der Leitung (Vorschlag `Mail::TEXT_VORGABE`), darunter die Abholzeiten, dann der Link auf eigener
@@ -1042,14 +1057,14 @@ Mail. Kopieren und Einfügen ist nicht mehr nötig, geht aber weiter.
   `Notbetreuung::setzeMailSender()`; das Gespräch mit dem Server (`Mail::gespraech()`) prüfen sie über ein lokales Paar
   von Strömen, ohne Netz.
 - **Datenbank:** kein Umbau; alles sind Zeilen bei den Einstellungen (`mail_server`, `mail_port`, `mail_art`,
-  `mail_benutzer`, `mail_passwort`, `mail_name`, `mail_absender`, `mail_eltern`, `mail_team`, `mail_text`,
+  `mail_benutzer`, `mail_passwort`, `mail_name`, `mail_absender`, `mail_eltern`, `mail_team`, `mail_text`, `mail_text_tag`,
   `mail_abbinder`, `mail_gesendet` (Datum des ersten Tages => Stand je Verteiler, die neuesten 60), `mail_adresse`,
   `mail_fehler`; aus älteren Ständen `mail_betreff`, `mail_text_alt`).
 
 Getrennt heißt: eigenes Cookie `nb_t` nur unter `/technik`, eigene Sitzung (höchstens 2 Stunden), eigene Bremse
 (dieselben Zahlen wie bei der Leitung, aber für sich gezählt). Kein Schritt der Leitung geht unter `/technik`, keiner der
 Technik unter `/admin`. Die Leitung kann das Passwort der Technik weder sehen noch ändern; beide Passwörter müssen
-verschieden sein. Ändert die Leitung ihr Passwort fünfmal in
+verschieden sein. Ändern Leitung oder Technik ihr eigenes Passwort fünfmal in
 15 Minuten, ist je Adresse eine Viertelstunde Pause (`Notbetreuung::NEU_ART`); das Neusetzen durch die Technik zählt nicht.
 
 **Fehler-Datei:** Was bisher nur an `error_log` ging, steht zusätzlich in `fehler.log` im Daten-Ordner (eine Zeile je
@@ -1062,7 +1077,9 @@ Protokoll von PHP: so steht auch dort kein eingegebener Wert, kein Link-Schlüss
 Verlauf die Zeile `technik_verlauf`; die Sitzungen liegen in der Tabelle `sitzungen` unter einem eigenen Schlüssel
 (`t:` vorn). Ältere Stände der App lesen und schreiben die Datei weiter.
 
-**Eine heruntergeladene Datensicherung zurückholen:** Die Datei an die Stelle von `app.sqlite` legen. Da die Passwörter
+**Eine heruntergeladene Datensicherung zurückholen:** Die Datei an die Stelle von `app.sqlite` legen, am Server nach
+„Eine Sicherung zurückholen“ in [server/README.md](../server/README.md): als `app.sqlite.neu` in den Datenordner kopieren
+(statt des Entpackens in Schritt 2), alle anderen Schritte bleiben gleich. Da die Passwörter
 von Leitung und Technik darin leer sind, kommen sie beim ersten Aufruf wieder aus der Env-Datei (`ADMIN_PASSWORT`,
 `TECHNIK_PASSWORT`): dafür die beiden Zeilen vorübergehend wieder eintragen und nach dem ersten Aufruf wieder
 entfernen. Lokal legt man sie wie beim ersten Start fest. Eine Datenbank aus einem neueren Stand der App (`PRAGMA
@@ -1072,7 +1089,7 @@ und in `fehler.log`) und ändert nichts an der Datei.
 
 **Einen Zähler richten:** Den Zähler führt die App allein (Start mit dem Durchschnitt des Bereichs, eins mehr für jeden
 gezählten Platz beim Schließen des Tages). Die Leitung ändert ihn nicht, weder im Formular noch beim Import; einen
-Fehler an einem Tag behebt sie am Tag selbst (Tag wieder öffnen, Platz nehmen, nicht erschienen). Stimmt eine Zahl
+Fehler an einem Tag behebt sie am Tag selbst (Tag wieder öffnen, Platz frei machen, nicht erschienen). Stimmt eine Zahl
 trotzdem wirklich nicht, richtet die Technik sie direkt in der Datenbank am Server, in der Tabelle `kinder`, Spalte
 `zaehler`. Vorher eine Sicherung der Datenbank anlegen (sie enthält die Namen der Kinder: danach löschen). Im
 Daten-Ordner (`APP_DATA_DIR`), hier für ein Beispiel-Kind „Anna“ in der Gruppe Eulen:
@@ -1170,8 +1187,8 @@ NB_TEST_ZEIT="2026-12-02 18:05" php -S localhost:8080 -t public
   beim Öffnen der Datenbank, ohne neuen Stand; in der Datensicherung ist sie leer. Hilfe („Admin-Passwort ändern“) und
   Seite „Datenschutz“ nennen die Zahlen aus den Konstanten. Kommentare der Eltern: höchstens 300 sichtbare je Tag
   (`KOMMENTARE_JE_TAG`, gelöschte zählen nicht) und 20 je IP in 15 Minuten (`KOMMENTARE_JE_IP`, gezählt an `ip` und
-  `zeit` der Kommentare, auch gelöschte; ohne gültige IP zählen alle Kommentare ohne IP zusammen). Die Leitung ist von
-  beiden Grenzen ausgenommen.
+  `zeit` der Kommentare, auch gelöschte; ohne gültige IP zählen alle Kommentare ohne IP zusammen). Nach 50 Schritten der
+  Eltern je Kind und Tag (`SCHRITTE_JE_KIND`; Abgeben, Nehmen, Weitergeben, Tauschen) geht für sie nur noch das Abgeben. Die Leitung ist von diesen Grenzen ausgenommen.
 - **Nach dem Aufsetzen** melden sich Leitung und Technik sofort je einmal an, damit die App ihre Geräte kennt; den
   Notweg, wenn neue Geräte wegen der Gesamtbremse dauerhaft warten, beschreibt `server/README.md`.
 - `fehler.log` im Daten-Ordner: die letzten Fehler für die Seite der Technik. Der Daten-Ordner liegt nie unter `public/`.

@@ -10,8 +10,9 @@ trait NotbetreuungElternLink
     //
     // Die Eltern-Seite öffnet sich nur mit dem Link des Tages: /l/ + acht
     // Zeichen. Jeder Link gehört zu einem Kalendertag (Zeitzone der App) und
-    // gilt bis 24 Uhr dieses Tages. Es gelten höchstens zwei zugleich: der von
-    // heute und, sobald erzeugt, der von morgen. Die Links stehen als eine Zeile
+    // gilt bis 24 Uhr dieses Tages, in einer roten Strecke länger (siehe unten).
+    // Es gelten der von heute und, sobald erzeugt, der von morgen, dazu Links,
+    // die beim Aufheben auf spätere Tage gewandert sind. Die Links stehen als eine Zeile
     // bei den Einstellungen ('eltern_links', {"2026-12-02": "…", "2026-12-03": "…"}),
     // im Klartext, weil die Leitung sie wieder sehen und kopieren muss. Ältere
     // Links werden beim nächsten Schreiben überschrieben. Kein Umbau der
@@ -20,18 +21,28 @@ trait NotbetreuungElternLink
     // Ein Gerät merkt sich den Zugang mit einem gesiegelten Wert (Datum + HMAC
     // über Datum und Link mit dem Geheimnis der App), nicht mit dem Link selbst.
     // Wird der Link erneuert, passt das Siegel nicht mehr.
+    //
+    // Unter einem Datum können zwei Links stehen, mit Leerzeichen getrennt (linksNachziehen):
+    // es gelten beide, gezeigt und verschickt wird der erste.
 
-    /** @return array<string,string> Datum => Link (nur gut geformte Einträge) */
+    /** @return array<string,string> Datum => Link oder Links (nur gut geformte Einträge) */
     private function elternLinksRoh(): array
     {
         $daten = json_decode($this->einstellung('eltern_links', '{}'), true);
         $links = [];
         foreach (is_array($daten) ? $daten : [] as $datum => $code) {
-            if (is_string($datum) && nb_datum_gueltig($datum) && is_string($code) && self::linkNormal($code) === $code) {
+            if (is_string($datum) && nb_datum_gueltig($datum) && is_string($code)
+                && array_filter(self::linkCodes($code), static fn (string $c): bool => self::linkNormal($c) !== $c) === []) {
                 $links[$datum] = $code;
             }
         }
         return $links;
+    }
+
+    /** @return array<int,string> die Links eines Eintrags, der gezeigte zuerst */
+    private static function linkCodes(string $eintrag): array
+    {
+        return explode(' ', $eintrag);
     }
 
     /** @return array{0:string,1:string} heute und morgen in der Zeitzone von $jetzt (der App) */
@@ -86,7 +97,7 @@ trait NotbetreuungElternLink
     // gilt bis 24 Uhr des letzten Tages der Strecke, zu der sein Tag gehört,
     // sonst wie bisher bis 24 Uhr seines Tages. Das wird bei jedem Aufruf aus
     // den roten Tagen berechnet: Aufheben verkürzt sofort, ein neuer roter Tag
-    // verlängert. Gespeichert bleibt nur Datum => Link (eltern_links).
+    // verlängert. Gespeichert bleibt nur Datum => Link oder zwei Links (eltern_links).
     //
     // Hebt die Leitung einen roten Tag am Anfang oder in der Mitte einer
     // Strecke auf, wandert der Link mit: derselbe Link steht dann zusätzlich
@@ -190,17 +201,60 @@ trait NotbetreuungElternLink
 
     /**
      * Bis zu welchem Tag (24 Uhr) gilt der Link, der zu $datum gehört? Das
-     * Ende der roten Strecke, sonst $datum selbst.
+     * Ende der roten Strecke, sonst $datum selbst. Stehen dort zwei Links, sagt $roh, welcher gemeint ist (sonst der gezeigte).
      */
-    public function elternLinkGiltBis(string $datum): string
+    public function elternLinkGiltBis(string $datum, ?string $roh = null): string
     {
         $rot = $this->roteDatenAb(nb_tag_weiter($datum, -3));
         $ende = self::streckenEnde($datum, $rot);
         // Ist der Link beim Aufheben auf spätere Tage gewandert, gilt er bis zu deren Ende.
         $links = $this->elternLinksRoh();
-        foreach ($links as $von => $code) {
-            if (isset($links[$datum]) && $von > $datum && $code === $links[$datum]) {
+        $code = isset($links[$datum]) ? self::linkGemeint($links[$datum], $roh) : '';
+        foreach ($links as $von => $codes) {
+            if ($von > $datum && in_array($code, self::linkCodes($codes), true)) {
                 $ende = max($ende, self::streckenEnde($von, $rot));
+            }
+        }
+        return $ende;
+    }
+
+    /** Der Link $roh, wenn er in dem Eintrag steht, sonst der gezeigte. */
+    private static function linkGemeint(string $eintrag, ?string $roh): string
+    {
+        $codes = self::linkCodes($eintrag);
+        $code = $roh === null ? null : self::linkNormal($roh);
+        return in_array($code, $codes, true) ? (string) $code : $codes[0];
+    }
+
+    /**
+     * Diese Links und alle, die irgendwo neben einem von ihnen stehen: „Link erneuern“ ersetzt sie zusammen.
+     *
+     * @param array<string,string> $links
+     * @param array<int,string> $codes
+     * @return array<int,string>
+     */
+    private static function linkPartner(array $links, array $codes): array
+    {
+        do {
+            $vorher = count($codes);
+            foreach ($links as $eintrag) {
+                if (array_intersect(self::linkCodes($eintrag), $codes) !== []) {
+                    $codes = array_values(array_unique(array_merge($codes, self::linkCodes($eintrag))));
+                }
+            }
+        } while (count($codes) > $vorher);
+        return $codes;
+    }
+
+    /** Bis zu welchem Tag gälten die Links noch, die „Link erneuern“ für $datum (heute oder morgen) ersetzt? */
+    public function elternLinkErneuernTrifftBis(string $datum, DateTimeImmutable $jetzt): string
+    {
+        $links = $this->elternLinksRoh();
+        $codes = $this->linkWirdErsetzt($links, $datum, $jetzt, true)[2];
+        $ende = $datum;
+        foreach ($this->linksGueltig($links, $jetzt) as $tag => $bis) {
+            if (array_intersect(self::linkCodes($links[$tag]), $codes) !== []) {
+                $ende = max($ende, $bis);
             }
         }
         return $ende;
@@ -217,10 +271,10 @@ trait NotbetreuungElternLink
     private static function linkAbdeckung(array $links, array $rot): array
     {
         $abdeckung = [];
-        foreach ($links as $von => $code) {
+        foreach ($links as $von => $codes) {
             $ende = self::streckenEnde($von, $rot);
             foreach (array_keys($rot) as $tag) {
-                if ($von <= $tag && $tag <= $ende) {
+                foreach ($von <= $tag && $tag <= $ende ? self::linkCodes($codes) : [] as $code) {
                     $abdeckung[$code][$tag] = true;
                 }
             }
@@ -242,8 +296,8 @@ trait NotbetreuungElternLink
      * Nach dem Aufheben (in derselben Schreibsperre): Ein roter Tag, den ein
      * Link vorher abgedeckt hat und jetzt nicht mehr, bekommt denselben Link
      * (der früheste solche Tag; der deckt den Rest seiner Strecke mit ab). Steht
-     * dort schon ein anderer Link, gewinnt der ältere: ihn hat die Leitung für
-     * die ganze Strecke gesehen, und er steht in der Mail. Kein neuer Link; der
+     * dort schon ein anderer Link, gelten beide: jeder kann in einer Mail stehen.
+     * Vorn (gezeigt) steht der mit dem früheren Tag. Kein neuer Link; der
      * Link gilt dadurch nie länger als vorher.
      *
      * @param array<string,array<string,bool>> $vorher linkAbdeckungJetzt() vor dem Aufheben
@@ -257,6 +311,12 @@ trait NotbetreuungElternLink
         $rot = $this->roteDatenAb(nb_tag_weiter((string) min(array_keys($links)), -3));
         $neu = $links;
         $abdeckung = self::linkAbdeckung($neu, $rot);
+        $ersterTag = [];
+        foreach ($links as $von => $codes) {
+            foreach (self::linkCodes($codes) as $code) {
+                $ersterTag[$code] = $ersterTag[$code] ?? $von;
+            }
+        }
         foreach ($vorher as $code => $tage) {
             $tage = array_keys($tage);
             sort($tage);
@@ -264,10 +324,10 @@ trait NotbetreuungElternLink
                 if (!isset($rot[$tag]) || isset($abdeckung[$code][$tag])) {
                     continue;
                 }
-                if (isset($neu[$tag]) && array_search($neu[$tag], $links, true) <= array_search((string) $code, $links, true)) {
-                    continue;
-                }
-                $neu[$tag] = (string) $code;
+                $codes = isset($neu[$tag]) ? self::linkCodes($neu[$tag]) : [];
+                $codes[] = (string) $code;
+                usort($codes, static fn (string $a, string $b): int => $ersterTag[$a] <=> $ersterTag[$b]);
+                $neu[$tag] = implode(' ', $codes);
                 $abdeckung = self::linkAbdeckung($neu, $rot);
             }
         }
@@ -332,16 +392,44 @@ trait NotbetreuungElternLink
         $links = $this->elternLinksRoh();
         $von = $this->linkFuer($links, $datum, $jetzt);
         if ($von !== null) {
-            return $links[$von];
+            return self::linkCodes($links[$von])[0];
         }
         return (string) $this->schreiben(function () use ($datum, $jetzt): string {
             $links = $this->elternLinksRoh(); // in der Schreibsperre noch einmal: zwei Aufrufe zugleich erzeugen nur einen Link
             $von = $this->linkFuer($links, $datum, $jetzt);
             if ($von !== null) {
-                return $links[$von];
+                return self::linkCodes($links[$von])[0];
             }
             return $this->linkNeuSetzen($links, $datum, $jetzt);
         });
+    }
+
+    /**
+     * Was linkNeuSetzen() ersetzt.
+     *
+     * @param array<string,string> $links
+     * @return array{0:string,1:array<string,bool>,2:array<int,string>} Datum für den neuen Link, ersetzte Einträge, ersetzte Links
+     */
+    private function linkWirdErsetzt(array $links, string $datum, DateTimeImmutable $jetzt, bool $ganzeStrecke): array
+    {
+        $alt = [];
+        $ersetzt = [];
+        $ziel = $datum;
+        foreach ($this->linksGueltig($links, $jetzt) as $von => $ende) {
+            $strecke = $ganzeStrecke ? $this->rotStrecke($von) : [];
+            if ($ganzeStrecke && $strecke === []) {
+                $strecke = $this->rotStrecke($ende); // ein freier Samstag oder Sonntag in der Strecke
+            }
+            $beruehrt = $strecke !== [] && $strecke[0] <= $datum && $datum <= $ende;
+            if (($von <= $datum && $datum <= $ende) || $beruehrt) {
+                $ziel = min($ziel, $von);
+                $alt = array_values(array_unique(array_merge($alt, self::linkCodes($links[$von]))));
+                $ersetzt[$von] = true;
+            }
+        }
+        // Steht ein ersetzter Link anderswo neben einem zweiten, geht auch der mit: die Karte zeigt ihn nicht mehr.
+        $alt = self::linkPartner($links, $alt);
+        return [$ziel, $ersetzt, $alt];
     }
 
     /**
@@ -360,37 +448,24 @@ trait NotbetreuungElternLink
      */
     private function linkNeuSetzen(array $links, string $datum, DateTimeImmutable $jetzt, bool $ganzeStrecke = false): string
     {
-        $alt = [];
-        $ersetzt = [];
-        $ziel = $datum;
-        foreach ($this->linksGueltig($links, $jetzt) as $von => $ende) {
-            $strecke = $ganzeStrecke ? $this->rotStrecke($von) : [];
-            if ($ganzeStrecke && $strecke === []) {
-                $strecke = $this->rotStrecke($ende); // ein freier Samstag oder Sonntag in der Strecke
-            }
-            $beruehrt = $strecke !== [] && $strecke[0] <= $datum && $datum <= $ende;
-            if (($von <= $datum && $datum <= $ende) || $beruehrt) {
-                $ziel = min($ziel, $von);
-                $alt[$links[$von]] = true;
-                $ersetzt[$von] = true;
-            }
-        }
+        [$ziel, $ersetzt, $alt] = $this->linkWirdErsetzt($links, $datum, $jetzt, $ganzeStrecke);
         do {
             $neu = self::linkErzeugen();
-        } while (in_array($neu, $links, true)); // nie gleich einem anderen oder dem bisherigen Link
+        } while (in_array($neu, self::linkCodes(implode(' ', $links)), true)); // nie gleich einem anderen oder dem bisherigen Link
         $heute = $jetzt->format('Y-m-d');
         $behalten = [];
         if ($links !== []) {
             $rot = $this->roteDatenAb(nb_tag_weiter((string) min(array_keys($links)), -3));
-            foreach ($links as $von => $code) {
+            foreach ($links as $von => $codes) {
                 if (isset($ersetzt[$von]) || self::streckenEnde($von, $rot) < $heute) {
                     continue; // ersetzt (der neue steht unter $ziel) oder abgelaufen
                 }
-                $behalten[$von] = isset($alt[$code]) ? $neu : $code;
+                $behalten[$von] = array_intersect(self::linkCodes($codes), $alt) !== [] ? $neu : $codes;
             }
         }
         $behalten[$ziel] = $neu;
         ksort($behalten);
+        $this->mailLinkErsetzt($alt, $neu);
         $this->setze('eltern_links', (string) json_encode($behalten));
         return $neu;
     }
@@ -451,8 +526,10 @@ trait NotbetreuungElternLink
         $links = $this->elternLinksRoh();
         $treffer = null;
         foreach (array_keys($this->linksGueltig($links, $jetzt)) as $datum) {
-            if ($code !== '' && hash_equals($links[$datum], $code) && $treffer === null) {
-                $treffer = $datum; // derselbe Link unter zwei Daten (gewandert): der früheste
+            foreach (self::linkCodes($links[$datum]) as $gilt) {
+                if ($code !== '' && hash_equals($gilt, $code) && $treffer === null) {
+                    $treffer = $datum; // derselbe Link unter zwei Daten (gewandert): der früheste
+                }
             }
         }
         return $treffer;
@@ -463,14 +540,24 @@ trait NotbetreuungElternLink
         return hash_hmac('sha256', 'elternlink|' . $datum . '|' . $code, $this->einstellung('geheim'));
     }
 
-    /** Der Wert, den sich ein Gerät nach dem Öffnen des Links von $datum merkt. Enthält den Link nicht. */
-    public function elternZugang(string $datum): string
+    /** Passt das Siegel von $datum zu einem der Links eines Eintrags? */
+    private function siegelPasst(string $datum, string $eintrag, string $siegel): bool
+    {
+        $passt = false;
+        foreach (self::linkCodes($eintrag) as $code) {
+            $passt = hash_equals($this->zugangSiegel($datum, $code), $siegel) || $passt;
+        }
+        return $passt;
+    }
+
+    /** Der Wert, den sich ein Gerät nach dem Öffnen des Links $roh von $datum merkt. Enthält den Link nicht. */
+    public function elternZugang(string $datum, ?string $roh = null): string
     {
         $links = $this->elternLinksRoh();
         if (!isset($links[$datum])) {
             throw new InvalidArgumentException('Für diesen Tag gibt es keinen Link.');
         }
-        return $datum . '.' . $this->zugangSiegel($datum, $links[$datum]);
+        return $datum . '.' . $this->zugangSiegel($datum, self::linkGemeint($links[$datum], $roh));
     }
 
     /**
@@ -497,7 +584,7 @@ trait NotbetreuungElternLink
         $datum = $teile[0];
         $links = $this->elternLinksRoh();
         if (isset($links[$datum]) && isset($this->linksGueltig([$datum => $links[$datum]], $jetzt)[$datum])
-            && hash_equals($this->zugangSiegel($datum, $links[$datum]), $teile[1])) {
+            && $this->siegelPasst($datum, $links[$datum], $teile[1])) {
             return $datum;
         }
         // Ist der Link beim Aufheben auf einen späteren Tag gewandert, gilt das
@@ -505,11 +592,28 @@ trait NotbetreuungElternLink
         // oder erneuerten), und nur vorwärts.
         $treffer = null;
         foreach ($this->linksGueltig($links, $jetzt) as $von => $ende) {
-            if ($von > $datum && hash_equals($this->zugangSiegel($datum, $links[$von]), $teile[1]) && $treffer === null) {
+            if ($von > $datum && $this->siegelPasst($datum, $links[$von], $teile[1]) && $treffer === null) {
                 $treffer = $von;
             }
         }
         return $treffer;
+    }
+
+    /** Bis zu welchem Tag (24 Uhr) gilt der gemerkte Zugang eines Geräts, also sein Link? null = er gilt nicht. */
+    public function elternZugangBis(string $wert, DateTimeImmutable $jetzt): ?string
+    {
+        if ($this->elternZugangGilt($wert, $jetzt) === null) {
+            return null;
+        }
+        [$datum, $siegel] = explode('.', $wert, 2);
+        $links = $this->elternLinksRoh();
+        $ende = null;
+        foreach ($this->linksGueltig($links, $jetzt) as $von => $bis) {
+            if ($von >= $datum && $this->siegelPasst($datum, $links[$von], $siegel)) {
+                $ende = max((string) $ende, $bis);
+            }
+        }
+        return $ende;
     }
 
     /** @return array<int,array{zeit:string,datum:string}> */
@@ -534,7 +638,7 @@ trait NotbetreuungElternLink
     // ------------------------------------------------------ Team-Link
     //
     // Ein eigener Link für das Team: /team/<Schlüssel> zeigt nur zum Lesen,
-    // welche Kinder heute und morgen je Bereich einen Platz haben. Der
+    // welche Kinder heute und am nächsten Werktag je Bereich einen Platz haben. Der
     // Schlüssel steht wie der Link der Eltern im Klartext bei den
     // Einstellungen ('team_link', '' = keiner) und wird mit hash_equals
     // verglichen. Es gibt höchstens einen; ein neuer ersetzt den alten sofort.

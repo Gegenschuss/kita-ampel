@@ -199,7 +199,7 @@ test('Handbuch und Server-Anleitung: Ntfy-Zeitgrenze wie im Code, Bilder zurück
     txHat('nicht für die Mitteilung als Ganzes', $readme);
     txNicht('steht am nächsten hinten', $readme);
     $server = (string) file_get_contents(dirname(__DIR__) . '/server/README.md');
-    txHat('&& chown -h app-NAME:app-NAME $(tar -tzf /var/backups/apps/NAME/STEMPEL-bilder.tar.gz)', $server);
+    txHat('&& chown -h app-NAME:app-NAME $(tar -tzf /root/bilder.tar.gz)', $server);
 });
 
 test('„Rot bis“ mit Losen: die Eltern-Seite eines späteren Tages nennt beim Ende des Anmeldens Wochentag und Datum statt „heute“', function (): void {

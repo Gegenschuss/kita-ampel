@@ -5,7 +5,7 @@
 //   Samstag und Sonntag dazwischen unterbrechen sie nicht (rotStrecke() mit Bereich).
 //   Ohne Bereich zählt jeder rote Tag, wie für Link und Kommentare.
 // - „Der Reihe nach“: bei der Vergabe zählen die Plätze früherer, noch nicht gezählter
-//   Tage des Bereichs vorläufig mit (wie beim Auslösen); fällige Tage werden nach Datum
+//   Tage des Bereichs vorläufig mit (beim Auslösen auch spätere); fällige Tage werden nach Datum
 //   vergeben, der früheste zuerst.
 // - „Wer zuerst kommt“: ein Kind mit Platz an einem anderen Tag der Strecke nimmt einen
 //   freien Platz erst am Vorabend ab 18 Uhr. Kein Umweg über Weitergeben, Abgeben und

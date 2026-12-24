@@ -188,7 +188,7 @@ test('Außerhalb des Anmeldens: nach dem Weitergeben kein „Platz doch wieder n
         $mein = lkMeinKind($nb, $sicher[0], $jetzt);
         lkHat('<span class="marke abgegeben">Platz abgegeben</span>', $mein, $art);
         lkNicht('Platz doch wieder nehmen', $mein, $art . ': nach dem Weitergeben, kein Platz frei');
-        lkNicht('Der Platz ist inzwischen vergeben', $mein, $art);
+        lkNicht('Gerade ist kein Platz mehr frei', $mein, $art);
         lkHat('Gerade ist kein Platz frei', $mein, $art . ': wie alle ohne Platz');
         // Ein anderes Kind gibt seinen Platz einfach ab: ein Platz ist frei.
         $nb->schritt($tag, $sicher[1], 'abgabe', 'eltern', $jetzt);
@@ -209,7 +209,7 @@ test('Außerhalb des Anmeldens: nach dem Weitergeben kein „Platz doch wieder n
         // Kein Platz mehr frei: auch nach dem Abgeben kein Knopf, nur der Hinweis.
         $mein = lkMeinKind($nb, $sicher[1], $jetzt);
         lkNicht('Platz doch wieder nehmen', $mein, $art . ': nach dem Abgeben, kein Platz frei');
-        lkHat('Der Platz ist inzwischen vergeben', $mein, $art);
+        lkHat('Gerade ist kein Platz mehr frei', $mein, $art);
     }
 });
 

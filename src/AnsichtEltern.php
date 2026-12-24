@@ -244,7 +244,7 @@ trait AnsichtEltern
             . '<p class="datum">Stand: ' . e(nb_uhrzeit($this->jetzt->format('Y-m-d H:i:s'))) . ' Uhr</p></header>'
             . '<p class="seite-zweck">' . e(self::TEAM_SATZ) . '</p>'
             . $this->teamTag($heute, 'Heute');
-        // Rot gibt es nur an Werktagen: am Freitag zeigt die Seite darum den Montag, mit Wochentag in der Überschrift.
+        // Am Freitag zeigt die Seite den Montag, mit Wochentag in der Überschrift: am Wochenende ist die Kita zu.
         $naechster = Notbetreuung::naechsterWerktag($heute);
         $inhalt .= $naechster === nb_tag_weiter($heute, 1)
             ? $this->teamTag($naechster, 'Morgen')
@@ -353,7 +353,7 @@ trait AnsichtEltern
             $knopf = 'Ja, Platz abgeben';
             $html .= '<p class="warnung">Du gibst den Platz von ' . e($wer) . ' für ' . e($wann) . ' ab.</p>'
                 . '<p>' . ($this->nb->anmeldenLaeuft($frage['tag'])
-                    ? 'Der Platz kommt zu den freien Plätzen, die ' . e($this->schlussWann((string) $frage['tag']['anmelden_bis'], $frage['tag'])) . ' vergeben werden.'
+                    ? 'Der Platz kommt zu den freien Plätzen, die ' . e($this->schlussWann($this->nb->anmeldenEnde($frage['tag']), $frage['tag'])) . ' vergeben werden.'
                     : 'Der Platz wird sofort frei, und ein anderes Kind kann ihn nehmen.') . ' Für dein Kind zählt der Tag dann nicht. '
                 . 'Wieder nehmen kannst du ihn nur, solange er noch frei ist. Hat ihn ein anderes Kind genommen, ist er weg.</p>';
         } elseif ($aktion === 'tausch_anbieten') {
@@ -1018,7 +1018,7 @@ trait AnsichtEltern
         $frei = (int) $u['frei'];
         $html = '<section class="karte bereich"><h2>' . e(nb_bereich_name($bereich)) . '</h2>'
             . '<p class="zahlen">' . nb_anzahl((int) $tag['plaetze'], 'Platz', 'Plätze') . ' · ' . (int) $u['belegt'] . ' belegt · <strong>'
-            . $frei . ' frei</strong> <span class="leise">· ' . e($this->statusText($tag)) . '</span></p>';
+            . $frei . ' frei</strong> <span class="leise">· ' . e($this->statusText($tag, true)) . '</span></p>';
         $html .= $this->freiZeile($tag, $frei);
         return $html . '<p class="leise">Die Namen sind versteckt. Ob dein Kind einen Platz hat, siehst du oben bei „Mein Kind“.</p></section>';
     }
@@ -1062,8 +1062,11 @@ trait AnsichtEltern
         $offen = (string) $tag['status'] === 'offen';
         $frei = (int) $uebersichten[$bereich]['frei'];
         $stand = $standJeKind[$id] ?? 'ohne';
-        if ($stand === 'abgegeben' && !$this->nb->darfWiederNehmen($tag, $id) && isset($this->nb->abwesendAm((string) $tag['datum'])[$id])) {
-            $stand = 'abwesend'; // weitergegeben und abwesend: nimmt keinen freien Platz (wie der Server)
+        $laeuft = $this->nb->anmeldenLaeuft($tag); // „Losen“, „Der Reihe nach“: bis zum Ende des Anmeldens meldet man sich an
+        $wieder = $stand === 'abgegeben' && $this->nb->darfWiederNehmen($tag, $id);
+        $abwesend = isset($this->nb->abwesendAm((string) $tag['datum'])[$id]);
+        if ($stand === 'abgegeben' && $abwesend && (!$wieder || ($laeuft && $frei < 1))) {
+            $stand = 'abwesend'; // nimmt keinen freien Platz und kann sich nicht anmelden (wie der Server)
         }
         $ziel = $felder + ['tag_id' => (int) $tag['id'], 'kind_id' => $id];
         $html .= '<p>' . self::markeEltern($stand) . '</p>';
@@ -1071,32 +1074,33 @@ trait AnsichtEltern
             if ($stand === 'weggefallen') {
                 $html .= '<p>' . e(self::WEGGEFALLEN_SATZ) . '</p>';
             }
-            return $html . '<p class="leise">Der Tag ist ' . e($this->statusText($tag)) . '. Änderungen macht jetzt nur noch die Leitung.</p></div>';
+            return $html . '<p class="leise">Der Tag ist ' . e($this->statusText($tag, true)) . '. Änderungen macht jetzt nur noch die Leitung.</p></div>';
         }
         // Angebote zum Tauschen mit diesem Tag, angeboten oder bekommen.
         [$angebote, $bietet] = $this->tauschAngebote($basis, $felder, $tag, $id);
         $html .= $angebote;
-        // Bei „Losen“ und „Der Reihe nach“ meldet man sich bis zum Ende des Anmeldens an.
-        $laeuft = $this->nb->anmeldenLaeuft($tag);
+        $voll = $this->nb->schrittGrenzeErreicht((int) $tag['id'], $id); // dann geht nur noch Abgeben
+        $angemeldet = $laeuft && !$abwesend && isset($this->nb->angemeldet((int) $tag['id'])[$id]);
         $ergebnis = $this->nb->artVon($tag) === 'sofort' ? '' : $this->nb->vergabeErgebnis((int) $tag['id'], $id);
         if ($stand === 'sicher' || $stand === 'not') {
             if ($ergebnis === 'platz' && $stand === 'not') {
                 $html .= '<p>Dein Kind hat bei der Vergabe ' . e($this->schlussWann((string) $tag['vergeben_am'], $tag)) . ' einen freien Platz bekommen.</p>';
             }
             $html .= $this->form($basis, $ziel + ['aktion' => 'abgabe'], self::knopf('Platz abgeben', 'zweit'))
-                . $this->weitergebenForm($basis, $ziel, $tag, $id, $versteckt)
-                . ($bietet ? '' : $this->tauschForm($basis, $ziel, $tag, $id, $versteckt));
-        } elseif ($stand === 'abgegeben' && $this->nb->darfWiederNehmen($tag, $id) && (!$laeuft || $frei > 0)) {
+                . ($voll ? '' : $this->weitergebenForm($basis, $ziel, $tag, $id, $versteckt))
+                . ($bietet || $voll ? '' : $this->tauschForm($basis, $ziel, $tag, $id, $versteckt));
+        } elseif ($stand === 'abgegeben' && $wieder && !$angemeldet && (!$laeuft || $frei > 0)) {
             // Nur nach einem „Platz abgeben“. Nach einem Weitergeben zählt das Kind wie eins ohne Platz.
             $html .= $frei > 0
                 ? $this->streckeOderKnopf($basis, $ziel, $tag, $id, 'Platz doch wieder nehmen')
-                : '<p class="leise">Der Platz ist inzwischen vergeben; gerade ist keiner frei.</p>';
+                : '<p class="leise">Gerade ist kein Platz mehr frei.</p>';
         } elseif ($laeuft && ($stand === 'ohne' || $stand === 'abgegeben')) {
-            $bis = $this->schlussWann((string) $tag['anmelden_bis'], $tag);
-            if (isset($this->nb->angemeldet((int) $tag['id'])[$id])) {
+            $bis = $this->schlussWann($this->nb->anmeldenEnde($tag), $tag);
+            if ($angemeldet) {
                 $html .= '<p>' . self::marke('angemeldet') . '</p>'
                     . '<p>Dein Kind ist für einen freien Platz angemeldet. Die freien Plätze werden ' . e($bis) . ' vergeben. Schau dann bitte wieder hier vorbei.</p>'
-                    . $this->form($basis, $ziel + ['aktion' => 'abmelden'], self::knopf('Anmeldung zurücknehmen', 'zweit'));
+                    . $this->form($basis, $ziel + ['aktion' => 'abmelden'], self::knopf('Anmeldung zurücknehmen', 'zweit'))
+                    . ($wieder && $frei > 0 ? $this->streckeOderKnopf($basis, $ziel, $tag, $id, 'Platz doch wieder nehmen') : '');
             } else {
                 $html .= '<p>Die freien Plätze werden ' . e($bis) . ' vergeben. Bis dahin kannst du dein Kind dafür anmelden.</p>'
                     . $this->form($basis, $ziel + ['aktion' => 'anmelden'], self::knopf('Für einen freien Platz anmelden'));
@@ -1106,7 +1110,8 @@ trait AnsichtEltern
                 $html .= '<p>Bei der Vergabe ' . e($this->schlussWann((string) $tag['vergeben_am'], $tag)) . ' hat es diesmal leider nicht gereicht: '
                     . 'es gab mehr Anmeldungen als freie Plätze. Das tut uns leid. Wird noch ein Platz frei, bekommt ihn, wer zuerst kommt.</p>';
             }
-            $html .= $frei > 0
+            // Auch ohne freien Platz sagt die Seite, wenn das Kind in der roten Strecke erst am Vorabend einen weiteren nehmen kann.
+            $html .= $frei > 0 || $this->nb->freierPlatzSperreBis($tag, $id, $this->jetzt) !== null
                 ? $this->streckeOderKnopf($basis, $ziel, $tag, $id, 'Freien Platz nehmen')
                 : '<p class="leise">Gerade ist kein Platz frei. Wird einer abgegeben, erscheint hier der Knopf.</p>';
         } elseif ($stand === 'abwesend') {
@@ -1126,6 +1131,9 @@ trait AnsichtEltern
      */
     private function streckeOderKnopf(string $basis, array $ziel, array $tag, int $kindId, string $knopf): string
     {
+        if ($this->nb->schrittGrenzeErreicht((int) $tag['id'], $kindId)) {
+            return '<p class="leise">' . e(Notbetreuung::SCHRITTE_SATZ) . '</p>';
+        }
         $bis = $this->nb->freierPlatzSperreBis($tag, $kindId, $this->jetzt);
         if ($bis !== null) {
             return '<p class="leise strecke-sperre">' . e(Notbetreuung::streckenSatz('Dein Kind', $bis, $this->jetzt->format('Y-m-d'))) . '</p>';
@@ -1159,7 +1167,7 @@ trait AnsichtEltern
         $nb = $this->nb;
         if ($nb->anmeldenLaeuft($tag)) {
             $n = count($nb->angemeldetDabei($tag));
-            return '<p class="frei"><strong>Vergabe ' . e($this->schlussWann((string) $tag['anmelden_bis'], $tag)) . '</strong> · '
+            return '<p class="frei"><strong>Vergabe ' . e($this->schlussWann($this->nb->anmeldenEnde($tag), $tag)) . '</strong> · '
                 . ($n === 1 ? '1 Anmeldung' : $n . ' Anmeldungen') . ' für ' . ($frei === 1 ? '1 freien Platz' : $frei . ' freie Plätze') . '. '
                 . 'Bis dahin nimmt niemand einen freien Platz sofort: melde dein Kind bei „Mein Kind“ dafür an.</p>';
         }
@@ -1252,7 +1260,8 @@ trait AnsichtEltern
                     . 'gibt den Platz ' . e($amX) . ' und möchte dafür den Platz deines Kindes ' . e($amY) . ' '
                     . 'Dein Kind käme dann ' . e($amX) . ' statt ' . e($amY) . '</p>'
                     . '<div class="knoepfe">'
-                    . $this->form($basis, $werte + ['aktion' => 'tausch_annehmen', 'kind_id' => $kindId], self::knopf('Tausch annehmen'), 'inline')
+                    . ($this->nb->schrittGrenzeErreicht((int) $y['id'], $kindId) ? '<p class="leise">' . e(Notbetreuung::SCHRITTE_SATZ) . '</p>'
+                        : $this->form($basis, $werte + ['aktion' => 'tausch_annehmen', 'kind_id' => $kindId], self::knopf('Tausch annehmen'), 'inline'))
                     . $this->form($basis, $werte + ['aktion' => 'tausch_ablehnen', 'kind_id' => $kindId], self::knopf('Ablehnen', 'zweit'), 'inline')
                     . '</div></div>';
             }
@@ -1328,8 +1337,8 @@ trait AnsichtEltern
         }
         $frei = (int) $u['frei'];
         $html = '<section class="karte bereich"><h2>' . e(nb_bereich_name($bereich)) . '</h2>'
-            . '<p class="zahlen">' . nb_anzahl((int) $tag['plaetze'], 'Platz', 'Plätze') . ' · ' . count($mit) . ' belegt · <strong>'
-            . $frei . ' frei</strong> <span class="leise">· ' . e($this->statusText($tag)) . '</span></p>';
+            . '<p class="zahlen">' . nb_anzahl((int) $tag['plaetze'], 'Platz', 'Plätze') . ' · ' . (int) $u['belegt'] . ' belegt · <strong>'
+            . $frei . ' frei</strong> <span class="leise">· ' . e($this->statusText($tag, true)) . '</span></p>';
 
         $html .= '<h3>Mit Platz</h3>';
         if (count($mit) === 0) {

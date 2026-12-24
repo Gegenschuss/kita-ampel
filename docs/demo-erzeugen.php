@@ -90,12 +90,12 @@ const DEMO_TEILE = [
 const DEMO_PROBIER_MAL = [
     'eltern' => [
         'Tipp oben auf einen Tag: Rot, Gelb oder Grün.',
-        'Gib den Platz deines Kindes ab, gib ihn weiter oder biete einen Tausch an.',
+        'Schau dir an, wie du den Platz deines Kindes abgibst, weitergibst oder einen Tausch anbietest.',
         'Lies unten „So geht’s“ und die „Fragen und Antworten“.',
     ],
     'leitung' => [
         'Schau dir den Tag an: wer einen Platz hat und wer abgegeben hat.',
-        'Trag unter „Abwesend“ ein krankes Kind ein.',
+        'Schau unter „Abwesend“, wo du ein krankes Kind einträgst.',
         'Öffne „So geht’s“ auf der Seite „Tag“ und auf der Seite „Technik“.',
     ],
 ];
@@ -188,8 +188,8 @@ function demoErzeugen(string $ziel, string $temp): int
     foreach ($seiten as $name => $inhalt) {
         $geaendert += demoSchreiben($ziel . '/' . $name, $inhalt);
     }
-    // Was ein früherer Lauf erzeugt hat und es nicht mehr gibt, fällt weg.
-    foreach (glob($ziel . '/*') ?: [] as $datei) {
+    // Was ein früherer Lauf erzeugt hat und es nicht mehr gibt, fällt weg. Nur in docs/demo: in einem anderen Ordner liegt vielleicht Eigenes.
+    foreach (realpath($ziel) === realpath(__DIR__ . '/demo') ? (glob($ziel . '/*') ?: []) : [] as $datei) {
         if (!isset($seiten[basename($datei)]) && is_file($datei)) {
             unlink($datei);
             $geaendert++;
@@ -369,7 +369,7 @@ function demoTechnikSeite(Ansicht $ansicht, Notbetreuung $nb): string
         'eingespielt' => '',
         'datenbank_stand' => $nb->datenbankStand(),
         'php' => DEMO_PHP,
-        'groesse' => 0,
+        'groesse' => 122880, // fest, damit zwei Läufe gleich sind
         'geschlossen' => $nb->zuletztGeschlossen(),
         'fehler' => [],
     ], DEMO_ADRESSE . '/', null);
