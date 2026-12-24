@@ -28,11 +28,38 @@ function uebersprungen(string $grund): void
     throw new Uebersprungen($grund);
 }
 
-// Die Tests laufen nie gegen den echten Ordner der Kita. Ist beim Start
-// APP_KITA_DIR gesetzt, merkt sich der Lauf ihn nur für tests/test_trennung.php
-// (der Test sucht die Wörter aus diesem Ordner im Repository); für alle anderen
-// Tests gilt zuerst: kein Ordner. Sie setzen ihn selbst (kitaSetzen, SeitenApp::$kita).
-$GLOBALS['nb_kita_echt'] = nb_umgebung('APP_KITA_DIR');
+/**
+ * Der Ordner privat/kita im Haupt-Projektordner, oder null, wenn es ihn nicht gibt
+ * (fremder Rechner, GitHub) oder $wurzel kein Git-Ordner ist. Eine Arbeitskopie
+ * (git worktree) hat selbst kein privat/, weil Git es ausnimmt; den Haupt-Ordner
+ * nennt dort der gemeinsame Git-Ordner.
+ */
+function kitaEchtSuchen(string $wurzel): ?string
+{
+    if (!file_exists($wurzel . '/.git')) {
+        return null;
+    }
+    $aus = [];
+    $code = 1;
+    exec('git -C ' . escapeshellarg($wurzel) . ' rev-parse --git-common-dir 2>/dev/null', $aus, $code);
+    $git = $aus[0] ?? '';
+    if ($code !== 0 || $git === '') {
+        return null;
+    }
+    $git = realpath($git[0] === '/' ? $git : $wurzel . '/' . $git);
+    if ($git === false) {
+        return null;
+    }
+    $ordner = dirname($git) . '/privat/kita';
+    return is_dir($ordner) ? $ordner : null;
+}
+
+// Die Tests laufen nie gegen den echten Ordner der Kita. Der Lauf merkt sich
+// APP_KITA_DIR vom Start, sonst privat/kita im Haupt-Projektordner, nur für
+// tests/test_trennung.php (der Test sucht die Wörter und Vornamen aus diesem
+// Ordner im Repository); für alle anderen Tests gilt zuerst: kein Ordner. Sie
+// setzen ihn selbst (kitaSetzen, SeitenApp::$kita).
+$GLOBALS['nb_kita_echt'] = nb_umgebung('APP_KITA_DIR') ?? kitaEchtSuchen(nb_wurzel());
 putenv('APP_KITA_DIR');
 unset($_SERVER['APP_KITA_DIR'], $_ENV['APP_KITA_DIR']);
 

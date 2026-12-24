@@ -151,17 +151,19 @@ vollem Hintergrund: am iPhone wird ein durchsichtiger schwarz). Die Anmeldung de
 Browser schließt; in der App kann sie darum neu nötig sein. Eltern, Technik und „Datenschutz“ bekommen kein Manifest.
 
 `tests/test_trennung.php` prüft, dass kein Verweis auf eine Nachricht im Chat oder eine Karte, kein `public/logo.png`
-und keines der Wörter aus dem Ordner der Kita im Repository steht. Die Wörter nimmt er aus dem Ordner, den man beim
-Start der Tests nennt (sonst prüft er nur das Übrige und sagt es). Erlaubt ist nur der volle Name, wer die App gebaut
-hat (`NB_GEBAUT_VON` in `tests/run.php`, er steht im README beim Copyright, im Code der App nicht); der Vorname
-allein schlägt weiter an.
+und keines der Wörter aus dem Ordner der Kita im Repository steht. Die Wörter und die Vornamen aus `kinder.txt` nimmt er
+ohne weitere Angabe aus `privat/kita/` im Haupt-Projektordner, auch beim Lauf aus einer Arbeitskopie (`git worktree`).
+Gibt es den Ordner nicht, prüft er nur das Übrige und sagt es. Erlaubt ist nur der volle Name, wer die App gebaut hat
+(`NB_GEBAUT_VON` in `tests/run.php`, er steht im README beim Copyright, im Code der App nicht); der Vorname
+allein schlägt weiter an. Einen anderen Ordner nennt man beim Start:
 
 ```bash
 APP_KITA_DIR=/pfad/zum/ordner/der/kita php tests/run.php
 ```
 
-Der Ordner muss **außerhalb** des Repositorys liegen. Liegt er darin (auch in einem Unterordner, den Git nicht mitführt),
-überspringt der Test die Suche nach den Wörtern und den Vornamen aus `kinder.txt` und sagt es nur als Hinweis.
+Er muss **außerhalb** des Repositorys liegen; nur `privat/kita/` darf darin liegen (Git nimmt `privat/` aus). Liegt er
+sonst irgendwo darin (auch in einem Unterordner, den Git nicht mitführt), überspringt der Test die Suche nach den
+Wörtern und den Vornamen aus `kinder.txt` und sagt es nur als Hinweis.
 
 Die übrigen Tests laufen nie gegen diesen Ordner, sondern gegen `kita-beispiel/` oder einen Wegwerf-Ordner.
 

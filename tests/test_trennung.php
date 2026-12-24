@@ -12,9 +12,10 @@
 //   tests/run.php), wird vor der Suche aus dem Text genommen.
 //
 // Die verbotenen Wörter stehen absichtlich nicht hier, sonst stünden sie wieder
-// im Repository. Den echten Ordner nennt man beim Start der Tests:
+// im Repository. Der echte Ordner ist privat/kita im Haupt-Projektordner (von Git
+// ausgenommen), auch beim Lauf aus einer Arbeitskopie; einen anderen nennt man beim Start:
 //   APP_KITA_DIR=/pfad/zum/ordner/der/kita php tests/run.php trennung
-// Ohne ihn prüft der Test nur die allgemeinen Muster und sagt, dass der Teil
+// Gibt es keinen, prüft der Test nur die allgemeinen Muster und sagt, dass der Teil
 // mit den Wörtern übersprungen ist.
 //
 // Dazu die Vornamen der echten Kinder: liegt im echten Ordner der Kita eine
@@ -53,20 +54,34 @@ function trennungDateien(): ?array
 }
 
 /**
- * Die verbotenen Wörter aus dem echten Ordner der Kita, oder null, wenn keiner
- * angegeben ist (oder er im Repository liegt, wie die Beispiel-Fassung).
+ * Der echte Ordner der Kita mit aufgelöstem Pfad, oder null, wenn es ihn nicht gibt
+ * oder er im Repository liegt, wie die Beispiel-Fassung. Nur privat/kita darf dort
+ * liegen: Git nimmt den Ordner aus.
+ */
+function trennungOrdner(?string $ordner): ?string
+{
+    if ($ordner === null || $ordner === '' || !is_dir($ordner)) {
+        return null;
+    }
+    $echt = realpath($ordner);
+    $wurzel = realpath(nb_wurzel());
+    if ($echt === false || $wurzel === false) {
+        return null;
+    }
+    $imRepository = strpos($echt . '/', $wurzel . '/') === 0;
+    return $imRepository && $echt !== $wurzel . '/privat/kita' ? null : $echt;
+}
+
+/**
+ * Die verbotenen Wörter aus dem echten Ordner der Kita, oder null ohne einen
+ * solchen Ordner (siehe trennungOrdner).
  *
  * @return array<int,string>|null
  */
 function trennungWoerter(): ?array
 {
-    $ordner = $GLOBALS['nb_kita_echt'] ?? null;
-    if (!is_string($ordner) || $ordner === '' || !is_dir($ordner)) {
-        return null;
-    }
-    $echt = realpath($ordner);
-    $wurzel = realpath(nb_wurzel());
-    if ($echt === false || $wurzel === false || strpos($echt . '/', $wurzel . '/') === 0) {
+    $echt = trennungOrdner($GLOBALS['nb_kita_echt'] ?? null);
+    if ($echt === null) {
         return null;
     }
     $woerter = [];
@@ -148,7 +163,7 @@ test('im Repository kein Verweis auf Chat oder Karte, kein public/logo.png, kein
 
     $woerter = trennungWoerter();
     if ($woerter === null) {
-        echo "        Hinweis: kein echter Ordner der Kita angegeben (APP_KITA_DIR beim Start der Tests);\n"
+        echo "        Hinweis: kein echter Ordner der Kita (privat/kita oder APP_KITA_DIR beim Start der Tests);\n"
             . "        geprüft sind nur Chat, Karte und public/logo.png, die Suche nach den verbotenen Wörtern ist übersprungen.\n";
         $woerter = [];
     } elseif ($woerter === []) {
@@ -176,18 +191,14 @@ test('im Repository kein Verweis auf Chat oder Karte, kein public/logo.png, kein
 /**
  * Die Vornamen der echten Kinder aus kinder.txt im Ordner der Kita (ein Vorname
  * je Zeile; leere Zeilen und Zeilen mit „#“ vorn zählen nicht), oder null, wenn
- * es den Ordner oder die Datei nicht gibt oder der Ordner im Repository liegt.
+ * es den Ordner (siehe trennungOrdner) oder die Datei nicht gibt.
  *
  * @return array<int,string>|null
  */
 function trennungVornamen(?string $ordner): ?array
 {
-    if (!is_string($ordner) || $ordner === '' || !is_dir($ordner)) {
-        return null;
-    }
-    $echt = realpath($ordner);
-    $wurzel = realpath(nb_wurzel());
-    if ($echt === false || $wurzel === false || strpos($echt . '/', $wurzel . '/') === 0 || !is_file($echt . '/kinder.txt')) {
+    $echt = trennungOrdner($ordner);
+    if ($echt === null || !is_file($echt . '/kinder.txt')) {
         return null;
     }
     $namen = [];
@@ -335,7 +346,7 @@ test('im Repository keiner der echten Vornamen aus kinder.txt im Ordner der Kita
     }
     $namen = trennungVornamen($GLOBALS['nb_kita_echt'] ?? null);
     if ($namen === null) {
-        echo "        Hinweis: keine Datei kinder.txt im echten Ordner der Kita (APP_KITA_DIR beim Start der Tests);\n"
+        echo "        Hinweis: keine Datei kinder.txt im echten Ordner der Kita (privat/kita oder APP_KITA_DIR beim Start der Tests);\n"
             . "        die Suche nach den Vornamen der Kinder ist übersprungen.\n";
         return;
     }

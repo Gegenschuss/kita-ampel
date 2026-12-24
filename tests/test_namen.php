@@ -229,7 +229,11 @@ test('Schalter an: richtiger Vorname + Gruppe zeigt nur dieses Kind mit Stand un
 
     // Geschwister: ein zweites Kind eingeben, ohne Platz; Notplatz, sobald einer frei ist
     $tagUe3 = (int) $nb->tag($datum, 'UE3')['id'];
-    $ohne = mitPlatz($nb, $tagUe3, 'ohne');
+    // Nicht zweimal derselbe Vorname (Pimmo gibt es in zwei Gruppen): sonst stünde er nach dem Entfernen noch beim ersten Kind.
+    $ohne = array_values(array_filter(
+        mitPlatz($nb, $tagUe3, 'ohne'),
+        static fn (int $id): bool => (string) $nb->kind($id)['vorname'] !== (string) $kind['vorname']
+    ));
     $zweites = $nb->kind($ohne[0]);
     $seite = $app->schicken('e', $link, ['aktion' => 'finden', 'datum' => $datum, 'vorname' => strtolower((string) $zweites['vorname']), 'gruppe_id' => (string) $fuechse]);
     enthaelt('Gefunden: ' . e((string) $zweites['vorname']), $seite['text']);
