@@ -148,14 +148,17 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --probe) PROBE=1 ;;
     --schluessel)
+      [ $# -ge 2 ] || abbruch "$1 braucht einen Wert."
       SCHLUESSEL="${2:-}"
       shift
       ;;
     --quelle)
+      [ $# -ge 2 ] || abbruch "$1 braucht einen Wert."
       QUELLE="${2:-}"
       shift
       ;;
     --summe)
+      [ $# -ge 2 ] || abbruch "$1 braucht einen Wert."
       SUMMEN+=("${2:-}")
       shift
       ;;
@@ -230,6 +233,13 @@ schritt "Schlüssel für die Anmeldung"
 
 # Der Ordner und die Datei gehören root: der Benutzer kann seinen Schlüssel nicht selbst ändern.
 SSH_ORDNER="$HOME_ORDNER/.ssh"
+[ ! -L "$SSH_ORDNER" ] || abbruch "$SSH_ORDNER ist ein Link. Das gehört nicht dazu; bitte von Hand klären."
+if [ -e "$SSH_ORDNER" ]; then
+  besitzer="$(rechte_von "$SSH_ORDNER")"
+  besitzer="${besitzer#* }"
+  [ "${besitzer%%:*}" = root ] || [ "${besitzer%%:*}" = "${BESITZ_SOLL%%:*}" ] ||
+    abbruch "$SSH_ORDNER gehört ${besitzer%%:*}, nicht root. Das hat dieses Skript nicht angelegt; bitte von Hand klären."
+fi
 if [ "$PROBE" != 1 ]; then
   mkdir -p "$SSH_ORDNER"
   chown "root:$BENUTZER" "$SSH_ORDNER"

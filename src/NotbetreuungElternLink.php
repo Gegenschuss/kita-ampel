@@ -241,9 +241,10 @@ trait NotbetreuungElternLink
     /**
      * Nach dem Aufheben (in derselben Schreibsperre): Ein roter Tag, den ein
      * Link vorher abgedeckt hat und jetzt nicht mehr, bekommt denselben Link
-     * (der früheste solche Tag; der deckt den Rest seiner Strecke mit ab). Ein
-     * Tag, unter dem schon ein anderer Link steht, bleibt bei diesem. Kein
-     * neuer Link; der Link gilt dadurch nie länger als vorher.
+     * (der früheste solche Tag; der deckt den Rest seiner Strecke mit ab). Steht
+     * dort schon ein anderer Link, gewinnt der ältere: ihn hat die Leitung für
+     * die ganze Strecke gesehen, und er steht in der Mail. Kein neuer Link; der
+     * Link gilt dadurch nie länger als vorher.
      *
      * @param array<string,array<string,bool>> $vorher linkAbdeckungJetzt() vor dem Aufheben
      */
@@ -260,7 +261,10 @@ trait NotbetreuungElternLink
             $tage = array_keys($tage);
             sort($tage);
             foreach ($tage as $tag) {
-                if (!isset($rot[$tag]) || isset($abdeckung[$code][$tag]) || isset($neu[$tag])) {
+                if (!isset($rot[$tag]) || isset($abdeckung[$code][$tag])) {
+                    continue;
+                }
+                if (isset($neu[$tag]) && array_search($neu[$tag], $links, true) <= array_search((string) $code, $links, true)) {
                     continue;
                 }
                 $neu[$tag] = (string) $code;
@@ -281,7 +285,7 @@ trait NotbetreuungElternLink
      */
     private function linksGueltig(array $links, DateTimeImmutable $jetzt): array
     {
-        [$heute, $morgen] = self::heuteMorgen($jetzt);
+        [$heute] = self::heuteMorgen($jetzt);
         if ($links === []) {
             return [];
         }
@@ -289,7 +293,9 @@ trait NotbetreuungElternLink
         $gueltig = [];
         foreach (array_keys($links) as $datum) {
             $ende = self::streckenEnde($datum, $rot);
-            if ($datum <= $morgen && $ende >= $heute) {
+            // Unter einem späteren Tag als morgen steht nur ein Link, der beim Aufheben dorthin gewandert ist:
+            // er gilt auch an den Tagen davor weiter, und „Link erneuern“ ersetzt ihn mit.
+            if ($ende >= $heute) {
                 $gueltig[$datum] = $ende;
             }
         }
@@ -359,6 +365,9 @@ trait NotbetreuungElternLink
         $ziel = $datum;
         foreach ($this->linksGueltig($links, $jetzt) as $von => $ende) {
             $strecke = $ganzeStrecke ? $this->rotStrecke($von) : [];
+            if ($ganzeStrecke && $strecke === []) {
+                $strecke = $this->rotStrecke($ende); // ein freier Samstag oder Sonntag in der Strecke
+            }
             $beruehrt = $strecke !== [] && $strecke[0] <= $datum && $datum <= $ende;
             if (($von <= $datum && $datum <= $ende) || $beruehrt) {
                 $ziel = min($ziel, $von);
@@ -529,8 +538,8 @@ trait NotbetreuungElternLink
     // Schlüssel steht wie der Link der Eltern im Klartext bei den
     // Einstellungen ('team_link', '' = keiner) und wird mit hash_equals
     // verglichen. Es gibt höchstens einen; ein neuer ersetzt den alten sofort.
-    // Er bleibt in der Datensicherung: darin stehen die Namen ohnehin, und
-    // nach dem Zurückholen geht der Link des Teams weiter.
+    // In der Datensicherung ist er leer (sicherungSchreiben): nach dem
+    // Zurückholen legt die Leitung einen neuen an.
 
     /** Der Schlüssel des Team-Links; null = die Leitung hat noch keinen angelegt. */
     public function teamLink(): ?string

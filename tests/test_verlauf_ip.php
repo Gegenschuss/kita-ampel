@@ -10,7 +10,7 @@
 // - Nach Notbetreuung::IP_TAGE (14, eine eigene Zahl) Tagen wird die IP geleert, der Eintrag bleibt;
 //   sie steht danach auch nicht mehr lesbar in der Datei.
 // - Datenbank: Stand 4 ergänzt nur Spalten; ältere Stände arbeiten mit der Datei weiter.
-// - Eltern und Technik sehen nie eine IP, Eltern auch keinen Satz darüber; in der
+// - Eltern und Technik sehen nie eine IP, auf der Eltern-Seite steht auch kein Satz darüber; in der
 //   Datensicherung der Technik steht keine IP.
 //
 // Nur erfundene Namen (Eulen, Igel, Füchse) und nur IPs aus den Bereichen für
@@ -798,7 +798,8 @@ test('Seiten: viele Kinder von einer IP: die Leitung sieht nur die IP, keinen Hi
     // Eltern: die eigene Seite, die gesperrte Seite, ein falscher Link, der Link des Tages
     $seiten['eltern'] = $app->anfrage('e1', 'GET', $link)['text'];
     $app->mitZugang = false;
-    $seiten['gesperrt'] = $app->anfrage('fremd', 'GET', '/')['text'];
+    $seiten['offene Ampel'] = $app->anfrage('fremd', 'GET', '/')['text'];
+    $seiten['gesperrt'] = $app->anfrage('fremd', 'GET', '/l')['text'];
     enthaeltIp('class="karte gesperrt"', $seiten['gesperrt'], 'Die gesperrte Seite');
     $falsch = $app->anfrage('fremd', 'GET', '/l/ABCDEFGH');
     $seiten['falscher Link'] = $falsch['text'] . implode("\n", $falsch['kopf']);

@@ -22,8 +22,8 @@ function namenCgi(): ?string
 }
 
 /** Erfundene Namen, die sonst auf keiner Seite vorkommen. Pimmo gibt es in zwei Gruppen, Mohn zweimal in einer. */
-const NAMEN_LISTE = "## Eulen (U3)\n- Pimmo\n- Quarla\n- Ödilo\n- Mohn; K.\n- Mohn; T.\n\n## Igel (U3)\n- Pimmo\n- Zirbel\n\n"
-    . "## Füchse (Ü3)\n- Brasko\n- Tuvalo\n- Wimsel\n";
+const NAMEN_LISTE = "## Eulen (U3)\n- Pimmo\n- Quarla\n- Ödilo\n- Mohn; K.\n- Mohn; T.\n\n## Igel (U3)\n- Zirbel\n\n"
+    . "## Füchse (Ü3)\n- Pimmo\n- Brasko\n- Tuvalo\n- Wimsel\n";
 
 const NAMEN_ALLE = ['Pimmo', 'Quarla', 'Ödilo', 'Mohn', 'Zirbel', 'Brasko', 'Tuvalo', 'Wimsel'];
 
@@ -114,7 +114,7 @@ test('Kind finden: Vorname + Gruppe, ohne Groß- und Kleinschreibung und ohne Le
     gleich(null, $nb->kindFinden('Pimmo', $eulen), 'Ausgetragen');
 });
 
-test('Einstellung: Vorgabe aus, als Zeile bei den Einstellungen, ohne Wechsel am Aufbau der Datenbank', function (): void {
+test('Einstellung: umschalten, als Zeile bei den Einstellungen, ohne Wechsel am Aufbau der Datenbank', function (): void {
     $nb = neueApp();
     gleich(false, $nb->namenVersteckt(), 'Vorgabe');
     $nb->setzeNamenVerstecken(true);

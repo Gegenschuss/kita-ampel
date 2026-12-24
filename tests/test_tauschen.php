@@ -203,7 +203,7 @@ test('Verfallen: abgeben (auch wieder genommen), weitergeben, streichen, abwesen
     $nb->schritt($l['y'], $l['b'], 'streichen', 'leitung', $l['jetzt']);
     gleich(null, $nb->tauschAngebot($id), 'Gestrichen');
 
-    // A wird am Di als abwesend eingetragen (und B am Mo, wieder ausgetragen: verfällt trotzdem).
+    // A wird am Di als abwesend eingetragen.
     $l = tauschLage();
     $nb = $l['nb'];
     $id = $nb->tauschAnbieten($l['x'], $l['a'], $l['y'], $l['b'], $l['jetzt']);

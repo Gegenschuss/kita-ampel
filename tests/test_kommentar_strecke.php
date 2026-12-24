@@ -232,7 +232,7 @@ test('Seiten: Eltern und Leitung sehen die Kommentare der Strecke Fr bis Mo mit 
 
 test('Hilfe und Handbuch: Kommentare einer roten Strecke stehen zusammen', function (): void {
     ksHilfen();
-    $hilfe = (string) file_get_contents(nb_wurzel() . '/src/Ansicht.php');
+    $hilfe = implode("\n", array_map('file_get_contents', glob(nb_wurzel() . '/src/Ansicht*.php') ?: []));
     enthaelt('stehen an jedem dieser Tage alle Kommentare zusammen, jeder mit seinem Tag', $hilfe);
     enthaeltNicht('Kommentare gehören zu diesem Tag und', $hilfe);
     $readme = (string) file_get_contents(nb_wurzel() . '/docs/HANDBUCH.md');

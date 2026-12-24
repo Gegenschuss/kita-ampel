@@ -14,7 +14,7 @@
 // - Die drei Sätze zum Senden: der neue Wortlaut steht da, der alte nirgends.
 // - Ohne eigenen Server gilt ntfy.sh (Ntfy::SERVER_VORGABE): das Thema allein
 //   richtet ein, gesendet wird an https://ntfy.sh, in der Datenbank steht kein
-//   Server. Die Karte der Technik warnt vor einem kurzen Thema.
+//   Server. Die Karte der Technik rät zu einem geschützten Thema.
 //
 // Kein Test ruft einen echten Server auf: Notbetreuung::setzeNtfySender ersetzt
 // das Senden, und durch die Seiten (php-cgi) wird nie ausgelöst und keine
@@ -201,7 +201,7 @@ test('Senden scheitert: Rot ist geschaltet, die Leitung sieht „nicht gesendet�
     gleich('Die Probe ist nicht gesendet: Server antwortet 403: Schlüssel fehlt oder stimmt nicht.', $satz);
 });
 
-test('Die Nachricht ist nur der Text: kein Kindername, kein Link, keine IP, auch wenn Kinder angemeldet sind', function (): void {
+test('Die Nachricht ist nur der Text: kein Kindername, kein Link, keine IP', function (): void {
     ntfyHilfen();
     $nb = ntfyApp(true, true, $mit);
     $jetzt = zeit('2026-12-02 07:00');
@@ -412,7 +412,7 @@ test('Die drei Sätze zum Senden: der neue Wortlaut steht da, der alte nirgends'
         . 'Springt die Ampel auf Rot, kann die App eine Mail mit dem Link des Tages an den Verteiler der Eltern schicken; sie kennt dafür nur die Adresse des Verteilers. '
         . 'Bei Rot kann die Seite außerdem eine kurze Mitteilung über Ntfy senden, wenn die Leitung das eingeschaltet hat.';
     $neu2 = 'Niemand rückt von selbst nach: die Seite meldet sich nicht, wenn ein Platz frei wird, und ein Kind bekäme sonst einen Platz, ohne dass seine Eltern es merken.';
-    $neu3 = 'Beim Programmieren der App hat eine KI geholfen. Die App selbst nutzt keine KI. Nach außen schickt sie nur zweierlei: bei Rot eine kurze Mitteilung über Ntfy, wenn die Leitung das eingeschaltet hat, und eine Mail mit dem Link des Tages an die Verteiler der Kita, wenn die Leitung sie eingetragen hat. Darin stehen nur der Text der Leitung und der Link, nichts von dem, was du hier eingibst. An einen KI-Anbieter geht nichts.';
+    $neu3 = 'Beim Programmieren der App hat eine KI geholfen. Die App selbst nutzt keine KI. Nach außen schickt sie nur zweierlei: bei Rot eine kurze Mitteilung über Ntfy, wenn die Leitung das eingeschaltet hat, und eine Mail an die Verteiler der Kita, wenn die Leitung sie eingetragen hat. Darin stehen nur der Text der Leitung, Datum, Bereich und Abholzeit und in der Mail ein Link, nichts von dem, was du hier eingibst. An einen KI-Anbieter geht nichts.';
     $alt = [
         'Es gibt keine Konten und keine E-Mail-Adressen, und die Seite verschickt nichts.',
         'Niemand rückt von selbst nach: die Seite verschickt nichts',

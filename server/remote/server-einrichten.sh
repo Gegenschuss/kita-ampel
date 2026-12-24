@@ -127,10 +127,12 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --probe) PROBE=1 ;;
     --mail)
+      [ $# -ge 2 ] || abbruch "$1 braucht einen Wert."
       MAIL="${2:-}"
       shift
       ;;
     --zeitzone)
+      [ $# -ge 2 ] || abbruch "$1 braucht einen Wert."
       ZEITZONE="${2:-}"
       shift
       ;;
@@ -153,7 +155,7 @@ else
 fi
 re='^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+$'
 [ -z "$MAIL" ] || [[ "$MAIL" =~ $re ]] || abbruch "--mail ist keine gültige Adresse"
-re='^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*$'
+re='^[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+)*$'
 [[ "$ZEITZONE" =~ $re ]] || abbruch "--zeitzone ist ungültig"
 
 [ "$PROBE" = 1 ] && sag "PROBELAUF: Es wird nichts geändert."
@@ -272,6 +274,8 @@ schreibe /etc/systemd/journald.conf.d/50-apps.conf 644 <<EOF
 # Verwaltet von server-einrichten.sh
 [Journal]
 MaxRetentionSec=${JOURNAL_TAGE}day
+# Gelöscht werden nur abgeschlossene Dateien: jeden Tag eine neue, sonst bliebe Altes bis zu einem Monat länger.
+MaxFileSec=1day
 EOF
 tu systemctl restart systemd-journald
 
@@ -401,6 +405,8 @@ while [ "${#aus_liste[@]}" -gt 0 ]; do
 done
 # Kein Zugriffsprotokoll (es würde die IP-Adressen der Besucher speichern), keine Standard-Seite.
 tu a2disconf -q other-vhosts-access-log
+# security.conf von Ubuntu käme nach apps.conf und stellte ServerTokens und ServerSignature wieder zurück.
+if [ -e /etc/apache2/conf-enabled/security.conf ]; then tu a2disconf -q security; fi
 tu a2dissite -q 000-default
 # Die Vorlage von php-fpm schickt PHP an den gemeinsamen Bereich www-data; jede App hat ihren eigenen.
 for vorlage in /etc/apache2/conf-enabled/php*-fpm.conf; do
@@ -425,6 +431,8 @@ done
   printf 'Timeout 120\n'
   printf '\n# Wenig über den Server verraten.\n'
   printf 'ServerTokens Prod\nServerSignature Off\nTraceEnable Off\n'
+  printf '\n# Das Modul alias gibt sonst unter jeder Adresse die Symbole von Apache frei (/icons/).\n'
+  printf '<Directory /usr/share/apache2/icons>\n\tRequire all denied\n</Directory>\n'
 } | schreibe /etc/apache2/conf-available/apps.conf 644
 tu a2enconf -q apps
 
@@ -476,7 +484,7 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-schritt "Nächtliche Sicherung der Datenbanken (02:30, $SICHERUNG_TAGE Tage aufbewahrt; Apps mit Merker-Datei: keine, Kopie vor dem Einspielen höchstens $((KOPIE_TAGE + 1)) Tage)"
+schritt "Nächtliche Sicherung der Datenbanken (01:30, $SICHERUNG_TAGE Tage aufbewahrt; Apps mit Merker-Datei: keine, Kopie vor dem Einspielen höchstens $((KOPIE_TAGE + 1)) Tage)"
 
 sed -e "s/@TAGE@/$SICHERUNG_TAGE/" -e "s/@KOPIE_TAGE@/$KOPIE_TAGE/" <<'EOF' | schreibe /usr/local/sbin/apps-sicherung 755
 #!/usr/bin/env bash
@@ -508,9 +516,22 @@ if [ -n "$nur" ] && [ ! -d "$APPS/$nur" ]; then
   exit 2
 fi
 
+# als_app NAME BEFEHL...: Der Ordner data/ gehört der App. Was darin liegt, liest nur ihr Benutzer, nie root.
+als_app() {
+  local benutzer="app-$1"
+  shift
+  if [ "$(id -u)" = 0 ]; then runuser -u "$benutzer" -- "$@"; else "$@"; fi
+}
+
+# Hier legt die App ihre Kopie ab; root nimmt sie von dort, komprimiert, nach ZIEL.
+zwischen="$(mktemp -d)"
+trap 'rm -rf "$zwischen"' EXIT
+chmod 711 "$zwischen"
+
 stempel="$(date +%Y%m%d-%H%M%S)"
 fehler=0
 anzahl=0
+ausgelassen=0
 for ordner in "$APPS"/*/; do
   [ -d "$ordner" ] || continue
   name="$(basename "$ordner")"
@@ -521,13 +542,15 @@ for ordner in "$APPS"/*/; do
     alt=(-mmin +"$((KOPIE_TAGE * 24 * 60))")
     if [ -z "$nur" ]; then
       echo "keine nächtliche Sicherung: $name"
+      ausgelassen=$((ausgelassen + 1))
       [ -d "$ZIEL/$name" ] && find "$ZIEL/$name" -type f "${alt[@]}" -delete
       continue
     fi
   else
-    alt=(-mtime +"$TAGE")
+    alt=(-mmin +"$((TAGE * 24 * 60))")
   fi
-  install -d -m 700 "$ZIEL/$name"
+  install -d -m 700 "$ZIEL/$name" "$zwischen/$name"
+  [ "$(id -u)" != 0 ] || chown "app-$name" "$zwischen/$name"
   for db in "${ordner}data"/*.sqlite "${ordner}data"/*.sqlite3 "${ordner}data"/*.db; do
     [ -f "$db" ] || continue
     case "$db" in
@@ -538,16 +561,17 @@ for ordner in "$APPS"/*/; do
         ;;
     esac
     aus="$ZIEL/$name/$stempel-$(basename "$db")"
-    if sqlite3 "$db" ".backup '$aus'" && gzip -f "$aus"; then
-      chmod 600 "$aus.gz"
+    kopie="$zwischen/$name/$(basename "$db")"
+    if als_app "$name" sqlite3 -cmd '.timeout 5000' "$db" ".backup '$kopie'" &&
+      (umask 077 && als_app "$name" cat "$kopie" | gzip >"$aus.gz"); then
       echo "gesichert: $aus.gz"
       anzahl=$((anzahl + 1))
     else
-      # Keine Kopie ohne Kompression und keine halbe .gz liegen lassen.
-      rm -f "$aus" "$aus.gz"
+      rm -f "$aus.gz" # keine halbe .gz liegen lassen
       echo "FEHLER beim Sichern: $db" >&2
       fehler=1
     fi
+    rm -f "$kopie"
   done
   # Hochgeladenes Logo und Favicon aus dem Datenordner: eine eigene Datei, nur wenn es sie gibt.
   bilder=()
@@ -556,7 +580,7 @@ for ordner in "$APPS"/*/; do
   done
   if [ "${#bilder[@]}" -gt 0 ]; then
     aus="$ZIEL/$name/$stempel-bilder.tar.gz"
-    if (umask 077 && tar -czf "$aus" -C "${ordner}data" -- "${bilder[@]}") && chmod 600 "$aus"; then
+    if (umask 077 && als_app "$name" tar -cz -C "${ordner}data" -- "${bilder[@]}" >"$aus"); then
       echo "gesichert: $aus"
     else
       rm -f "$aus"
@@ -567,7 +591,14 @@ for ordner in "$APPS"/*/; do
   # Dateien, die älter als TAGE (mit Merker: KOPIE_TAGE) Tage sind, werden entfernt.
   find "$ZIEL/$name" -type f "${alt[@]}" -delete
 done
-[ "$anzahl" -gt 0 ] || echo "Keine Datenbank gefunden, nichts zu sichern."
+# Sicherungen einer App, die es nicht mehr gibt: auch sie gehen nach TAGE Tagen.
+if [ -z "$nur" ]; then
+  for ordner in "$ZIEL"/*/; do
+    [ -d "$ordner" ] && [ ! -d "$APPS/$(basename "$ordner")/data" ] || continue
+    find "$ordner" -type f -mmin +"$((TAGE * 24 * 60))" -delete
+  done
+fi
+[ "$anzahl" -gt 0 ] || [ "$fehler" -ne 0 ] || [ "$ausgelassen" -gt 0 ] || echo "Keine Datenbank gefunden, nichts zu sichern."
 exit "$fehler"
 EOF
 
@@ -585,7 +616,8 @@ schreibe /etc/systemd/system/apps-sicherung.timer 644 <<'EOF'
 Description=Sicherung der App-Datenbanken, jede Nacht (außer Apps mit Merker-Datei)
 
 [Timer]
-OnCalendar=*-*-* 02:30:00
+# Nicht zwischen 2 und 3 Uhr: Die gibt es in der Nacht auf die Sommerzeit nicht.
+OnCalendar=*-*-* 01:30:00
 Persistent=true
 
 [Install]

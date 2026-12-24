@@ -27,6 +27,7 @@ while [ $# -gt 0 ]; do
     --nur-app) NUR_APP=1 ;;
     --ohne-zertifikat) OHNE_ZERTIFIKAT=1 ;;
     --ziel)
+      [ -n "${2:-}" ] || abbruch "$1 braucht einen Wert."
       ZIEL_DATEI="${2:-}"
       shift
       ;;

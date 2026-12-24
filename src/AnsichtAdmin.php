@@ -116,6 +116,9 @@ trait AnsichtAdmin
             'gelb' => 'Das sehen die Eltern: Es kann eine Notbetreuung geben, zu tun ist noch nichts.',
             'gruen' => 'Das sehen die Eltern: Alles läuft normal, es ist nichts zu tun.',
         ];
+        if ($datum < $heute) {
+            $texte = array_fill_keys(array_keys($texte), 'Der Tag ist vorbei, die Eltern sehen ihn nicht mehr.');
+        }
         $schalter = '';
         if ($datum >= $heute) {
             $feld = '<label>Hinweis für die Eltern (freiwillig, höchstens 200 Zeichen) '
@@ -123,18 +126,18 @@ trait AnsichtAdmin
             if ($gelb === null) {
                 $schalter = $this->form('/admin', $felder + ['aktion' => 'gelb', 'an' => '1'], $feld . self::knopf('Ampel auf Gelb schalten', 'zweit'), 'stapel')
                     . '<p class="leise">Gelb warnt die Eltern vor, ohne dass sie etwas tun müssen. Es gilt nur für diesen Tag und geht danach von selbst aus. Rot wird die Ampel erst, wenn du die Notbetreuung auslöst.</p>'
-                    . '<p class="leise">' . e(self::GELB_OFFEN_SATZ) . '</p>';
+                    . '<p class="leise">' . e($nb->elternPasswortAn() ? self::GELB_OFFEN_PASSWORT : self::GELB_OFFEN_SATZ) . '</p>';
             } else {
                 $schalter = ($farbe === 'rot' ? '<p class="leise">Gelb ist für diesen Tag eingeschaltet. Die Eltern sehen Rot, solange die Notbetreuung ausgelöst ist.</p>' : '')
                     . $this->form('/admin', $felder + ['aktion' => 'gelb', 'an' => '1'], $feld . self::knopf('Hinweis speichern', 'zweit'), 'stapel')
-                    . '<p class="leise">' . e(self::GELB_OFFEN_SATZ) . '</p>'
+                    . '<p class="leise">' . e($nb->elternPasswortAn() ? self::GELB_OFFEN_PASSWORT : self::GELB_OFFEN_SATZ) . '</p>'
                     . $this->form('/admin', $felder + ['aktion' => 'gelb', 'an' => '0'], self::knopf('Gelb ausschalten', 'zweit'));
             }
         }
         // Ist für diesen Tag eine Mitteilung über Ntfy versucht worden: ob sie rausging.
         $ntfy = $farbe === 'rot' ? $nb->ntfyStandAm($datum) : null;
         if ($ntfy !== null) {
-            $um = nb_uhrzeit($ntfy['zeit']) . ' Uhr';
+            $um = nb_schrittzeit($ntfy['zeit'], $datum) . ' Uhr';
             $schalter = ($ntfy['stand'] === 'fehler'
                 ? '<p class="meldung fehler">Mitteilung über Ntfy: nicht gesendet (' . e($um) . '). Den Fehler sieht die Technik.</p>'
                 : '<p class="leise">Mitteilung über Ntfy: ' . ($ntfy['stand'] === 'gesendet' ? 'gesendet' : 'wird gesendet') . ' (' . e($um) . ').</p>')
@@ -142,11 +145,15 @@ trait AnsichtAdmin
         }
         $inhalt .= self::ampel($farbe, $texte[$farbe], $schalter, $this->hilfe('ampel'));
 
+        // Rot setzen geht ab heute, heute nur bis zur Schließzeit.
+        $geht = $datum > $this->jetzt->format('Y-m-d') || ($datum === $this->jetzt->format('Y-m-d') && $this->jetzt->format('H:i') < $nb->schliesszeit());
         foreach (NB_BEREICHE as $bereich => $name) {
-            $inhalt .= '<section class="karte bereich">' . $this->hilfe(!isset($tage[$bereich]) ? 'bereich_neu' : ((string) $tage[$bereich]['status'] === 'offen' ? 'bereich' : 'bereich_zu'), ['{bereich}' => $name]) . '<h2>' . e($name) . '</h2>';
+            $inhalt .= '<section class="karte bereich">' . $this->hilfe(!isset($tage[$bereich]) ? ($geht ? 'bereich_neu' : 'bereich_aus') : ((string) $tage[$bereich]['status'] === 'offen' ? 'bereich' : 'bereich_zu'), ['{bereich}' => $name]) . '<h2>' . e($name) . '</h2>';
             if (!isset($tage[$bereich]) && $datum < $this->jetzt->format('Y-m-d')) {
                 // Ein vergangener Tag lässt sich nicht mehr rot setzen (der Server lehnt es ab).
                 $inhalt .= '<p>Nicht ausgelöst. Der Tag ist vorbei; rot setzen geht nur ab heute.</p>';
+            } elseif (!isset($tage[$bereich]) && !$geht) {
+                $inhalt .= '<p>Nicht ausgelöst. Die Schließzeit (' . e($nb->schliesszeit()) . ' Uhr) ist heute schon vorbei; rot setzen geht jetzt erst ab morgen.</p>';
             } elseif (!isset($tage[$bereich])) {
                 // Nach einem abgelehnten Auslösen stehen die Eingaben wieder im Formular.
                 $vorher = ($eingaben['bereich'] ?? '') === $bereich ? $eingaben : [];
@@ -183,7 +190,7 @@ trait AnsichtAdmin
                     $vorlaeufig = '<p>Die Tage davor (' . e(implode(', ', array_map('nb_datum_kurz', $offeneTage))) . ') sind noch nicht gezählt. '
                         . 'Deren Plätze sind hier schon mitgerechnet.</p>';
                 }
-                $inhalt .= '<p>Noch nicht ausgelöst. ' . $anwesend . ' Kinder sind laut Kalender anwesend.</p>' . $vorlaeufig
+                $inhalt .= '<p>Noch nicht ausgelöst. ' . ($anwesend === 1 ? '1 Kind ist' : $anwesend . ' Kinder sind') . ' laut Kalender anwesend.</p>' . $vorlaeufig
                     . $this->form(
                         '/admin',
                         $felder + ['aktion' => 'ausloesen', 'bereich' => $bereich],
@@ -192,7 +199,7 @@ trait AnsichtAdmin
                         . ' value="' . e($vorher['bis_tag'] ?? '') . '"></label>'
                         . '<label>Abholung bis (freiwillig) <input type="time" name="abholen" value="' . e($vorher['abholen'] ?? '') . '"></label>'
                         . $bisFelder
-                        . $this->ausloesenFenster($bereich, $name)
+                        . $this->ausloesenFenster($bereich, $name, $datum)
                     )
                     . '<p class="leise">' . e(self::sicherHinweis($nb->sicherePlaetze($bereich))) . '</p>'
                     . '<p class="leise">Für mehrere Tage wählst du bei „Rot bis“ den letzten Tag. Samstag, Sonntag und Tage, die schon rot sind, lässt die App aus. '
@@ -213,13 +220,17 @@ trait AnsichtAdmin
                     '/admin',
                     $felder,
                     static function (array $eintrag, array $tag): bool {
-                        return $eintrag['neuester'] === true;
+                        // Die sicheren Plätze ändert auch „Rückgängig“ nur am offenen Tag.
+                        return $eintrag['neuester'] === true && (!isset($eintrag['sicherzahl']) || (string) $tag['status'] === 'offen');
                     }
                 ) . $this->vergabeVerlauf(array_values($tage)) . '</section>';
+        }
 
+        // Kommentare auch an einem Tag, der nicht mehr rot ist: dort kann die Leitung sie noch löschen.
+        $kommentare = $nb->kommentare($datum);
+        if (count($tage) > 0 || count($kommentare) > 0) {
             $strecke = $nb->rotStrecke($datum);
             $inhalt .= '<section class="karte">' . $this->hilfe('kommentare') . '<h2>' . e(self::kommentarUeberschrift($strecke)) . '</h2>';
-            $kommentare = $nb->kommentare($datum);
             if (count($kommentare) === 0) {
                 $inhalt .= '<p class="leise">Noch keine Kommentare.</p>';
             } else {
@@ -233,13 +244,13 @@ trait AnsichtAdmin
                 }
                 $inhalt .= '</ul>';
             }
-            $inhalt .= $this->form(
+            $inhalt .= (count($tage) === 0 ? '<p class="leise">Der Tag ist nicht mehr rot: die Eltern sehen diese Kommentare nicht.</p>' : $this->form(
                 '/admin',
                 $felder + ['aktion' => 'kommentar'],
                 '<label>Kommentar der Leitung <textarea name="text" rows="2" maxlength="500" required></textarea></label>'
                 . self::knopf('Kommentar senden', 'zweit'),
                 'stapel'
-            ) . '</section>';
+            )) . '</section>';
         }
         // Das kleine eigene Skript für „Kopieren“ (ohne Skript bleibt das Feld zum Markieren)
         return $this->adminRahmen('tag', $inhalt, $meldung, '', '/kopieren.js');
@@ -285,6 +296,7 @@ trait AnsichtAdmin
                 . '<button type="button" class="knopf zweit kopieren" data-kopieren="' . $id . '" hidden>Kopieren</button></div>'
                 . '<p class="leise">' . e($gilt) . '</p>'
                 . $this->mailKasten($tag, $felder, $link)
+                . ($wann === 'heute' && !isset($tage['morgen']) ? $this->mailMorgen($heute, $morgen, $felder, $link) : '')
                 . '<details><summary>Link erneuern</summary>'
                 . '<p>Ist der Link in falsche Hände geraten, erzeugst du hier einen neuen. Der alte gilt dann sofort nicht mehr, '
                 . ($altBis > $tag ? 'auch nicht für die roten Tage bis ' . e(self::tagKurz($altBis)) . ', und ' : 'auch ')
@@ -324,6 +336,22 @@ trait AnsichtAdmin
         }
         $html .= '<p><a href="/admin/eltern">Eltern-Seite öffnen</a> <span class="leise">(du brauchst dafür keinen Link)</span></p>';
         return $html . '</section>';
+    }
+
+    /**
+     * Gilt der Link von heute auch morgen, steht morgen nicht eigens da. Hat morgen
+     * aber eine eigene Mail oder ist heute nicht rot, steht ihr Kasten hier darunter.
+     *
+     * @param array<string,string> $felder
+     */
+    private function mailMorgen(string $heute, string $morgen, array $felder, string $link): string
+    {
+        $stand = $this->nb->mailStandAm($morgen);
+        if ($this->nb->ampel($heute) === 'rot' && ($stand['datum'] ?? '') === ($this->nb->mailStandAm($heute)['datum'] ?? '')) {
+            return '';
+        }
+        $kasten = $this->mailKasten($morgen, $felder, $link);
+        return $kasten === '' ? '' : '<h3>Mail für morgen, ' . e(nb_datum_lang($morgen)) . '</h3>' . $kasten;
     }
 
     /**
@@ -453,7 +481,7 @@ trait AnsichtAdmin
 
         // Höchstens so viele Plätze sind sicher; mehr, als der Tag Plätze hat, geht nicht.
         $sicher = min(Notbetreuung::sicherAmTag($tag), (int) $tag['plaetze']);
-        $html = '<p class="zahlen">' . (int) $tag['plaetze'] . ' Plätze, davon ' . ($sicher === 0 ? 'keiner' : 'höchstens ' . $sicher) . ' sicher · '
+        $html = '<p class="zahlen">' . nb_anzahl((int) $tag['plaetze'], 'Platz', 'Plätze') . ', davon ' . ($sicher === 0 ? 'keiner' : 'höchstens ' . $sicher) . ' sicher · '
             . (int) $u['belegt'] . ' belegt · <strong>' . $frei . ' frei</strong>'
             . ' <span class="leise">· ' . e($this->statusText($tag)) . ((int) $tag['gezaehlt'] === 1 ? ' · gezählt' : '') . '</span></p>';
 
@@ -542,14 +570,15 @@ trait AnsichtAdmin
                 $knoepfe .= $this->form('/admin', $k + ['was' => 'notplatz'], self::knopf('Platz geben', 'klein'), 'inline');
             }
             $html .= '<tr><td>' . e((string) $kind['name']) . ' <span class="leise">' . e((string) $kind['gruppe']) . '</span></td>'
-                . '<td class="zahl">' . e(nb_zahl((float) $kind['zaehler'])) . '</td>'
+                . '<td class="zahl" data-label="Zähler">' . e(nb_zahl((float) $kind['zaehler'])) . '</td>'
                 . '<td>' . self::marke($stand) . '</td><td class="knoepfe">' . $knoepfe . '</td></tr>';
         }
         $html .= '</tbody></table>';
 
         // „Morgen auch rot“: der nächste Werktag mit Bereich und Plätzen dieses Tages, solange er noch nicht rot ist.
         $morgen = Notbetreuung::naechsterWerktag((string) $tag['datum']);
-        if ($morgen >= $this->jetzt->format('Y-m-d') && $nb->tag($morgen, (string) $tag['bereich']) === null) {
+        $heute = $this->jetzt->format('Y-m-d');
+        if (($morgen > $heute || ($morgen === $heute && $this->jetzt->format('H:i') < $nb->schliesszeit())) && $nb->tag($morgen, (string) $tag['bereich']) === null) {
             $id = 'morgen-' . (string) $tag['bereich'];
             $name = nb_bereich_name((string) $tag['bereich']);
             $html .= $this->form(
@@ -558,8 +587,8 @@ trait AnsichtAdmin
                 '<button type="button" class="knopf zweit" popovertarget="' . e($id) . '">Morgen auch rot</button>'
                 . '<div class="bestaetigen" id="' . e($id) . '" popover role="dialog" aria-labelledby="' . e($id) . '-titel">'
                 . '<h3 class="bestaetigen-titel" id="' . e($id) . '-titel">' . e($name) . ' auch am ' . e(nb_datum_lang($morgen)) . ' auslösen?</h3>'
-                . '<p class="warnung">Alle Eltern sehen für diesen Tag Rot und die Liste für ' . e($name) . ', mit ' . (int) $tag['plaetze'] . ' Plätzen. '
-                . 'Die sicheren Plätze werden sofort neu vergeben: wer heute einen Platz hat, rückt dann etwas nach hinten.</p>'
+                . '<p class="warnung">Alle Eltern sehen für diesen Tag Rot und die Liste für ' . e($name) . ', mit ' . nb_anzahl((int) $tag['plaetze'], 'Platz', 'Plätzen') . '. '
+                . 'Die sicheren Plätze werden sofort neu vergeben: wer ' . ((string) $tag['datum'] === $this->jetzt->format('Y-m-d') ? 'heute' : 'am ' . e(nb_datum_kurz((string) $tag['datum']))) . ' einen Platz hat, rückt dann etwas nach hinten.' . e($this->ntfyVorher($morgen)) . '</p>'
                 . '<label>Tippe rot, um auszulösen <input type="text" name="bestaetigung" required pattern="\\s*[Rr][Oo][Tt]\\s*"'
                 . ' title="Tippe rot" autocomplete="off" autocapitalize="off" spellcheck="false"></label>'
                 . '<p class="knoepfe">' . self::knopf('Auslösen', 'warn')
@@ -583,16 +612,12 @@ trait AnsichtAdmin
                 }
                 $geht = [];
                 $nicht = [];
-                foreach (array_keys($weg) as $tagId) {
-                    foreach ($nb->tauscheAmTag($tagId) as $tausch) {
-                        if (!isset($weg[(int) $tausch['tag']['id']])) {
-                            $datum = (string) $tausch['tag']['datum'];
-                            if ($tausch['geht']) {
-                                $geht[$datum] = true;
-                            } else {
-                                $nicht[$datum] = true;
-                            }
-                        }
+                foreach ($nb->tauscheAnTagen(array_keys($weg)) as $tausch) {
+                    $datum = (string) $tausch['tag']['datum'];
+                    if ($tausch['geht']) {
+                        $geht[$datum] = true;
+                    } else {
+                        $nicht[$datum] = true;
                     }
                 }
                 ksort($geht);
@@ -684,13 +709,13 @@ trait AnsichtAdmin
         $id = 'reduzieren-' . (string) $tag['bereich'];
         $html = '<div class="bestaetigen reduzieren" id="' . e($id) . '" role="alert" aria-labelledby="' . e($id) . '-titel">'
             . '<h3 class="bestaetigen-titel" id="' . e($id) . '-titel">Achtung: Alle Plätze sind bereits belegt.</h3>'
-            . '<p class="warnung">Bei ' . $plaetze . ($plaetze === 1 ? ' Platz' : ' Plätzen') . ' verlieren diese Kinder ihren Platz: '
+            . '<p class="warnung">Bei ' . $plaetze . ($plaetze === 1 ? ' Platz' : ' Plätzen') . ' ' . (count($plan['weichen']) === 1 ? 'verliert dieses Kind seinen Platz: ' : 'verlieren diese Kinder ihren Platz: ')
             . e($namen($plan['weichen'])) . '.</p>';
         if (count($sichere) > 0) {
             $html .= '<p class="warnung">Davon mit sicherem Platz: ' . e($namen($sichere)) . '.</p>';
         }
         $html .= '<p>Zuerst weichen die Notplätze, zur Not auch sichere Plätze, jeweils der zuletzt vergebene zuerst. '
-            . 'Die Eltern sehen bei „Mein Kind“, dass du den Platz streichen musstest, weil Personal fehlt. Für diese Kinder zählt der Tag nicht. '
+            . 'Die Eltern sehen bei „Mein Kind“, dass du den Platz streichen musstest, weil Personal fehlt. ' . (count($plan['weichen']) === 1 ? 'Für dieses Kind' : 'Für diese Kinder') . ' zählt der Tag nicht. '
             . 'Im Verlauf kannst du das Reduzieren als Ganzes zurücknehmen.</p>'
             . $this->form(
                 '/admin',
@@ -717,7 +742,7 @@ trait AnsichtAdmin
         }
         $plan = $this->nb->sicherPlan((int) $tag['id'], $sicher);
         if ($plan['aendern'] === []) {
-            return '<p class="leise">Bei ' . $sicher . ' sicheren Plätzen wechselt inzwischen bei keinem Kind die Art des Platzes. '
+            return '<p class="leise">Bei ' . nb_anzahl($sicher, 'sicheren Platz', 'sicheren Plätzen') . ' wechselt inzwischen bei keinem Kind die Art des Platzes. '
                 . 'Ändere die Zahl bitte noch einmal.</p>';
         }
         $namen = implode(', ', array_map(static function (array $p): string {
@@ -726,9 +751,10 @@ trait AnsichtAdmin
         $id = 'sicher-' . (string) $tag['bereich'];
         $weniger = $plan['neu'] === 'not';
         $html = '<div class="bestaetigen sicher-aendern" id="' . e($id) . '" role="alert" aria-labelledby="' . e($id) . '-titel">'
-            . '<h3 class="bestaetigen-titel" id="' . e($id) . '-titel">Achtung: Bei diesen Kindern wechselt die Art des Platzes.</h3>'
-            . '<p class="warnung">Bei ' . $sicher . ' sicheren Plätzen '
-            . ($weniger ? 'haben diese Kinder statt des sicheren Platzes einen Notplatz: ' : 'haben diese Kinder statt des Notplatzes einen sicheren Platz: ')
+            . '<h3 class="bestaetigen-titel" id="' . e($id) . '-titel">Achtung: ' . (count($plan['aendern']) === 1 ? 'Bei diesem Kind' : 'Bei diesen Kindern') . ' wechselt die Art des Platzes.</h3>'
+            . '<p class="warnung">Bei ' . nb_anzahl($sicher, 'sicheren Platz', 'sicheren Plätzen') . ' '
+            . (count($plan['aendern']) === 1 ? 'hat dieses Kind ' : 'haben diese Kinder ')
+            . ($weniger ? 'statt des sicheren Platzes einen Notplatz: ' : 'statt des Notplatzes einen sicheren Platz: ')
             . e($namen) . '.</p>'
             . '<p>Alle behalten ihren Platz, die Platzzahl bleibt. '
             . ($weniger ? 'Zuerst wird der zuletzt vergebene sichere Platz ein Notplatz. ' : 'Zuerst wird der früheste Notplatz sicher. ')
@@ -753,21 +779,20 @@ trait AnsichtAdmin
     {
         $nb = $this->nb;
         $art = $nb->artVon($tag);
+        $offen = (string) $tag['status'] === 'offen';
         if ($art === 'sofort') {
-            return '<p class="leise">Freie Plätze: <strong>Sofort</strong>, wer zuerst kommt, bekommt sie.</p>';
+            return $offen ? '<p class="leise">Freie Plätze: <strong>Sofort</strong>, wer zuerst kommt, bekommt sie.</p>' : '';
         }
         $heute = $this->jetzt->format('Y-m-d');
         $html = '<p class="leise">Freie Plätze: <strong>' . e(self::artName($art)) . '</strong>.</p>';
         if (!$nb->anmeldenLaeuft($tag)) {
             return $html . '<p class="leise">Die freien Plätze wurden ' . e($this->wannVergeben($tag)) . ' vergeben: '
-                . e(self::wieText($nb->vergabeWie($tag))) . ' Wer angemeldet war und in welcher Reihenfolge, steht unten im Verlauf. '
-                . 'Was jetzt frei wird, bekommt, wer zuerst kommt.</p>';
+                . e(self::wieText($nb->vergabeWie($tag))) . ($nb->vergabeWie($tag) === 'keine' ? '' : ' Wer angemeldet war und in welcher Reihenfolge, steht unten im Verlauf.')
+                . ($offen ? ' Was jetzt frei wird, bekommt, wer zuerst kommt.' : '') . '</p>';
         }
         $namen = [];
-        foreach ($nb->anmeldungen((int) $tag['id']) as $a) {
-            if ((string) $a['status'] === 'angemeldet') {
-                $namen[] = e(nb_kindname($a)) . ' <span class="leise">(' . e((string) $a['gruppe']) . ')</span>';
-            }
+        foreach ($nb->angemeldetDabei($tag) as $a) {
+            $namen[] = e(nb_kindname($a)) . ' <span class="leise">(' . e((string) $a['gruppe']) . ')</span>';
         }
         $html .= '<p class="frei"><strong>Anmelden bis ' . e(nb_wann((string) $tag['anmelden_bis'], $heute, false)) . '</strong> · '
             . (count($namen) === 1 ? '1 Anmeldung' : count($namen) . ' Anmeldungen') . ' für '
@@ -781,6 +806,9 @@ trait AnsichtAdmin
 
     private static function wieText(string $wie): string
     {
+        if ($wie === 'keine') {
+            return 'Bei der Vergabe war kein angemeldetes Kind dabei.';
+        }
         if ($wie === 'los') {
             return 'Es gab mehr Anmeldungen als freie Plätze, das Los hat entschieden.';
         }
@@ -820,7 +848,7 @@ trait AnsichtAdmin
                     . '<p>' . e(self::wieText($nb->vergabeWie($tag))) . '</p>';
             }
             if (count($anmeldungen) === 0) {
-                $html .= '<p class="leise">Niemand hat sich angemeldet.</p>';
+                $html .= $vergeben === '' ? '<p class="leise">Niemand hat sich angemeldet.</p>' : '';
                 continue;
             }
             $gereiht = [];
@@ -839,7 +867,7 @@ trait AnsichtAdmin
                     $html .= '<li><strong>' . e(nb_kindname($a)) . '</strong> (' . e((string) $a['gruppe']) . ') '
                         . '<span class="leise">· Zähler ' . e(nb_zahl((float) $a['zaehler_damals']))
                         . ' · zuletzt ' . e($a['letzter_damals'] !== null ? nb_datum_kurz((string) $a['letzter_damals']) : 'noch nie')
-                        . ' · angemeldet ' . e(nb_uhrzeit((string) $a['zeit'])) . '</span>'
+                        . ' · angemeldet ' . e(nb_schrittzeit((string) $a['zeit'], (string) $tag['datum'])) . '</span>'
                         . $this->ipText($a['ip'] ?? null) . ' · '
                         . ((string) $a['status'] === 'platz' ? 'Platz bekommen' : 'leer ausgegangen') . '</li>';
                 }
@@ -854,10 +882,10 @@ trait AnsichtAdmin
                 ];
                 $html .= '<ul class="verlauf">';
                 foreach ($andere as $a) {
-                    $html .= '<li><span class="zeit">' . e(nb_uhrzeit((string) $a['zeit'])) . '</span> <span class="was"><strong>'
+                    $html .= '<li><span class="zeit">' . e(nb_schrittzeit((string) $a['zeit'], (string) $tag['datum'])) . '</span> <span class="was"><strong>'
                         . e(nb_kindname($a)) . '</strong> (' . e((string) $a['gruppe']) . '): '
                         . e($texte[(string) $a['status']] ?? (string) $a['status'])
-                        . ($a['geaendert'] !== null && (string) $a['status'] !== 'angemeldet' ? ' <span class="leise">(' . e(nb_uhrzeit((string) $a['geaendert'])) . ')</span>' : '')
+                        . ($a['geaendert'] !== null && (string) $a['status'] !== 'angemeldet' ? ' <span class="leise">(' . e(nb_schrittzeit((string) $a['geaendert'], (string) $tag['datum'])) . ')</span>' : '')
                         . '</span>' . $this->ipText($a['ip'] ?? null)
                         . ((string) $a['status'] === 'zurueck' && ($a['zurueck_ip'] ?? null) !== null
                             ? ' <span class="leise">· zurückgenommen</span>' . $this->ipText($a['zurueck_ip']) : '')
@@ -933,7 +961,8 @@ trait AnsichtAdmin
         }
         foreach ($gruppen as $g) {
             $inhalt .= '<details class="zeile"><summary>' . e((string) $g['name']) . ' <span class="leise">'
-                . e(nb_bereich_name((string) $g['bereich'])) . ' · ' . (int) $g['anzahl'] . ' Kinder · Durchschnitt Zähler '
+                . e(nb_bereich_name((string) $g['bereich'])) . ' · ' . nb_anzahl((int) $g['anzahl'], 'Kind', 'Kinder')
+                . ((int) $g['ausgetragen'] > 0 ? ' und ' . (int) $g['ausgetragen'] . ' ausgetragen' : '') . ' · Durchschnitt Zähler '
                 . e(nb_zahl($nb->durchschnitt((string) $g['bereich']))) . ' (' . e(nb_bereich_name((string) $g['bereich'])) . ')</span></summary>'
                 . $this->form(
                     '/admin',
@@ -942,7 +971,7 @@ trait AnsichtAdmin
                     . '<label>Platz in der Liste <input type="number" name="position" value="' . (int) $g['position'] . '" min="0" max="99" required></label>'
                     . self::knopf('Speichern', 'zweit')
                 )
-                . ((int) $g['anzahl'] === 0
+                . ((int) $g['anzahl'] + (int) $g['ausgetragen'] === 0
                     ? $this->form('/admin', $felder + ['aktion' => 'gruppe_loeschen', 'id' => (int) $g['id']], self::knopf('Leere Gruppe löschen', 'klein warn'))
                     : '')
                 . '</details>';
@@ -984,7 +1013,7 @@ trait AnsichtAdmin
             // Ausgetragene bleiben gespeichert, bis die Leitung sie löscht: ein Knopf für alle.
             $zahl = count($ausgetragen);
             $inhalt .= '<p class="leise">' . ($zahl === 1 ? '1 ausgetragenes Kind ist' : $zahl . ' ausgetragene Kinder sind')
-                . ' noch gespeichert, mit Zähler und allen Plätzen und Schritten. Kommt es nicht wieder, lösch es ganz.</p>'
+                . ' noch gespeichert, mit Zähler und allen Plätzen und Schritten. ' . ($zahl === 1 ? 'Kommt es nicht wieder, lösch es ganz.' : 'Kommen sie nicht wieder, lösch sie ganz.') . '</p>'
                 . $this->form(
                     '/admin',
                     $felder + ['aktion' => 'ausgetragene_loeschen'],
@@ -1171,7 +1200,7 @@ trait AnsichtAdmin
                 . $this->kalenderRaster($heute, $kinder)
                 . '<p class="leise"><span class="punkt abwesend" aria-hidden="true"></span> abwesend · '
                 . '▲ Notbetreuung ist für den Tag schon ausgelöst: ein neuer Punkt ändert die vergebenen Plätze nicht von selbst.</p>'
-                . '<p class="leise">Abwesende Kinder werden beim Auslösen übersprungen und behalten ihren Anspruch; der Zähler ändert sich nicht. Die Punkte sieht nur die Leitung.</p>';
+                . '<p class="leise">Abwesende Kinder werden beim Auslösen übersprungen und behalten ihren Anspruch; der Zähler ändert sich nicht. Die Tabelle sieht nur die Leitung; ist ein Tag rot, steht bei „Mein Kind“ der Eltern „abwesend“.</p>';
         }
         $inhalt .= '</section>';
 
@@ -1192,7 +1221,8 @@ trait AnsichtAdmin
                     'stapel'
                 ) . '</details>';
             $liste = $nb->abwesenheiten($heute);
-            $inhalt .= '<details><summary>Eingetragen ab heute als Liste (' . count($liste) . ')</summary>';
+            $inhalt .= '<details><summary>Eingetragen ab heute als Liste (' . count($liste) . ')</summary>'
+                . '<p class="leise" id="liste-alt" hidden>Du hast oben etwas geändert: <a href="/admin?seite=kalender">Lade die Seite neu</a>, dann zeigt die Liste den neuen Stand.</p>';
             if (count($liste) === 0) {
                 $inhalt .= '<p class="leise">Keine Abwesenheiten.</p>';
             } else {
@@ -1306,7 +1336,7 @@ trait AnsichtAdmin
             ) . '</section>';
 
         $inhalt .= '<section class="karte">' . $this->hilfe('titel') . '<h2>Titel</h2>'
-            . '<p>Der Titel steht als Überschrift und im Tab des Browsers, auf allen Seiten. Leer lassen heißt „' . e(Notbetreuung::TITEL_VORGABE) . '“. '
+            . '<p>Der Titel steht als Überschrift und im Tab des Browsers, bei „Datenschutz“ und „Impressum“ nur im Tab. Leer lassen heißt „' . e(Notbetreuung::TITEL_VORGABE) . '“. '
             . 'Der Betreff der Mail und die Sätze im Text bleiben, wie sie sind.</p>'
             . $this->form(
                 '/admin',
@@ -1323,7 +1353,7 @@ trait AnsichtAdmin
         if ($nb->ntfyEingerichtet()) {
             $ntfyAn = $nb->ntfyAn();
             $inhalt .= '<section class="karte">' . $this->hilfe('ntfy') . '<h2>Ntfy senden</h2>'
-                . '<p>Springt die Ampel eines Tages auf Rot, schickt die App einmal am Tag diesen Text über ' . self::linkNachAussen(self::NTFY_SEITE, 'Ntfy') . '. '
+                . '<p>Springt die Ampel eines Tages auf Rot, schickt die App einmal je rotem Tag (mit „Rot bis“ einmal für alle) diesen Text über ' . self::linkNachAussen(self::NTFY_SEITE, 'Ntfy') . '. '
                 . 'Wer das Thema in der Ntfy-App abonniert hat, bekommt ihn aufs Handy. '
                 . 'Zurzeit <strong>' . ($ntfyAn ? 'eingeschaltet' : 'ausgeschaltet') . '</strong>.</p>'
                 . $this->form(
@@ -1334,7 +1364,7 @@ trait AnsichtAdmin
                     . '<label>Text der Mitteilung (höchstens ' . Ntfy::TEXT_MAX . ' Zeichen) '
                     . '<input type="text" name="text" maxlength="' . Ntfy::TEXT_MAX . '" required value="' . e($nb->ntfyText()) . '"></label>'
                     . '<p class="leise">Schreib bitte keine Namen hinein: Wer das Thema kennt, liest mit. '
-                    . 'Gesendet wird nur dieser Text, ohne Link und ohne Datum.</p>'
+                    . 'Gesendet wird nur dieser Text, dazu die Abholzeit, wenn du beim Auslösen eine einträgst, ohne Link und ohne Datum.</p>'
                     . self::knopf('Speichern'),
                     'stapel'
                 ) . '</section>';

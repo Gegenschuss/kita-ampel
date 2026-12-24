@@ -99,6 +99,10 @@ final class Notbetreuung
     public const LINK_ART = 'link';
     /** Art der Fehlversuche beim Team-Link (eigener Zähler, sonst wie LINK_ART). */
     public const TEAM_ART = 'team';
+    /**
+     * Art, unter der es zählt, wenn die Leitung ihr Passwort ändert; gebremst je IP wie eine Anmeldung.
+     */
+    public const NEU_ART = 'neu';
     /** Die Arten mit der Grenze LINK_VERSUCHE und LINK_SPERRE. */
     public const LINK_ARTEN = [self::LINK_ART, self::TEAM_ART];
     /** So viele Einträge behält der Verlauf „Link erneuert“. */
@@ -471,7 +475,8 @@ final class Notbetreuung
     public function gruppen(): array
     {
         return $this->alle(
-            "SELECT g.*, (SELECT COUNT(*) FROM kinder k WHERE k.gruppe_id = g.id AND k.aktiv = 1) AS anzahl
+            "SELECT g.*, (SELECT COUNT(*) FROM kinder k WHERE k.gruppe_id = g.id AND k.aktiv = 1) AS anzahl,
+                    (SELECT COUNT(*) FROM kinder k WHERE k.gruppe_id = g.id AND k.aktiv <> 1) AS ausgetragen
              FROM gruppen g
              ORDER BY CASE g.bereich WHEN 'U3' THEN 0 ELSE 1 END, g.position, g.id"
         );
@@ -709,11 +714,19 @@ final class Notbetreuung
                 }
                 // Nur beim Wechsel des Bereichs; sonst bleibt der Zähler in der Datenbank, wie er ist.
                 $this->tun('UPDATE kinder SET zaehler = ? WHERE id = ?', [$this->durchschnitt($bereich, $id), $id]);
+                // Schon gezählte Plätze stecken im neuen Startwert nicht: sie ändern ihn auch bei einer Berichtigung nicht (zaehlen).
+                $this->tun('UPDATE plaetze SET gezaehlt = 2 WHERE kind_id = ? AND gezaehlt = 1', [$id]);
             }
             $this->tun(
                 'UPDATE kinder SET vorname = ?, zusatz = ?, gruppe_id = ?, aktiv = ? WHERE id = ?',
                 [$vorname, $zusatz, $gruppeId, $aktiv ? 1 : 0, $id]
             );
+            // Der Name steht auch als Absender an den Kommentaren. Heißt ein anderes Kind (im anderen Bereich) genauso, bleibt er stehen.
+            $alt = nb_kindname($kind);
+            $neu = nb_kindname((array) $this->kind($id));
+            if ($neu !== $alt && !in_array($alt, array_map('nb_kindname', $this->kinder(null, false)), true)) {
+                $this->kommentarAbsender($alt, $neu);
+            }
         });
     }
 
@@ -774,18 +787,26 @@ final class Notbetreuung
             $this->tun('DELETE FROM kinder WHERE id = ?', [$id]);
             // Am Kommentar steht der Vorname als Absender („Eltern von …“, Web::elternPost). Dort fällt er heraus;
             // stand nur dieses Kind da, steht danach „Eltern“. Den freien Text der Kommentare ändert das nicht.
-            $name = nb_kindname($kind);
-            foreach ($this->alle("SELECT id, von FROM kommentare WHERE von LIKE 'Eltern von %'") as $kommentar) {
-                $namen = explode(' und ', substr((string) $kommentar['von'], strlen('Eltern von ')));
-                $rest = array_values(array_filter($namen, static function (string $n) use ($name): bool {
-                    return $n !== $name;
-                }));
-                if (count($rest) !== count($namen)) {
-                    $von = count($rest) === 0 ? 'Eltern' : 'Eltern von ' . implode(' und ', $rest);
-                    $this->tun('UPDATE kommentare SET von = ? WHERE id = ?', [$von, (int) $kommentar['id']]);
-                }
-            }
+            $this->kommentarAbsender(nb_kindname($kind), null);
         });
+    }
+
+    /** Den Namen eines Kindes im Absender der Kommentare („Eltern von … und …“) ersetzen; null = herausnehmen. */
+    private function kommentarAbsender(string $name, ?string $neu): void
+    {
+        // Der Name kann selbst „ und “ enthalten (Zwillinge als ein Eintrag): gesucht wird er als Ganzes zwischen den Trennern.
+        $muster = '/(^| und )' . preg_quote($name, '/') . '(?= und |$)/u';
+        foreach ($this->alle("SELECT id, von FROM kommentare WHERE von LIKE 'Eltern von %'") as $kommentar) {
+            $namen = substr((string) $kommentar['von'], strlen('Eltern von '));
+            $rest = (string) preg_replace_callback($muster, static function (array $m) use ($neu): string {
+                return $neu === null ? '' : $m[1] . $neu;
+            }, $namen);
+            if ($rest === $namen) {
+                continue;
+            }
+            $rest = (string) preg_replace('/^ und /', '', $rest);
+            $this->tun('UPDATE kommentare SET von = ? WHERE id = ?', [$rest === '' ? 'Eltern' : 'Eltern von ' . $rest, (int) $kommentar['id']]);
+        }
     }
 
     // -------------------------------------------------------- Abwesenheiten
@@ -822,7 +843,10 @@ final class Notbetreuung
 
     public function abwesenheitLoeschen(int $id): void
     {
-        $this->tun('DELETE FROM abwesenheiten WHERE id = ?', [$id]);
+        // Die Liste kann alt sein: Klicken im Kalender legt Einträge neu an.
+        if ($this->tun('DELETE FROM abwesenheiten WHERE id = ?', [$id]) === 0) {
+            throw new Hinweis('Diesen Eintrag gibt es so nicht mehr, er wurde im Kalender geändert. Die Liste zeigt jetzt den neuen Stand.');
+        }
     }
 
     /**
@@ -969,7 +993,7 @@ final class Notbetreuung
     }
 
     /** @return array<int,string> Tage ab einem Datum, die auf Gelb stehen */
-    public function gelbDatenAb(string $datum, int $hoechstens = 14): array
+    public function gelbDatenAb(string $datum, int $hoechstens = 100): array
     {
         $daten = [];
         foreach (array_keys($this->gelbTage()) as $tag) {
@@ -991,18 +1015,20 @@ final class Notbetreuung
         if (nb_laenge($sauber) > 200) {
             throw new Hinweis('Der Hinweis ist zu lang (höchstens 200 Zeichen).');
         }
-        $tage = [];
-        foreach ($this->gelbTage() as $tag => $text) {
-            if ($tag >= $heute) {
-                $tage[$tag] = $text;
+        $this->schreiben(function () use ($datum, $an, $sauber, $heute): void {
+            $tage = [];
+            foreach ($this->gelbTage() as $tag => $text) {
+                if ($tag >= $heute) {
+                    $tage[$tag] = $text;
+                }
             }
-        }
-        if ($an) {
-            $tage[$datum] = $sauber;
-        } else {
-            unset($tage[$datum]);
-        }
-        $this->setze('ampel_gelb', (string) json_encode((object) $tage, JSON_UNESCAPED_UNICODE));
+            if ($an) {
+                $tage[$datum] = $sauber;
+            } else {
+                unset($tage[$datum]);
+            }
+            $this->setze('ampel_gelb', (string) json_encode((object) $tage, JSON_UNESCAPED_UNICODE));
+        });
     }
 
     /** Farbe der Ampel für einen Tag: 'rot', 'gelb' oder 'gruen'. */
@@ -1037,7 +1063,7 @@ final class Notbetreuung
     }
 
     /** @return array<int,string> Daten mit ausgelöster Notbetreuung ab einem Tag */
-    public function datenAb(string $datum, int $hoechstens = 14): array
+    public function datenAb(string $datum, int $hoechstens = 100): array
     {
         $daten = [];
         foreach ($this->alle('SELECT DISTINCT datum FROM tage WHERE datum >= ? ORDER BY datum LIMIT ' . (int) $hoechstens, [$datum]) as $zeile) {
@@ -1135,6 +1161,21 @@ final class Notbetreuung
         return $ids;
     }
 
+    /**
+     * Die Angemeldeten, die bei der Vergabe dabei wären: nicht, wer inzwischen abwesend
+     * eingetragen oder von der Liste genommen ist (wie vergabeLaufen).
+     *
+     * @return array<int,array<string,mixed>> Zeilen aus anmeldungen()
+     */
+    public function angemeldetDabei(array $tag): array
+    {
+        $abwesend = $this->abwesendAm((string) $tag['datum']);
+        return array_values(array_filter($this->anmeldungen((int) $tag['id']), function (array $a) use ($abwesend): bool {
+            return (string) $a['status'] === 'angemeldet' && !isset($abwesend[(int) $a['kind_id']])
+                && (int) (($this->kind((int) $a['kind_id']) ?? [])['aktiv'] ?? 0) === 1;
+        }));
+    }
+
     /** Wie es bei der Vergabe für ein Kind ausging: 'platz', 'leer' oder '' (nicht dabei, noch nicht vergeben). */
     public function vergabeErgebnis(int $tagId, int $kindId): string
     {
@@ -1156,7 +1197,7 @@ final class Notbetreuung
             [(int) $tag['id']]
         );
         if ($zahlen === null || (int) $zahlen['leer'] === 0) {
-            return 'alle';
+            return $zahlen === null || (int) $zahlen['dabei'] === 0 ? 'keine' : 'alle';
         }
         return $this->artVon($tag) === 'reihe' ? 'reihe' : 'los';
     }
@@ -1169,6 +1210,24 @@ final class Notbetreuung
              WHERE tag_id = ? AND status = 'angemeldet'
                AND kind_id IN (SELECT kind_id FROM plaetze WHERE tag_id = ? AND status = 'belegt')",
             [$jetzt->format('Y-m-d H:i:s'), $tagId, $tagId]
+        );
+    }
+
+    /**
+     * Nach „Rückgängig“ für einen Schritt von $zeit: Eine Anmeldung, die durch ihn erledigt
+     * war, gilt wieder, solange das Anmelden läuft und das Kind keinen Platz hat.
+     */
+    private function anmeldungenWieder(int $tagId, string $zeit, DateTimeImmutable $jetzt): void
+    {
+        $tag = $this->tagNachId($tagId);
+        if ($tag === null || !$this->anmeldenLaeuft($tag)) {
+            return;
+        }
+        $this->tun(
+            "UPDATE anmeldungen SET status = 'angemeldet', geaendert = NULL
+             WHERE tag_id = ? AND status = 'erledigt' AND geaendert = ?
+               AND kind_id NOT IN (SELECT kind_id FROM plaetze WHERE tag_id = ? AND status = 'belegt')",
+            [$tagId, $zeit, $tagId]
         );
     }
 
@@ -1533,7 +1592,11 @@ final class Notbetreuung
     /**
      * Zählen: jedes Kind, das jetzt einen Platz hat (sicher oder Notplatz),
      * bekommt +1. Je Tag genau einmal: die erste Zeile greift nur, wenn der
-     * Tag noch nicht gezählt ist.
+     * Tag noch nicht gezählt ist. Hat ein Kind danach den Bereich gewechselt,
+     * bleibt sein Zähler: er begann im neuen Bereich mit dessen Durchschnitt
+     * (kindAendern), Plätze von davor stecken nicht darin, auch nicht, wenn es
+     * später zurückwechselt. plaetze.gezaehlt: 0 nicht gezählt, 1 gezählt;
+     * 2 gezählt und -2 nicht gezählt bei einem Platz von vor dem Wechsel.
      */
     private function zaehlen(int $tagId): bool
     {
@@ -1542,18 +1605,18 @@ final class Notbetreuung
         }
         $datum = (string) $this->wert('SELECT datum FROM tage WHERE id = ?', [$tagId]);
         $belegte = $this->alle(
-            "SELECT p.id, p.kind_id, k.letzter_platz
-             FROM plaetze p JOIN kinder k ON k.id = p.kind_id
-             WHERE p.tag_id = ? AND p.status = 'belegt' AND p.gezaehlt = 0",
+            "SELECT p.id, p.kind_id, p.gezaehlt, k.letzter_platz, g.bereich = t.bereich AND p.gezaehlt = 0 AS zaehlt
+             FROM plaetze p JOIN kinder k ON k.id = p.kind_id JOIN gruppen g ON g.id = k.gruppe_id JOIN tage t ON t.id = p.tag_id
+             WHERE p.tag_id = ? AND p.status = 'belegt' AND p.gezaehlt IN (0, -2)",
             [$tagId]
         );
         foreach ($belegte as $platz) {
-            $this->tun('UPDATE plaetze SET gezaehlt = 1, letzter_vorher = ? WHERE id = ?', [$platz['letzter_platz'], (int) $platz['id']]);
+            $this->tun('UPDATE plaetze SET gezaehlt = ?, letzter_vorher = ? WHERE id = ?', [(int) $platz['gezaehlt'] === 0 ? 1 : 2, $platz['letzter_platz'], (int) $platz['id']]);
             $this->tun(
-                'UPDATE kinder SET zaehler = zaehler + 1,
+                'UPDATE kinder SET zaehler = zaehler + ?,
                     letzter_platz = CASE WHEN letzter_platz IS NULL OR letzter_platz < ? THEN ? ELSE letzter_platz END
                  WHERE id = ?',
-                [$datum, $datum, (int) $platz['kind_id']]
+                [(int) $platz['zaehlt'], $datum, $datum, (int) $platz['kind_id']]
             );
         }
         return true;
@@ -1565,12 +1628,22 @@ final class Notbetreuung
         if ($this->tun('UPDATE tage SET gezaehlt = 0 WHERE id = ? AND gezaehlt = 1', [$tagId]) !== 1) {
             return false;
         }
-        $gezaehlte = $this->alle('SELECT id, kind_id, letzter_vorher FROM plaetze WHERE tag_id = ? AND gezaehlt = 1', [$tagId]);
+        $gezaehlte = $this->alle(
+            'SELECT p.id, p.kind_id, p.gezaehlt, p.letzter_vorher, t.datum, g.bereich = t.bereich AND p.gezaehlt = 1 AS zaehlt
+             FROM plaetze p JOIN kinder k ON k.id = p.kind_id JOIN gruppen g ON g.id = k.gruppe_id JOIN tage t ON t.id = p.tag_id
+             WHERE p.tag_id = ? AND p.gezaehlt > 0',
+            [$tagId]
+        );
         foreach ($gezaehlte as $platz) {
             $kindId = (int) $platz['kind_id'];
-            $this->tun('UPDATE plaetze SET gezaehlt = 0, letzter_vorher = NULL WHERE id = ?', [(int) $platz['id']]);
+            $this->tun('UPDATE plaetze SET gezaehlt = ?, letzter_vorher = NULL WHERE id = ?', [(int) $platz['gezaehlt'] === 1 ? 0 : -2, (int) $platz['id']]);
+            // Andere gezählte Tage, die sich diesen Tag als letzten Platz davor gemerkt haben, bekommen den davor.
+            $this->tun(
+                'UPDATE plaetze SET letzter_vorher = ? WHERE kind_id = ? AND gezaehlt > 0 AND letzter_vorher = ?',
+                [$platz['letzter_vorher'], $kindId, (string) $platz['datum']]
+            );
             $anderer = $this->wert(
-                'SELECT MAX(t.datum) FROM plaetze p JOIN tage t ON t.id = p.tag_id WHERE p.kind_id = ? AND p.gezaehlt = 1',
+                'SELECT MAX(t.datum) FROM plaetze p JOIN tage t ON t.id = p.tag_id WHERE p.kind_id = ? AND p.gezaehlt > 0',
                 [$kindId]
             );
             $letzter = $platz['letzter_vorher'] === null ? null : (string) $platz['letzter_vorher'];
@@ -1578,8 +1651,8 @@ final class Notbetreuung
                 $letzter = (string) $anderer;
             }
             $this->tun(
-                'UPDATE kinder SET zaehler = MAX(0, zaehler - 1), letzter_platz = ? WHERE id = ?',
-                [$letzter, $kindId]
+                'UPDATE kinder SET zaehler = MAX(0, zaehler - ?), letzter_platz = ? WHERE id = ?',
+                [(int) $platz['zaehlt'], $letzter, $kindId]
             );
         }
         return true;
@@ -1661,7 +1734,7 @@ final class Notbetreuung
                     if ($platz !== null && (string) $platz['status'] === 'gestrichen') {
                         throw new Hinweis($this->gestrichenSatz($tagId, $kindId, $name));
                     }
-                    if ($platz === null && isset($this->abwesendAm((string) $tag['datum'])[$kindId])) {
+                    if (!$this->darfWiederNehmen($tag, $kindId) && isset($this->abwesendAm((string) $tag['datum'])[$kindId])) {
                         throw new Hinweis($name . ' ist im Kalender der Leitung als abwesend eingetragen. Sprich bitte die Leitung an.');
                     }
                     // Solange das Anmelden läuft, nimmt niemand einen freien Platz sofort.
@@ -1682,7 +1755,10 @@ final class Notbetreuung
                         throw new Hinweis(self::streckenSatz($name, $bis, $jetzt->format('Y-m-d')));
                     }
                 }
-                if (!$leitung && $platz !== null && (string) $platz['status'] === 'abgegeben' && !$this->darfWiederNehmen($tag, $kindId)) {
+                $letzter = (string) $this->wert('SELECT aktion FROM verlauf WHERE tag_id = ? AND kind_id = ? AND zurueck = 0 ORDER BY id DESC LIMIT 1', [$tagId, $kindId]);
+                // Nach einem Tausch hat das andere Kind auch die Art des Platzes: auch die Leitung gibt dann einen Notplatz.
+                if ($platz !== null && (string) $platz['status'] === 'abgegeben'
+                    && (self::tauschTeil($letzter) !== null || (!$leitung && !$this->darfWiederNehmen($tag, $kindId)))) {
                     // Nach einem Weitergeben bleibt der Platz beim anderen Kind; die Eltern
                     // nehmen einen freien Platz wie alle anderen: einen Notplatz.
                     $this->tun("UPDATE plaetze SET art = 'not', status = 'belegt' WHERE id = ?", [(int) $platz['id']]);
@@ -1722,7 +1798,8 @@ final class Notbetreuung
      *
      * $nachSchritt (der Schritt „Platz abgeben“, wenn das Kind seinen eigenen
      * Platz wieder nimmt): dann zählt nur ein Platz an einem anderen Tag, den
-     * das Kind nach diesem Schritt bekommen hat. Einen Platz, den es vorher
+     * das Kind nach diesem Schritt bekommen hat (auch beim Auslösen jenes Tages).
+     * Einen Platz, den es vorher
      * schon hatte, darf es zurücknehmen; so geht kein Umweg über Abgeben,
      * anderen Tag nehmen, wieder nehmen.
      *
@@ -1745,7 +1822,7 @@ final class Notbetreuung
         }
         $platzhalter = implode(',', array_fill(0, count($andere), '?'));
         foreach ($this->alle(
-            "SELECT p.tag_id FROM plaetze p JOIN tage t ON t.id = p.tag_id
+            "SELECT p.tag_id, t.ausgeloest_am FROM plaetze p JOIN tage t ON t.id = p.tag_id
              WHERE t.bereich = ? AND t.datum IN ($platzhalter) AND p.kind_id = ? AND p.status = 'belegt'",
             array_merge([$bereich], $andere, [$kindId])
         ) as $zeile) {
@@ -1758,6 +1835,11 @@ final class Notbetreuung
                 [(int) $zeile['tag_id'], $kindId, $nachSchritt]
             );
             if ($vorher !== null && substr((string) $vorher, -7) !== ':belegt') {
+                return $ab;
+            }
+            // Wurde jener Tag erst nach dem Abgeben ausgelöst, ist auch ein Platz ohne Schritt danach entstanden.
+            $abgegeben = (string) $this->wert('SELECT zeit FROM verlauf WHERE id = ?', [$nachSchritt]);
+            if ((string) $zeile['ausgeloest_am'] > $abgegeben) {
                 return $ab;
             }
         }
@@ -1904,12 +1986,12 @@ final class Notbetreuung
             if ($an === null) {
                 throw new Hinweis('Das Kind, das den Platz bekommen soll, gibt es nicht.');
             }
+            if ((int) $an['aktiv'] !== 1) {
+                throw new Hinweis('Das Kind, das den Platz bekommen soll, steht nicht mehr auf der Liste.'); // ohne Namen
+            }
             $anName = nb_kindname($an);
             if ((string) $an['bereich'] !== $bereich) {
                 throw new Hinweis($anName . ' ist nicht in ' . nb_bereich_name($bereich) . '. Weitergeben geht nur im selben Bereich.');
-            }
-            if ((int) $an['aktiv'] !== 1) {
-                throw new Hinweis($anName . ' steht nicht mehr auf der Liste.');
             }
             $anPlatz = $this->platz($tagId, $anKindId);
             if ($anPlatz !== null && (string) $anPlatz['status'] === 'belegt') {
@@ -2045,6 +2127,7 @@ final class Notbetreuung
                 }
                 $this->weitergabeZurueck($eintrag, $jetzt);
                 $this->anmeldungenAufraeumen((int) $eintrag['tag_id'], $jetzt);
+                $this->anmeldungenWieder((int) $eintrag['tag_id'], (string) $eintrag['zeit'], $jetzt);
                 return;
             }
             if (self::tauschTeil((string) $eintrag['aktion']) !== null) {
@@ -2141,6 +2224,7 @@ final class Notbetreuung
                 [$leitung ? 'leitung' : 'eltern', $jetzt->format('Y-m-d H:i:s'), $ip, $verlaufId]
             );
             $this->anmeldungenAufraeumen($tagId, $jetzt);
+            $this->anmeldungenWieder($tagId, (string) $eintrag['zeit'], $jetzt);
             if ($gezaehlt) {
                 $this->zaehlen($tagId);
             }
@@ -2198,12 +2282,12 @@ final class Notbetreuung
             if ($teil === null) {
                 continue;
             }
-            if ($teil === 2 || $teil === 4) {
-                $eintraege[$i]['teil'] = true;
-                continue;
-            }
             $zeilen = $this->tauschZeilen($eintrag);
             if ($zeilen === null) {
+                continue; // ein Kind oder der andere Tag ist gelöscht: die Zeile steht für sich
+            }
+            if ($teil === 2 || $teil === 4) {
+                $eintraege[$i]['teil'] = true;
                 continue;
             }
             $nimmt = $teil === 1 ? $zeilen[1] : $zeilen[3];
@@ -2260,7 +2344,10 @@ final class Notbetreuung
         }
         $abwesend = $this->abwesendAm((string) $tag['datum']);
         $kinder = [];
-        $belegt = 0;
+        // Alle belegten Plätze, auch von einem Kind, das seither in den anderen Bereich gewechselt ist (wie frei()).
+        $belegt = count(array_filter($plaetze, static function (array $platz): bool {
+            return (string) $platz['status'] === 'belegt';
+        }));
         foreach ($this->kinder((string) $tag['bereich'], false) as $kind) {
             $id = (int) $kind['id'];
             $platz = $plaetze[$id] ?? null;
@@ -2270,7 +2357,6 @@ final class Notbetreuung
             if ($platz !== null) {
                 if ((string) $platz['status'] === 'belegt') {
                     $stand = (string) $platz['art'];
-                    $belegt++;
                 } elseif ((string) $platz['status'] === 'gestrichen' && $this->platzWeggefallen($tagId, $id)) {
                     $stand = 'weggefallen'; // beim Reduzieren weggefallen, weil Personal fehlt
                 } else {
@@ -2402,6 +2488,8 @@ final class Notbetreuung
                  WHERE datum < ? AND status <> 'offen' AND gezaehlt = 1 ORDER BY datum, id",
                 [$grenze]
             );
+            // Reicht eine rote Strecke über die Grenze, gilt ihr Link weiter (wie beim Aufheben).
+            $linksVorher = $tage === [] ? [] : $this->linkAbdeckungJetzt();
             foreach ($tage as $tag) {
                 $tagId = (int) $tag['id'];
                 $datum = (string) $tag['datum'];
@@ -2410,8 +2498,8 @@ final class Notbetreuung
                 // bei den gezählten Plätzen derselben Kinder an den Tagen, die bleiben (letzter_vorher).
                 $this->tun(
                     'UPDATE plaetze SET letzter_vorher = ?
-                     WHERE gezaehlt = 1 AND tag_id <> ? AND (letzter_vorher IS NULL OR letzter_vorher < ?)
-                       AND kind_id IN (SELECT kind_id FROM plaetze WHERE tag_id = ? AND gezaehlt = 1)',
+                     WHERE gezaehlt > 0 AND tag_id <> ? AND (letzter_vorher IS NULL OR letzter_vorher < ?)
+                       AND kind_id IN (SELECT kind_id FROM plaetze WHERE tag_id = ? AND gezaehlt > 0)',
                     [$datum, $tagId, $datum, $tagId]
                 );
                 $this->tun('DELETE FROM verlauf WHERE tag_id = ?', [$tagId]);
@@ -2419,8 +2507,10 @@ final class Notbetreuung
                 $this->tun('DELETE FROM plaetze WHERE tag_id = ?', [$tagId]);
                 $this->tun('DELETE FROM tage WHERE id = ?', [$tagId]);
             }
+            $this->linksNachziehen($linksVorher);
             $this->tun('DELETE FROM kommentare WHERE datum < ?', [$kurz]);
-            $this->tun('DELETE FROM abwesenheiten WHERE bis < ?', [$grenze]);
+            // Bleibt ein wieder geöffneter alter Tag noch stehen, bleiben auch die Abwesenheiten ab ihm.
+            $this->tun('DELETE FROM abwesenheiten WHERE bis < ?', [min($grenze, (string) ($this->wert('SELECT MIN(datum) FROM tage') ?? $grenze))]);
             // Die Vorwarnung (Gelb) je Datum: vergangene Einträge fielen bisher nur beim nächsten Schalten heraus.
             $gelb = $this->gelbTage();
             $bleibt = array_filter($gelb, static function (string $datum) use ($kurz): bool {
@@ -2505,7 +2595,11 @@ final class Notbetreuung
                 throw new Hinweis('Für diesen Tag gibt es schon sehr viele Kommentare. Sprich bitte die Leitung an.');
             }
             $seit = $jetzt->modify('-' . self::BREMSE_MINUTEN . ' minutes')->format('Y-m-d H:i:s');
-            if ((int) $this->wert('SELECT COUNT(*) FROM kommentare WHERE ip IS ? AND zeit > ?', [nb_ip($ip), $seit]) >= self::KOMMENTARE_JE_IP) {
+            // Je Anschluss wie bei den anderen Bremsen (IPv6 je /64); gespeichert ist die ganze Adresse.
+            $gleiche = array_filter($this->alle('SELECT ip FROM kommentare WHERE zeit > ?', [$seit]), static function (array $k) use ($ip): bool {
+                return self::bremseIp((string) $k['ip']) === self::bremseIp((string) nb_ip($ip));
+            });
+            if (count($gleiche) >= self::KOMMENTARE_JE_IP) {
                 throw new Hinweis('Du hast gerade sehr viele Kommentare geschrieben. Warte bitte eine Viertelstunde, dann geht es wieder.');
             }
         }
@@ -2650,10 +2744,10 @@ final class Notbetreuung
         if ($gruppe === null) {
             return false;
         }
-        $vorname = (string) preg_replace('/\s+/u', ' ', (string) nb_text($vorname));
-        $zusatz = (string) preg_replace('/\s+/u', ' ', (string) nb_text($zusatz));
+        // Derselbe Vergleich wie beim Anlegen (doppeltPruefen).
         foreach ($this->kinder((string) $gruppe['bereich']) as $kind) {
-            if (strcasecmp((string) $kind['vorname'], $vorname) === 0 && strcasecmp((string) $kind['zusatz'], $zusatz) === 0) {
+            if (nb_vergleichsform((string) $kind['vorname']) === nb_vergleichsform($vorname)
+                && nb_vergleichsform((string) $kind['zusatz']) === nb_vergleichsform($zusatz)) {
                 return true;
             }
         }
@@ -2851,7 +2945,7 @@ final class Notbetreuung
     public static function passwortPruefen(string $passwort, int $min, string $wer, bool $streng = true): void
     {
         $zeichen = preg_match_all('/./su', $passwort);
-        if ($zeichen === false) {
+        if ($zeichen === false || strpos($passwort, "\0") !== false) {
             throw new Hinweis('Das Passwort enthält ein Zeichen, das die App nicht lesen kann.');
         }
         if ($zeichen < $min) {
@@ -2887,7 +2981,9 @@ final class Notbetreuung
         }
         foreach (['01234567890', 'abcdefghijklmnopqrstuvwxyz', 'qwertzuiopü', 'qwertyuiop', 'asdfghjklöä', 'yxcvbnm', 'zxcvbnm'] as $reihe) {
             $zweimal = $reihe . $reihe;
-            if (strpos($zweimal, $klein) !== false || strpos(strrev($zweimal), $klein) !== false) {
+            // Zeichen für Zeichen umdrehen: strrev() zerlegt die Umlaute.
+            $rueckwaerts = implode('', array_reverse(preg_split('//u', $zweimal, -1, PREG_SPLIT_NO_EMPTY) ?: []));
+            if (strpos($zweimal, $klein) !== false || strpos($rueckwaerts, $klein) !== false) {
                 return true;
             }
         }
@@ -2901,6 +2997,9 @@ final class Notbetreuung
     public function setzeAdminPasswort(string $passwort): void
     {
         self::passwortPruefen($passwort, self::ADMIN_PASSWORT_MIN, 'Das Admin-Passwort');
+        if ($this->technikPasswortStimmt($passwort)) {
+            throw new Hinweis('Nimm bitte ein anderes Passwort als das der Technik.');
+        }
         $this->setze('admin_hash', password_hash($passwort, PASSWORD_DEFAULT));
         // Alle Geräte der Leitung abmelden; die Sitzungen der Technik bleiben.
         $this->tun("DELETE FROM sitzungen WHERE substr(hash, 1, 2) <> 't:'");
@@ -2960,10 +3059,13 @@ final class Notbetreuung
     public function setzeTitel(string $titel): void
     {
         $titel = trim($titel);
+        if (preg_match('//u', $titel) !== 1) {
+            throw new Hinweis('Der Titel enthält ungültige Zeichen.');
+        }
         if (preg_match('/[\x00-\x1F\x7F]/u', $titel) === 1) {
             throw new Hinweis('Der Titel darf nur eine Zeile sein.');
         }
-        if (mb_strlen($titel) > self::TITEL_MAX) {
+        if (nb_laenge($titel) > self::TITEL_MAX) {
             throw new Hinweis('Der Titel ist zu lang. Höchstens ' . self::TITEL_MAX . ' Zeichen.');
         }
         $this->setze('titel', $titel);
@@ -3066,6 +3168,16 @@ final class Notbetreuung
         return 1.05 / ($hell + 0.05);
     }
 
+    /** Die Schrift, die auf der Farbe #rrggbb gut zu lesen ist (Kontrast ab 4,5 : 1): dunkelbraun wie bei der Vorgabe, sonst weiß oder schwarz. */
+    public static function schriftAuf(string $farbe): string
+    {
+        $weiss = self::kontrastZuWeiss($farbe);
+        if (self::kontrastZuWeiss('#33230a') / $weiss >= self::KNOPF_KONTRAST_MIN) {
+            return '#33230a';
+        }
+        return $weiss >= self::KNOPF_KONTRAST_MIN ? '#ffffff' : '#000000';
+    }
+
     /**
      * Die drei Farben setzen. Angenommen wird nur #rrggbb; auf der Knopf-Farbe
      * muss weiße Schrift gut lesbar sein.
@@ -3085,6 +3197,10 @@ final class Notbetreuung
         }
         if (self::kontrastZuWeiss($neu['knopf']) < self::KNOPF_KONTRAST_MIN) {
             throw new Hinweis('Auf dieser Farbe der Knöpfe ist weiße Schrift schlecht zu lesen. Nimm bitte eine dunklere Farbe.');
+        }
+        // Links haben dieselbe Farbe, auch auf dem hellen Kasten (--orange-hell in app.css).
+        if (self::kontrastZuWeiss($neu['knopf']) / self::kontrastZuWeiss('#fdeed8') < self::KNOPF_KONTRAST_MIN) {
+            throw new Hinweis('In dieser Farbe der Knöpfe sind Links auf den hellen Kästen schlecht zu lesen. Nimm bitte eine etwas dunklere Farbe.');
         }
         $this->schreiben(function () use ($neu, $jetzt): void {
             $stand = $this->farbenRoh()['stand'] + 1;
@@ -3181,9 +3297,6 @@ final class Notbetreuung
      */
     public function leitungPasswortNeu(string $passwort, DateTimeImmutable $jetzt): void
     {
-        if ($this->technikPasswortStimmt($passwort)) {
-            throw new Hinweis('Nimm bitte ein anderes Passwort als das der Technik.');
-        }
         $this->schreiben(function () use ($passwort, $jetzt): void {
             $this->setzeAdminPasswort($passwort);
             $this->technikVermerken('leitung_passwort', $jetzt);

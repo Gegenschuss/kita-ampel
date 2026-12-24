@@ -44,6 +44,11 @@ trait AnsichtEltern
         . 'Namen, Plätze und Kommentare siehst du nur mit dem Link von heute.';
     /** Bei der Leitung am Hinweis für Gelb. */
     public const GELB_OFFEN_SATZ = 'Der Hinweis steht auch auf der Ampel ohne Link, die jeder mit der Adresse sieht: schreib bitte keine Namen hinein.';
+    /** Dieselben drei Sätze, wenn das Eltern-Passwort an ist: dann zeigt die Adresse die Ampel nur Geräten, die es schon kennen. */
+    private const OFFEN_SICHTBAR_PASSWORT = 'Ohne Link sieht die Ampel nur, wer auf dem Gerät schon einmal das Eltern-Passwort eingegeben hat. Namen und Plätze stehen hier nicht.';
+    private const OFFEN_FARBEN_PASSWORT = 'Ohne Link sieht die Farbe nur, wer auf dem Gerät schon einmal das Eltern-Passwort eingegeben hat; bei Rot steht dort, dass du in deine Mails schauen sollst. '
+        . 'Namen, Plätze und Kommentare siehst du nur mit dem Link von heute.';
+    private const GELB_OFFEN_PASSWORT = 'Der Hinweis steht auch auf der Ampel ohne Link: schreib bitte keine Namen hinein.';
     /** Gesperrte Seite, wenn das Eltern-Passwort an ist und das Gerät es noch nicht kennt. */
     public const OFFEN_PASSWORT_SATZ = 'Die Ampel steht hier, sobald du die Seite auf diesem Gerät einmal mit dem Link und dem Eltern-Passwort geöffnet hast.';
     /** Für jeden Link, der nicht gilt (abgelaufen, erneuert oder falsch: nach außen dasselbe). */
@@ -96,7 +101,7 @@ trait AnsichtEltern
                 . ($d === $datum ? ' class="aktiv" aria-current="page"' : '') . '>'
                 . '<span class="licht klein ' . $f . ' an" aria-hidden="true"></span>'
                 . e($d === $heute ? 'Heute, ' . nb_wochentag_kurz($d) : nb_wochentag_kurz($d) . ' ' . nb_datum_kurz($d))
-                . '<span class="nur-lesen"> (' . $worte[$f] . ')</span>'
+                . ' <span class="farbwort">(' . $worte[$f] . ')</span>' // das Wort auch für alle, die Rot und Grün nicht unterscheiden
                 . (in_array($d, $tauschTage, true) ? '<span class="tausch-hinweis"><span aria-hidden="true"> ⇄</span> Tauschangebot</span>' : '')
                 . '</a>';
         }
@@ -216,7 +221,7 @@ trait AnsichtEltern
             );
         }
         $inhalt .= '<section class="karte gesperrt"><p>' . e(self::OFFEN_SATZ) . '</p>'
-            . '<p class="leise">' . e(self::OFFEN_SICHTBAR_SATZ) . '</p>'
+            . '<p class="leise">' . e($nb->elternPasswortAn() ? self::OFFEN_SICHTBAR_PASSWORT : self::OFFEN_SICHTBAR_SATZ) . '</p>'
             . ($nb->ntfyAn() && $nb->ntfyThema() !== '' ? '<p class="leise">' . e(self::OFFEN_NTFY_SATZ) . '</p>' : '')
             . '</section>';
         return self::rahmen(self::$titel, $inhalt, 'offene-ampel');
@@ -347,7 +352,9 @@ trait AnsichtEltern
         if ($aktion === 'abgabe') {
             $knopf = 'Ja, Platz abgeben';
             $html .= '<p class="warnung">Du gibst den Platz von ' . e($wer) . ' für ' . e($wann) . ' ab.</p>'
-                . '<p>Der Platz wird sofort frei, und ein anderes Kind kann ihn nehmen. Für dein Kind zählt der Tag dann nicht. '
+                . '<p>' . ($this->nb->anmeldenLaeuft($frage['tag'])
+                    ? 'Der Platz kommt zu den freien Plätzen, die ' . e($this->schlussWann((string) $frage['tag']['anmelden_bis'], $frage['tag'])) . ' vergeben werden.'
+                    : 'Der Platz wird sofort frei, und ein anderes Kind kann ihn nehmen.') . ' Für dein Kind zählt der Tag dann nicht. '
                 . 'Wieder nehmen kannst du ihn nur, solange er noch frei ist. Hat ihn ein anderes Kind genommen, ist er weg.</p>';
         } elseif ($aktion === 'tausch_anbieten') {
             $knopf = 'Ja, Tausch anbieten';
@@ -533,7 +540,7 @@ trait AnsichtEltern
             }
         } elseif (count($gewaehlt) === 0) {
             // Die lange Ankreuz-Liste ist zugeklappt, damit die Liste mit den Plätzen direkt unter der Ampel steht.
-            $inhalt .= '<p>Du hast noch kein Kind ausgewählt. Die Liste mit den Plätzen steht gleich hier darunter. '
+            $inhalt .= '<p>Du hast noch kein Kind ausgewählt. Die Liste mit den Plätzen siehst du auch so. '
                 . 'Um einen Platz abzugeben oder zu belegen, wähle zuerst dein Kind aus (bei Geschwistern mehrere).</p>'
                 . '<details class="wechsel"><summary>Dein Kind auswählen</summary>'
                 . $this->auswahlForm($basis, $felder, $alleKinder, $auswahl) . '</details>';
@@ -619,7 +626,7 @@ trait AnsichtEltern
     {
         return '<aside class="neu-hier" id="neu-hier" hidden>'
             . '<p>Neu hier? ' . self::linkNachAussen(self::DEMO_ELTERN, 'Probier die Demo aus.', true) . '</p>'
-            . '<a class="zu" href="#neu-hier" role="button" aria-label="Hinweis schließen">✕</a></aside>';
+            . '<button type="button" class="zu" aria-label="Hinweis schließen">✕</button></aside>';
     }
 
     /**
@@ -666,7 +673,7 @@ trait AnsichtEltern
         return '<section class="karte ntfy-anleitung"><details class="klappe" id="' . self::NTFY_ANKER . '"><summary><h2>Mitteilung aufs Handy bei Rot</h2></summary>'
             . '<p class="leise">' . self::ntfyVerlinkt('Freiwillig: Mit der App Ntfy bekommst du eine kurze Mitteilung aufs Handy, sobald die Ampel auf Rot springt.') . '</p>'
             . '<ol><li>' . implode('</li><li>', $schritte) . '</li></ol>'
-            . '<p>In der Mitteilung steht nur ein kurzer Text der Leitung, kein Name und kein Link. Die Plätze siehst du weiter nur hier.</p>'
+            . '<p>In der Mitteilung steht nur ein kurzer Text der Leitung und, wenn sie eine eingetragen hat, die Abholzeit, kein Name und kein Link. Die Plätze siehst du weiter nur hier.</p>'
             . '<p>Ntfy ist ein eigener Dienst und gehört nicht zu dieser Seite. Dein Handy verbindet sich dafür mit dem Server von Ntfy; '
             . 'diese Seite erfährt nicht, wer das Thema abonniert hat. Zum Abbestellen löschst du das Thema in der App.</p>'
             . '</details></section>';
@@ -696,24 +703,27 @@ trait AnsichtEltern
         }
         $vorgaben = [];
         foreach (NB_BEREICHE as $bereich => $name) {
-            $vorgaben[] = $nb->vorgabePlaetze($bereich) . ' Plätze für ' . $name;
+            $vorgaben[] = nb_anzahl($nb->vorgabePlaetze($bereich), 'Platz', 'Plätze') . ' für ' . $name;
         }
         $amTag = [];
         foreach ($plaetzeAmTag as $name => $zahl) {
-            $amTag[] = $zahl . ($zahl === 1 ? ' Platz' : ' Plätze') . ' für ' . $name;
+            $amTag[] = nb_anzahl($zahl, 'Platz', 'Plätze') . ' für ' . $name;
         }
         $satzAmTag = count($amTag) > 0 ? 'An diesem Tag gibt es ' . e(implode(' und ', $amTag)) . '. ' : '';
+        // Ohne sichere Plätze wird beim Auslösen nichts vergeben: dann gelten die Antworten zum Zähler und zum Los dort nicht.
+        $ohneSichere = array_sum($sicher) === 0;
         $fragen = [
             'Was bedeuten die Farben der Ampel?' =>
                 '<strong>Grün:</strong> Alles läuft normal, du musst nichts tun. '
                 . '<strong>Gelb:</strong> Die Leitung warnt vor. Es kann eine Notbetreuung geben, du musst noch nichts tun. '
                 . '<strong>Rot:</strong> Es gibt eine Notbetreuung. Dann können nicht alle Kinder kommen, und die Plätze werden nach den Regeln hier vergeben. '
-                . e(self::OFFEN_FARBEN_SATZ),
+                . e($nb->elternPasswortAn() ? self::OFFEN_FARBEN_PASSWORT : self::OFFEN_FARBEN_SATZ),
             'Wie viele Plätze gibt es bei einer Notbetreuung?' =>
                 $satzAmTag . 'Die Leitung legt die Zahl für jeden Tag fest, getrennt für ' . e(implode(' und ', NB_BEREICHE)) . '. Üblich sind '
                 . e(implode(' und ', $vorgaben)) . '. ' . e(self::sicherSatz($sicher)),
-            'Wer bekommt zuerst einen Platz?' =>
-                'Für jedes Kind wird mitgezählt, wie oft es bei einer Notbetreuung schon einen Platz hatte. '
+            'Wer bekommt zuerst einen Platz?' => $ohneSichere
+                ? 'Zurzeit wird beim Auslösen kein Platz vergeben. Wie dein Kind einen bekommt, steht bei der Frage „Wie bekommt mein Kind einen freien Platz?“.'
+                : 'Für jedes Kind wird mitgezählt, wie oft es bei einer Notbetreuung schon einen Platz hatte. '
                 . 'Die Plätze, die gleich beim Auslösen vergeben werden, gehen an die Kinder, die bisher am seltensten einen Platz hatten. '
                 . 'So kommen mit der Zeit alle gleich oft an die Reihe.',
             'Was passiert bei Gleichstand?' =>
@@ -723,7 +733,7 @@ trait AnsichtEltern
                 'Nein. Ist dein Kind im Kalender der Leitung als abwesend eingetragen, wird es an dem Tag übersprungen und nicht gezählt. '
                 . 'Beim nächsten Mal ist es entsprechend weiter vorn.',
             'Wie bekommt mein Kind einen freien Platz?' => $this->faqNotplatz($arten, $versteckt),
-            self::STRECKE_FRAGE => $this->faqStrecke($arten),
+            self::STRECKE_FRAGE => $this->faqStrecke($arten, $ohneSichere),
             'Was passiert, wenn ich den Platz abgebe?' =>
                 'Der Platz wird frei, und ein anderes Kind kann ihn nehmen. Für dein Kind zählt der Tag dann nicht, '
                 . 'es ist beim nächsten Mal weiter vorn. Solange der Platz noch frei ist, kannst du ihn mit einem Klick wieder nehmen. '
@@ -738,8 +748,8 @@ trait AnsichtEltern
                 . 'Es muss im selben Bereich sein (' . e(implode(' oder ', NB_BEREICHE)) . ') und darf an dem Tag keinen Platz haben, '
                 . 'nicht abwesend und nicht gestrichen sein. '
                 . (in_array('sofort', $arten, true)
-                    ? 'Sind mehrere Tage hintereinander Rot, geht der Platz bis zum Vorabend um 18 Uhr nur an ein Kind, das in diesen Tagen noch keinen Platz hat; '
-                        . 'gibt es keins, steht dort statt des Knopfs ein kurzer Satz. '
+                    ? 'Sind mehrere Tage hintereinander Rot, geht der Platz bis zum Vorabend um 18 Uhr nur an ein Kind, das in diesen Tagen noch keinen Platz hat'
+                        . ($versteckt ? '. ' : '; gibt es keins, steht dort statt des Knopfs ein kurzer Satz. ')
                     : '')
                 . 'Der Platz geht sofort an dieses Kind und ist dazwischen nie frei; '
                 . 'die Zahl der freien Plätze bleibt gleich. Beim Zählen bekommt das andere Kind +1 wie bei jedem anderen Platz, '
@@ -765,7 +775,7 @@ trait AnsichtEltern
                 . 'Reicht das nicht, weichen zur Not auch die Plätze vom Auslösen, ebenfalls der zuletzt vergebene zuerst. Bei „Mein Kind“ steht dann, dass die Leitung den Platz streichen musste, weil Personal fehlt. '
                 . 'Wieder nehmen kannst du diesen Platz nicht. Für dein Kind zählt der Tag nicht, es ist beim nächsten Mal weiter vorn.',
             'Wann wird gezählt?' =>
-                'Am Abend des Tages um ' . e($nb->schliesszeit()) . ' Uhr, oder früher, wenn die Leitung den Tag sperrt. '
+                ($nb->schliesszeit() >= '17:00' ? 'Am Abend des Tages um ' : 'Am selben Tag um ') . e($nb->schliesszeit()) . ' Uhr, oder früher, wenn die Leitung den Tag sperrt. '
                 . 'Jedes Kind, das dann einen Platz hat, wird einmal gezählt. Nicht gezählt wird, wer ohne Platz geblieben ist, '
                 . 'wer den Platz abgegeben hat und wer nicht gekommen ist und von der Leitung gestrichen wurde.',
             'Was gilt für neue Kinder?' =>
@@ -778,6 +788,9 @@ trait AnsichtEltern
                 'Du änderst nur dein eigenes Kind (beim Weitergeben bekommt ein anderes Kind seinen Platz), und nur solange der Tag offen ist. Danach und für alles andere ist die Leitung da. '
                 . 'Wer wann was geändert hat, sieht nur die Leitung.',
         ];
+        if ($ohneSichere) {
+            unset($fragen['Was passiert bei Gleichstand?']);
+        }
         // Die Frage zur Mail nur, wenn die Mail an die Eltern eingerichtet ist.
         if ($nb->mailBereit('eltern')) {
             $fragen['Wie bekomme ich die Mail bei Rot?'] =
@@ -810,7 +823,7 @@ trait AnsichtEltern
             $fragen['Warum sehe ich keine Namen?'] =
                 'Die Leitung hat die Namen auf dieser Seite versteckt, damit niemand die ganze Kinderliste lesen kann. '
                 . 'Du siehst nur die Zahlen. Gib den Vornamen deines Kindes ein und wähl seine Gruppe, dann siehst du seinen Stand. '
-                . 'Nach mehreren falschen Versuchen ist eine Viertelstunde Pause. Wer einen Kommentar schreibt, zeigt damit den Vornamen seines Kindes.';
+                . 'Nach mehreren falschen Versuchen ist eine Viertelstunde Pause. An einem neuen Kommentar steht nur die Gruppe deines Kindes, kein Vorname.';
         }
         // Die ganze Karte ist zu: eine Zeile mit der Zahl der Fragen, darin jede Frage für sich.
         $html = '<section class="karte faq"><details class="klappe"><summary><h2>Fragen und Antworten (' . count($fragen) . ')</h2></summary>'
@@ -841,7 +854,7 @@ trait AnsichtEltern
                     . 'die Uhrzeit steht oben auf der Seite (die Leitung legt sie beim Auslösen fest, '
                     . ($this->nb->anmeldenArt() === 'uhrzeit'
                         ? 'üblich ist ' . $this->nb->anmeldenUhrzeit() . ' Uhr'
-                        : 'üblich sind ' . $this->nb->anmeldenMinuten() . ' Minuten danach')
+                        : ($this->nb->anmeldenMinuten() === 1 ? 'üblich ist ' : 'üblich sind ') . nb_anzahl($this->nb->anmeldenMinuten(), 'Minute', 'Minuten') . ' danach')
                     . '). Dann werden die freien Plätze vergeben. '
                     . 'Löst die Leitung mehrere Tage auf einmal aus, endet das Anmelden für alle diese Tage zur selben Zeit; '
                     . 'auf der Seite eines späteren Tages steht dann das Datum dabei. '
@@ -893,7 +906,7 @@ trait AnsichtEltern
      *
      * @param array<string,string> $arten Bereich (Anzeige) => Art
      */
-    private function faqStrecke(array $arten): string
+    private function faqStrecke(array $arten, bool $ohneSichere = false): string
     {
         $texte = [];
         foreach ($arten as $bereich => $art) {
@@ -907,9 +920,9 @@ trait AnsichtEltern
                 $frei .= '<strong>' . e((string) $bereich) . ':</strong> ' . $text;
             }
         }
-        return 'Die Plätze, die gleich beim Auslösen vergeben werden, verteilt die App Tag für Tag reihum. '
+        return ($ohneSichere ? '' : 'Die Plätze, die gleich beim Auslösen vergeben werden, verteilt die App Tag für Tag reihum. '
             . 'Wer an einem Tag einen Platz hat, rückt am nächsten Tag etwas nach hinten. '
-            . 'So kommt jedes Kind möglichst oft dran, ohne dass du schnell sein musst. '
+            . 'So kommt jedes Kind möglichst oft dran, ohne dass du schnell sein musst. ')
             . $frei
             . 'Samstag und Sonntag unterbrechen die Reihe nicht. '
             . 'Der Link zur Eltern-Seite bleibt in dieser Zeit derselbe, auch wenn die Leitung einzelne Tage wieder aufhebt. '
@@ -1004,7 +1017,7 @@ trait AnsichtEltern
         $tag = $u['tag'];
         $frei = (int) $u['frei'];
         $html = '<section class="karte bereich"><h2>' . e(nb_bereich_name($bereich)) . '</h2>'
-            . '<p class="zahlen">' . (int) $tag['plaetze'] . ' Plätze · ' . (int) $u['belegt'] . ' belegt · <strong>'
+            . '<p class="zahlen">' . nb_anzahl((int) $tag['plaetze'], 'Platz', 'Plätze') . ' · ' . (int) $u['belegt'] . ' belegt · <strong>'
             . $frei . ' frei</strong> <span class="leise">· ' . e($this->statusText($tag)) . '</span></p>';
         $html .= $this->freiZeile($tag, $frei);
         return $html . '<p class="leise">Die Namen sind versteckt. Ob dein Kind einen Platz hat, siehst du oben bei „Mein Kind“.</p></section>';
@@ -1049,6 +1062,9 @@ trait AnsichtEltern
         $offen = (string) $tag['status'] === 'offen';
         $frei = (int) $uebersichten[$bereich]['frei'];
         $stand = $standJeKind[$id] ?? 'ohne';
+        if ($stand === 'abgegeben' && !$this->nb->darfWiederNehmen($tag, $id) && isset($this->nb->abwesendAm((string) $tag['datum'])[$id])) {
+            $stand = 'abwesend'; // weitergegeben und abwesend: nimmt keinen freien Platz (wie der Server)
+        }
         $ziel = $felder + ['tag_id' => (int) $tag['id'], 'kind_id' => $id];
         $html .= '<p>' . self::markeEltern($stand) . '</p>';
         if (!$offen) {
@@ -1142,19 +1158,21 @@ trait AnsichtEltern
     {
         $nb = $this->nb;
         if ($nb->anmeldenLaeuft($tag)) {
-            $n = count($nb->angemeldet((int) $tag['id']));
+            $n = count($nb->angemeldetDabei($tag));
             return '<p class="frei"><strong>Vergabe ' . e($this->schlussWann((string) $tag['anmelden_bis'], $tag)) . '</strong> · '
                 . ($n === 1 ? '1 Anmeldung' : $n . ' Anmeldungen') . ' für ' . ($frei === 1 ? '1 freien Platz' : $frei . ' freie Plätze') . '. '
                 . 'Bis dahin nimmt niemand einen freien Platz sofort: melde dein Kind bei „Mein Kind“ dafür an.</p>';
         }
         $html = '';
+        // Ist der Tag gesperrt oder geschlossen, nimmt niemand mehr einen Platz: dann nur, was war.
+        $offen = (string) $tag['status'] === 'offen';
         if ($nb->artVon($tag) !== 'sofort') {
-            $html .= '<p class="leise">Die freien Plätze wurden ' . e($this->schlussWann((string) $tag['vergeben_am'], $tag)) . ' vergeben. '
-                . 'Was danach frei wird, bekommt, wer zuerst kommt.</p>';
+            $html .= '<p class="leise">Die freien Plätze wurden ' . e($this->schlussWann((string) $tag['vergeben_am'], $tag)) . ' vergeben.'
+                . ($offen ? ' Was danach frei wird, bekommt, wer zuerst kommt.' : '') . '</p>';
         }
-        if ($frei > 0) {
-            $html .= '<p class="frei">' . ($frei === 1 ? '1 Platz ist frei.' : $frei . ' Plätze sind frei.')
-                . ' Wer zuerst kommt, bekommt ihn.</p>';
+        if ($frei > 0 && $offen) {
+            $html .= '<p class="frei">' . ($frei === 1 ? '1 Platz ist frei. Wer zuerst kommt, bekommt ihn.' : $frei . ' Plätze sind frei. Wer zuerst kommt, bekommt einen.')
+                . '</p>';
         }
         return $html;
     }
@@ -1254,7 +1272,7 @@ trait AnsichtEltern
     {
         $bereich = (string) $tag['bereich'];
         if ($versteckt) {
-            $tage = $this->nb->tauschTage($tag, $kindId);
+            $tage = $this->nb->tauschTage($tag, $kindId, $this->jetzt->format('Y-m-d'));
             if (count($tage) === 0) {
                 return '';
             }
@@ -1266,7 +1284,7 @@ trait AnsichtEltern
                 . '<label>Vorname des anderen Kindes <input type="text" name="an_vorname" maxlength="60" autocomplete="off" required></label>'
                 . '<label>Seine Gruppe <select name="an_gruppe_id" required>' . $this->gruppenOptionen($bereich) . '</select></label>';
         } else {
-            $ziele = $this->nb->tauschZiele($tag, $kindId);
+            $ziele = $this->nb->tauschZiele($tag, $kindId, $this->jetzt->format('Y-m-d'));
             if (count($ziele) === 0) {
                 return '';
             }
@@ -1280,7 +1298,7 @@ trait AnsichtEltern
         return '<details class="weiter"><summary>Platz tauschen …</summary>'
             . '<p class="leise">Dein Kind gibt den Platz an diesem Tag und bekommt dafür den Platz eines anderen Kindes an einem anderen roten Tag. '
             . 'Das andere Kind muss aus ' . e(nb_bereich_name($bereich)) . ' sein und darf an diesem Tag noch keinen Platz haben. '
-            . 'Getauscht wird erst, wenn die Eltern des anderen Kindes das Angebot bei „Mein Kind“ annehmen.</p>'
+            . 'Getauscht wird erst, wenn die Eltern des anderen Kindes das Angebot bei „Mein Kind“ annehmen. Dort sehen sie Vorname und Gruppe deines Kindes.</p>'
             . $this->form($basis, $ziel + ['aktion' => 'tausch_anbieten'], $innen . self::knopf('Tausch anbieten', 'zweit'), 'stapel')
             . '</details>';
     }
@@ -1294,7 +1312,7 @@ trait AnsichtEltern
         $ohne = [];
         // Wer für einen freien Platz angemeldet ist, steht für alle sichtbar in einer eigenen Liste.
         $laeuft = $this->nb->anmeldenLaeuft($tag);
-        $angemeldet = $laeuft ? $this->nb->angemeldet((int) $tag['id']) : [];
+        $angemeldet = $laeuft ? array_column($this->nb->angemeldetDabei($tag), null, 'kind_id') : [];
         $angemeldeteKinder = [];
         foreach ($u['kinder'] as $kind) {
             $stand = (string) $kind['stand'];
@@ -1310,7 +1328,7 @@ trait AnsichtEltern
         }
         $frei = (int) $u['frei'];
         $html = '<section class="karte bereich"><h2>' . e(nb_bereich_name($bereich)) . '</h2>'
-            . '<p class="zahlen">' . (int) $tag['plaetze'] . ' Plätze · ' . count($mit) . ' belegt · <strong>'
+            . '<p class="zahlen">' . nb_anzahl((int) $tag['plaetze'], 'Platz', 'Plätze') . ' · ' . count($mit) . ' belegt · <strong>'
             . $frei . ' frei</strong> <span class="leise">· ' . e($this->statusText($tag)) . '</span></p>';
 
         $html .= '<h3>Mit Platz</h3>';

@@ -74,6 +74,7 @@ argumente=(--app "$APP" --paket "$PAKET")
 [ "$KITA" = 0 ] || argumente+=(--kita)
 [ "$PROBE" = 0 ] || argumente+=(--probe)
 
-# Eine saubere Umgebung: nichts aus der Umgebung des Aufrufers kommt in das Skript.
-exec env -i PATH="$PATH" HOME="$PAKET_ORDNER" PAKET_ORDNER="$PAKET_ORDNER" APPS_ORDNER="$APPS_ORDNER" \
+# Eine saubere Umgebung: nichts aus der Umgebung des Aufrufers kommt in das Skript, auch nicht
+# sein Home (Programme lesen dort Einstellungen); wo das Paket liegt, sagt nur PAKET_ORDNER.
+exec env -i PATH="$PATH" HOME=/root PAKET_ORDNER="$PAKET_ORDNER" APPS_ORDNER="$APPS_ORDNER" \
   bash "$EINSPIELEN_SKRIPT" "${argumente[@]}"

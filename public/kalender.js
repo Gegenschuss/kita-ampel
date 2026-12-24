@@ -95,6 +95,10 @@
         if (ergebnis && ergebnis.ok) {
           fertig();
           sagen('');
+          // Die Liste unten steht noch auf dem Stand vom Laden der Seite: das sagen.
+          if (document.getElementById('liste-alt')) {
+            document.getElementById('liste-alt').hidden = false;
+          }
         } else {
           zurueck(ergebnis && ergebnis.text ? ergebnis.text : 'Das hat nicht geklappt.');
         }

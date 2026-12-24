@@ -187,12 +187,16 @@ trait NotbetreuungAusloesen
         $ergebnis = ['angelegt' => [], 'schon' => [], 'ntfy' => null, 'mail' => null];
         // Die Mail für die neuen Tage, einmal für die ganze Strecke: erst nach der Schleife, auch wenn ein Tag abbricht.
         $mailen = function () use (&$ergebnis, $jetzt): void {
+            $letzter = (string) (array_slice($ergebnis['angelegt'], -1)[0] ?? ''); // leer, wenn alle Tage schon rot waren
+            $bis = '';
             foreach ($ergebnis['angelegt'] as $tag) {
-                if (!$this->mailSchonAm($tag)) {
-                    $ergebnis['mail'] = $tag;
-                    $this->mailBeiRotSicher($tag, $jetzt, $ergebnis['angelegt'][count($ergebnis['angelegt']) - 1]);
-                    return;
+                if ($tag <= $bis || $this->mailSchonAm($tag, $jetzt)) {
+                    continue;
                 }
+                $ergebnis['mail'] = $ergebnis['mail'] ?? $tag;
+                $this->mailBeiRotSicher($tag, $jetzt, $letzter);
+                // War es der neue Versuch einer gescheiterten Mail, gilt sie nur für ihre Tage; die übrigen bekommen eine eigene.
+                $bis = $this->mailStandAm($tag)['bis'] ?? $letzter;
             }
         };
         for ($tag = $von; $tag <= $bis; $tag = nb_tag_weiter($tag, 1)) {
@@ -722,7 +726,7 @@ trait NotbetreuungAusloesen
 
     private function tagEntfernen(int $tagId, DateTimeImmutable $jetzt): void
     {
-        $this->tauscheAufloesen($tagId, $jetzt);
+        $this->tauscheAufloesen([$tagId], $jetzt);
         $this->tun('DELETE FROM tausch_angebote WHERE von_tag_id = ? OR an_tag_id = ?', [$tagId, $tagId]);
         $this->tun('DELETE FROM verlauf WHERE tag_id = ?', [$tagId]);
         $this->tun('DELETE FROM plaetze WHERE tag_id = ?', [$tagId]);
@@ -766,6 +770,8 @@ trait NotbetreuungAusloesen
             }
             $ergebnis = ['aufgehoben' => [(string) $tag['datum']], 'geblieben' => []];
             $vorher = $this->linkAbdeckungJetzt();
+            // Erst die Tausche aller dieser Tage zusammen auflösen (sie können aufeinander folgen), dann die Tage entfernen.
+            $this->tauscheAufloesen(array_merge([$tagId], array_map('intval', array_column($this->spaetereAufhebbare($tag), 'id'))), $jetzt);
             $this->tagEntfernen($tagId, $jetzt);
             foreach ($this->alle('SELECT * FROM tage WHERE bereich = ? AND datum > ? ORDER BY datum', [(string) $tag['bereich'], (string) $tag['datum']]) as $spaeter) {
                 if (self::aufhebbar($spaeter)) {

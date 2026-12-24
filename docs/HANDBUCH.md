@@ -9,9 +9,9 @@ Kleine Web-App für eine Kita-Elterninitiative. An Tagen mit Notbetreuung zeigt 
 haben. Eltern geben Plätze ab oder belegen einen Notplatz, die Leitung löst den Tag aus und sperrt ihn.
 
 PHP mit einer SQLite-Datei. Keine Abhängigkeiten von außen: kein Composer, kein Build-Schritt, keine Dateien von fremden
-Servern. JavaScript gibt es nur an drei Stellen, alle eigene Dateien vom selben Server, ohne Bibliothek:
+Servern. JavaScript gibt es nur in drei eigenen Dateien vom selben Server, ohne Bibliothek:
 `public/kalender.js` für das Klicken und Ziehen auf der Seite „Abwesend“ der Leitung, `public/kopieren.js` für „Kopieren“ beim Link
-für die Eltern (ohne Skript lässt sich der Link von Hand markieren) und `public/hinweis.js` für den Hinweis
+für die Eltern und beim Team-Link (ohne Skript lässt sich der Link von Hand markieren) und `public/hinweis.js` für den Hinweis
 „Neu hier?“ oben auf der Eltern-Seite (ohne Skript kein Hinweis). Alle anderen Seiten kommen ohne aus.
 
 ## So sieht es aus
@@ -29,8 +29,8 @@ jede mit eigenem Start und eigener Leiste oben, am Ende der Leiste ein kleiner L
 Oben auf jeder Startseite stehen zwei, drei Zeilen „Probier mal“, danach klickt man frei herum. Rundgänge gibt es keine
 mehr: die App erklärt sich mit „So geht's“, den Fragen und Antworten und den Hilfe-Texten selbst.
 
-**Eltern-Seite auf dem Handy:** Ampel Rot mit der Leiste der Tage; ein späterer Tag desselben Zeitraums, an dem das
-Anmelden für die freien Plätze mit dem Datum dasteht; Gelb und Grün.
+**Eltern-Seite auf dem Handy:** Ampel Rot mit der Leiste der Tage; ein späterer roter Tag desselben
+Zeitraums; Gelb und Grün.
 
 <p>
 <img src="bilder/handy-eltern-rot.png" width="200" alt="Eltern-Seite, Ampel Rot, Leiste der Tage">
@@ -99,10 +99,10 @@ Danach im Browser:
 
 Die Datenbank entsteht beim ersten Aufruf von selbst in `data/app.sqlite` (steht in `.gitignore`).
 
-Mit dem Ordner der Kita (Logo, Name, siehe unten) startet man so:
+Mit dem Ordner der Kita (Logo, Name, siehe unten) startet man so (mit vollem Pfad, denn der Server von PHP arbeitet in `public/`):
 
 ```bash
-APP_KITA_DIR=kita-beispiel php -S localhost:8080 -t public
+APP_KITA_DIR="$PWD/kita-beispiel" php -S localhost:8080 -t public
 ```
 
 ## Ordner der Kita
@@ -143,7 +143,7 @@ Ein PNG ab 180 Bildpunkten ist auch das Symbol für den Home-Bildschirm am Handy
 `/apple-touch-icon.png`); bei einer ICO-Datei oder einem kleineren PNG sagt die Seite der Technik, dass es dafür nicht
 reicht. Ohne Favicon sieht alles aus wie vorher.
 
-**App der Leitung:** Die Seiten unter `/admin` nennen ein Manifest (`/admin/app.webmanifest`, ohne Anmeldung, ohne
+**App der Leitung:** Die Seiten unter `/admin` (außer dem Aushang) nennen ein Manifest (`/admin/app.webmanifest`, ohne Anmeldung, ohne
 Cookie, nichts aus der Datenbank; Name „Kita-Ampel – Leitung“, Start `/admin`). Damit legt die Leitung ihre Seite wie
 eine App aufs Handy: am iPhone in Safari „Teilen“ und „Zum Home-Bildschirm“, an Android im Menü von Chrome „Zum
 Startbildschirm hinzufügen“ bzw. „App installieren“. Das Symbol ist das PNG-Favicon (am besten 512 Bildpunkte, mit
@@ -216,8 +216,8 @@ Die Eltern-Seite öffnet sich nur mit dem **Link des Tages**:
   die Farbe für heute mit dem Text wie auf der Eltern-Seite, bei Gelb den Hinweis der Leitung, darüber die Leiste der
   Tage, für die die Leitung schon Rot oder Gelb gesetzt hat (`/?tag=…`, wie die Reiter der Eltern-Seite). Bei Rot steht
   dort „Achtung! Ampel auf Rot. Checkt eure Mails!“ (`Ansicht::OFFEN_ROT_SATZ`, gleich `Ntfy::TEXT_VORGABE`) und welcher
-  Bereich ausgelöst ist. Darunter der Satz „Die Plätze und „Mein Kind“ siehst du nur mit dem Link von heute …“ und ganz
-  unten die Anleitung für Ntfy, wenn Ntfy eingerichtet und eingeschaltet ist. **Die Farbe sieht jeder, der die Adresse
+  Bereich ausgelöst ist. Darunter der Satz „Die Plätze und „Mein Kind“ siehst du nur mit dem Link von heute …“ und, wenn
+  Ntfy eingerichtet und eingeschaltet ist, der Hinweis, dass die Anleitung auf der Seite mit dem Link steht. **Die Farbe sieht jeder, der die Adresse
   kennt.** Keine Namen, Kinder, Gruppen, Kommentare, Platz-Zahlen, kein Formular, kein Skript, kein Cookie; die
   Datenbank bleibt unberührt. Suchmaschinen bleiben ausgesperrt (siehe „Sicherheit“).
 - **Mit Eltern-Passwort** liegt auch die offene Ampel dahinter: `/` ohne Zugang zeigt sie nur einem Gerät, das das
@@ -237,7 +237,8 @@ Die Eltern-Seite öffnet sich nur mit dem **Link des Tages**:
   ans Team (siehe „Mail“ bei „Technik“). Die Leitung kann ihn außerdem kopieren und selbst weitergeben.
 - **Gültig:** Jeder Link gehört zu einem Kalendertag (Zeitzone der App) und gilt bis 24 Uhr. Die App erzeugt den Link für
   heute und für morgen, sobald die Leitung ihre Seite „Tag“ öffnet; der für morgen gilt ab dann bis morgen 24 Uhr. An
-  einzelnen Tagen gelten also höchstens zwei zugleich.
+  einzelnen Tagen gelten also höchstens zwei zugleich (dazu ein Link, der beim Aufheben auf einen späteren Tag gewandert
+  ist, siehe unten).
 - **Rote Strecke:** Tage hintereinander, an denen mindestens ein Bereich rot ist; Samstag und Sonntag dazwischen
   unterbrechen sie nicht (Fr und Mo rot = eine Strecke). Ein Link, dessen Tag zu einer roten Strecke gehört, gilt bis
   24 Uhr ihres letzten Tages; liegt morgen in derselben Strecke, ist der Link für morgen derselbe wie heute. Das rechnet
@@ -245,7 +246,7 @@ Die Eltern-Seite öffnet sich nur mit dem **Link des Tages**:
   Gerät: hebt die Leitung die letzten Tage auf, gilt er sofort kürzer, kommt ein roter Tag dazu, länger. Hebt sie einen
   Tag am Anfang oder in der Mitte auf, wandert der Link mit: derselbe Link steht dann in `eltern_links` zusätzlich unter
   dem ersten roten Tag, den er vorher abgedeckt hat und jetzt nicht mehr abdecken würde (`Notbetreuung::linksNachziehen()`,
-  in derselben Schreibsperre wie das Aufheben). Es entsteht kein neuer Link, und er gilt nie länger als vorher. Die
+  in derselben Schreibsperre wie das Aufheben); steht dort schon ein anderer Link, ersetzt der ältere ihn. Es entsteht kein neuer Link, und er gilt nie länger als vorher. Die
   Bestätigung beim Aufheben sagt dann „Der Link für die Eltern bleibt gleich.“ „Link erneuern“ ersetzt den Link der
   ganzen Strecke unter allen seinen Daten, dazu jeden anderen gültigen Link, dessen Strecke den Tag berührt (auch einen
   unter einem späteren Tag, wenn die Strecke danach nach vorne gewachsen ist); der neue gilt für ihren Rest, die Warnung nennt den letzten roten Tag, bis zu
@@ -270,7 +271,7 @@ Die Eltern-Seite öffnet sich nur mit dem **Link des Tages**:
   (`Notbetreuung::LINK_SPERRE`) wartet auch der gültige; so bleibt das Raten begrenzt. Wie bei Eltern-Passwort und
   Namens-Suche gibt es keine Grenze für alle zusammen, sonst könnte ein Fremder alle Eltern aussperren. `/` ohne Link
   zählt nicht; ein richtiger Link löscht die Fehlversuche nicht.
-- **IPv6:** Für jede Bremse je IP (Anmeldung, Eltern-Passwort, Namens-Suche, Links) zählt bei IPv6 das ganze `/64`
+- **IPv6:** Für jede Bremse je IP (Anmeldung, Eltern-Passwort, Namens-Suche, Links, Kommentare) zählt bei IPv6 das ganze `/64`
   (`Notbetreuung::bremseIp`): ein Anschluss hat ein `/64` und kann darin die Adresse je Anfrage wechseln. IPv4 zählt je
   Adresse, eine IPv4 in IPv6-Form (`::ffff:…`) als IPv4. Im Verlauf der Leitung steht weiter die ganze Adresse.
 - **Leitung:** Karte „Link für die Eltern“ ganz oben auf der Seite „Tag“: Link für heute und morgen mit Datum in Worten
@@ -320,7 +321,7 @@ Ein Blatt für die Tür der Kita: Wer den Code mit dem Handy scannt, landet auf 
 
 - **Weg:** Einstellungen der Leitung, Karte **„Aushang“**, „Aushang drucken“. Das öffnet `/admin/aushang`; gedruckt wird
   über die Druckfunktion des Geräts (Strg+P oder ⌘+P), es gibt dafür kein Skript.
-- **Das Blatt (A4):** der Name der Kita aus `kita.txt` (`NAME`, ohne Ordner „Kita“), „Notbetreuung“, der QR-Code der
+- **Das Blatt (A4):** der Name der Kita aus `kita.txt` (`NAME`, ohne Ordner „Kita“), der Titel (Vorgabe „Notbetreuung“), der QR-Code der
   Hauptadresse (`https://<Adresse der Anfrage>/`), die Adresse als Text und zwei Sätze für die Eltern
   (`Ansicht::AUSHANG_SAETZE`). Das Logo steht oben wie auf jeder Seite. Das Druck-CSS (`@page { size: A4 }`,
   `@media print` in `app.css`) lässt die Karte darüber (Weg zurück, wie man druckt) und den Fuß weg.
@@ -342,11 +343,11 @@ Ein Blatt für die Tür der Kita: Wer den Code mit dem Handy scannt, landet auf 
 
 Die Seite **„Datenschutz“** unter `/datenschutz` erklärt den Eltern in einfachen Worten und per Du, was die App
 speichert, wer es sieht und wann es gelöscht wird. Sie geht ohne Link des Tages und ohne Anmeldung, hat kein
-Formular und zeigt aus der Datenbank nur die zwei Texte, die die Technik einträgt (keine Namen, keine Zahlen, nicht ob heute ein Tag
+Formular und zeigt aus der Datenbank nur die zwei Texte, die die Technik einträgt, und den Titel im Tab (keine Namen, keine Zahlen, nicht ob heute ein Tag
 läuft). Unten auf jeder Seite stehen die Links „Datenschutz“ und „Impressum“, auch auf der gesperrten Seite.
 
 Die Seite **„Impressum“** unter `/impressum` geht genauso ohne Link, ohne Anmeldung, ohne Cookie und auch, wenn das
-Eltern-Passwort an ist. Sie zeigt nur den Text aus dem Feld „Verantwortlich und Kontakt“ (leer:
+Eltern-Passwort an ist. Sie zeigt (neben dem Titel im Tab) nur den Text aus dem Feld „Verantwortlich und Kontakt“ (leer:
 `Ansicht::VERANTWORTLICH_LEER`), derselbe Text wie auf der Seite „Datenschutz“; ein eigenes Feld gibt es nicht.
 
 - **Text:** `Ansicht::datenschutz()`. Jede Angabe ist im Code nachgesehen; Fristen kommen aus den Konstanten
@@ -400,7 +401,7 @@ Eltern-Passwort an ist. Sie zeigt nur den Text aus dem Feld „Verantwortlich un
   Technik kümmert; nur auf dieser Seite, getrennt von „Wer verantwortlich ist“. Im Code steht kein Name: ohne die Zeile
   `GEBAUT` steht dort keiner. Danach steht `Ansicht::KI_SATZ` („Beim Programmieren der App hat eine KI geholfen. Die
   App selbst nutzt keine KI. Nach außen schickt sie nur zweierlei: bei
-  Rot eine kurze Mitteilung über Ntfy … und eine Mail mit dem Link des Tages an die Verteiler der Kita …“); der Test
+  Rot eine kurze Mitteilung über Ntfy … und eine Mail an die Verteiler der Kita …“); der Test
   „Kein Aufruf nach außen“ in `tests/test_datenschutz.php` hält ihn
   wahr: er schlägt fehl, sobald in `src/`, `bin/` oder `public/` ein Aufruf nach außen steht (`curl_…`, `fsockopen`,
   `mail(`, `stream_context_create(`, Laden einer Adresse mit `http`, `fetch` auf eine fremde Adresse, fremdes Skript,
@@ -410,12 +411,13 @@ Eltern-Passwort an ist. Sie zeigt nur den Text aus dem Feld „Verantwortlich un
 - **Lizenz und Quelltext:** Ganz zuletzt steht `Ansicht::LIZENZ_SATZ` („Die App ist freie Software unter der Lizenz
   EUPL-1.2. Den Quelltext findest du unter https://github.com/Gegenschuss/kita-ampel.“). Die EUPL zählt das
   Bereitstellen über das Netz als Weitergabe; so findet jede Person, die die App nutzt, den Quelltext. Die Adresse steht
-  nur als Text da, nicht als Link, und ist im Test „Kein Aufruf nach außen“ die einzige weitere erlaubte Adresse.
+  nur als Text da, nicht als Link, und gehört im Test „Kein Aufruf nach außen“ zu den erlaubten Adressen.
 - **Mail an die Verteiler:** Die Seite sagt den Eltern bei „Der Link des Tages“, dass die App den Link bei Rot per
   Mail an den Verteiler der Eltern schickt, wenn die Leitung ihn eingetragen hat, dass das Team eine eigene Mail ohne
   diesen Link bekommt, dass die App
-  dafür nur die Adressen der Verteiler kennt und dass in der Mail nur der Text der Leitung, das Datum und der Link
-  stehen. Dasselbe sagt die Antwort „Was merkt sich die Seite?“ bei „Fragen und Antworten“. Ist der Verteiler der
+  dafür nur die Adressen der Verteiler kennt und dass in der Mail nur der Text der Leitung, Datum, Bereich, Abholzeit und
+  der Link stehen. Dass die App den Link per Mail an den Verteiler der Eltern schicken kann, sagt auch die Antwort „Was
+  merkt sich die Seite?“ bei „Fragen und Antworten“. Ist der Verteiler der
   Eltern eingetragen, steht dort auch „Wie bekomme ich die Mail bei Rot?“ mit dem festen Betreff und dem Satz zur
   Filterregel.
 - **Links nach außen:** Nur fünf, fest in `Ansicht` (`NTFY_SEITE`, `NTFY_GOOGLE_PLAY`, `NTFY_APP_STORE`, `QUELLCODE`, `DEMO_ELTERN`):
@@ -477,13 +479,14 @@ Die Tests brauchen kein fremdes Werkzeug. Jeder Test läuft auf einer eigenen, l
 | `test_verlauf_ip.php` | IP-Adresse im Verlauf: jeder Schritt der Eltern mit IP, derselbe Schritt der Leitung ohne, Anmelden und Abmelden, Kommentare, nur gültige IPs (auch IPv6), kein Hinweis bei vielen Kindern je IP (Seite und JSON der Leitung), Leeren nach `IP_TAGE` Tagen (14; IP_TAGE + 1 Tage alt weg, 1 Tag alt bleibt, Grenze auf die Minute, jede Spalte, einmal am Tag mit dem Schließen) und danach nicht mehr lesbar in der Datei, Datensicherung ohne IP (App behält ihre IPs, Kopie läuft), Datenbank-Stand 3 → 4 und ältere Stände, Eltern-, gesperrte, Tages-Link- und Technik-Seite ohne IP, Kopfzeile wie `X-Forwarded-For` ändert nichts |
 | `test_tageslink.php` | Eltern-Seite nur mit Tages-Link: offene Ampel unter `/` ohne Zugang (Rot mit „Checkt eure Mails!“, Gelb mit Hinweis, Grün, Leiste der Tage, Ntfy an: kein Thema, nur ein Satz, aus: nichts, Eltern-Passwort; kein Name, keine Gruppe, kein Kommentar, keine Platz-Zahl, kein Formular, kein Cookie, Datenbank unverändert), gesperrte Seite unter `/l` ohne Namen, Zahlen, Ampel, Datum und für alle gleich, kein Schritt der Eltern ohne Zugang (alle Zweige, JSON, Passwort), Link öffnen und weiterleiten, Cookie (Siegel statt Link, endet um 24 Uhr, von Hand, verändert, von gestern), Tageswechsel mit gestellter Uhr (auch Zeitumstellung), Link für morgen, Schreibweisen, Erneuern (nur Leitung, Formular-Schutz, Verlauf ohne Link), Bremse nur je IP, Erzeugung (Vorrat, alle verschieden), Leitung ohne Link, Technik sieht keinen Link (auch nicht in der Sicherung), Eltern-Passwort nach dem Link, Datenbank nur ergänzt |
 | `test_team.php` | Team-Link: erst keiner, 32 Hex-Zeichen, nur der jetzige gilt, ein neuer ersetzt den alten (Verlauf ohne Schlüssel), nicht in der Datensicherung; Seite heute und nächster Werktag (nur einer rot, beide rot, Tageswechsel, Freitag zeigt Montag), je Bereich sichere und freie Plätze mit Namen, Abholzeit, „Normaler Betrieb“ und Gelb; keine Formulare, Knöpfe oder Skripte, Namen auch bei versteckten Namen; Karte in den Einstellungen; Datenschutz; durch die Seiten: anlegen und ersetzen nur mit Anmeldung, Schutz und Häkchen, falscher und alter Schlüssel 404 ohne Namen, kein Cookie, `no-store`, `noindex`, Bremse je IP |
-| `test_ntfy.php` | Ntfy: Rot sendet genau einmal je Datum genau den Text an das Thema (auch nicht nach Zurücknehmen und neu Auslösen), aus, kein Server, Gelb und freie Plätze senden nichts, Fehler beim Senden (Rot bleibt, „nicht gesendet“ bei der Leitung, Fehler ohne Schlüssel bei der Technik, nächster Versuch), Nachricht ohne Namen, Link, IP und Platzhalter, Schlüssel auf keiner Seite, nicht in der Sicherung, nicht im Verlauf, nur `https://`, Verlauf von Technik und Leitung, Karte der Leitung nur mit Server, Aufbau der Datenbank unverändert, die drei Sätze zum Senden; durch die Seiten nur ohne Senden: Server eintragen, Leitung schaltet ein, keine Rolle kann die Schritte der anderen, ohne Sitzung oder Formular-Schutz nichts; Vorgabe ntfy.sh (nur das Thema richtet ein, gesendet wird an `https://ntfy.sh`, kein Server in der Datenbank, ntfy.sh von Hand eingetragen gilt wie leer), Karte der Technik (Thema zuerst, leeres Server-Feld, Hinweis zum langen Namen, `upstream-base-url`, Akku), Links zur Seite von ntfy und zur App in den Läden (überall, wo Ntfy genannt wird, nur `<a href>` ohne Referrer) |
+| `test_ntfy.php` | Ntfy: Rot sendet genau einmal je Datum genau den Text an das Thema (auch nicht nach Zurücknehmen und neu Auslösen), aus, kein Server, Gelb und freie Plätze senden nichts, Fehler beim Senden (Rot bleibt, „nicht gesendet“ bei der Leitung, Fehler ohne Schlüssel bei der Technik, nächster Versuch), Nachricht ohne Namen, Link, IP und Platzhalter, Schlüssel auf keiner Seite, nicht in der Sicherung, nicht im Verlauf, nur `https://`, Verlauf von Technik und Leitung, Karte der Leitung nur mit Thema, Aufbau der Datenbank unverändert, die drei Sätze zum Senden; durch die Seiten nur ohne Senden: Server eintragen, Leitung schaltet ein, keine Rolle kann die Schritte der anderen, ohne Sitzung oder Formular-Schutz nichts; Vorgabe ntfy.sh (nur das Thema richtet ein, gesendet wird an `https://ntfy.sh`, kein Server in der Datenbank, ntfy.sh von Hand eingetragen gilt wie leer), Karte der Technik (Thema zuerst, leeres Server-Feld, Rat zum geschützten Thema, `upstream-base-url`, Akku), Links zur Seite von ntfy und zur App in den Läden (überall, wo Ntfy genannt wird, nur `<a href>` ohne Referrer) |
 | `test_technik_aussehen.php` | Logo, Farben und Datenschutz-Texte der Technik: PNG und JPEG hochladen (fester Name im Datenordner, `/logo.png` mit dem richtigen Typ, geht vor dem Ordner der Kita, Entfernen), Text als `x.png`, GIF, zu große und leere Datei abgelehnt ohne Rest; Farben nur `#rrggbb`, zu helle Knopf-Farbe abgelehnt, `/farben.css` nach `app.css` auf allen Seiten, Stand in der Adresse, Zurückstellen; Texte nur von der Technik; Verlauf für die Leitung; Sicherheits-Kopfzeilen Wort für Wort wie vorher; ohne Sitzung oder Formular-Schutz nichts; Aufbau der Datenbank unverändert |
 | `test_technik_favicon.php` | Favicon der Technik: PNG und ICO am Kopf geprüft (quadratisch, Grenzen, 200 KB, Bilder ganz in der Datei, PNG oder BMP, keine Cursor-Datei, Text und SVG abgelehnt ohne Rest), fester Name im Datenordner, immer nur eine Datei, `/favicon.ico` und `/favicon.png` mit dem echten Typ ohne Cookie, keine andere Datei über diese Adressen, `apple-touch-icon` nur bei PNG ab 180, Manifest der Leitung (ohne Anmeldung, JSON, Symbol nur mit PNG), `rel="manifest"` nur unter `/admin`, Sicherheitsregel nur um `manifest-src 'self'` ergänzt, nur die Technik, Verlauf für die Leitung |
 | `test_mail.php` | Mail an die Verteiler: fester Betreff (Konstante, kein Feld), bei Rot von selbst je Verteiler eine eigene Mail mit den Angaben der Technik (ans Team nie der Link der Eltern: mit Team-Link dieser, ohne keiner; auch bei „Nochmal senden“, beim Nachholen und mit nur dem Team als Verteiler; die Mail an die Eltern unverändert), nur einmal je Datum (zweiter Bereich, Gelb, freie Plätze, Sperren nicht; Sperre gegen doppeltes Senden), Strecke (eine Mail, „… bis …“ im Betreff und im Text, über den Jahreswechsel mit Jahr bei beiden, „Nochmal senden“ mit demselben Betreff), weiter weg als morgen (wartet, geht am Vortag, entfällt ohne Rot), Fehler (Auslösen geht trotzdem, Stand auf der Seite „Tag“, „Nochmal senden“ nur an den gescheiterten Verteiler, ohne Adresse der App keine Mail), Verteiler leer, Text und Abbinder (Link fest dazwischen, `{link}` abgelehnt, „Nochmal senden“ nur mit dem Text), Text nur für einen Tag (Karte mit Feld, Link und Abbinder nur zum Ansehen, „Nochmal senden“ schickt ihn, der nächste Tag hat wieder den Text unter Einstellungen, zurück zur Vorgabe, nur heute oder morgen und nur bei Rot, vergangene Tage fallen heraus), beide Teile der Mail (`multipart/alternative`, Link fett, nichts zum Nachladen), Umzug alter Vorlagen ohne Verlust, Technik-Seite ohne Felder für Text, Abbinder und Betreff, keine Zeilenumbrüche in Betreff, Name und Adressen (genau die erwarteten Kopfzeilen, Umlaute nach RFC 2047), Probe an den Absender, Passwort auf keiner Seite, nicht in der Sicherung, nicht im Verlauf, Prüfungen der Technik, das Gespräch mit dem Server über ein lokales Paar von Strömen (STARTTLS, PLAIN, LOGIN, Punkte am Zeilenanfang, Fehler des Servers, Schweigen), Aufbau der Datenbank unverändert; durch die Seiten nur ohne Senden: Technik trägt ein, Leitung trägt ein (`{link}` abgelehnt), abgelehntes „Nochmal senden“, keine Rolle kann die Schritte der anderen, ohne Sitzung oder Formular-Schutz nichts |
 | `test_datenschutz.php` | Datenschutz: gesperrte Seite, Seite „Datenschutz“ und 404 ohne Cookie (jeder Weg, mit und ohne Cookies im Browser, Bremse), `nb_g` erst mit gültigem Link und bei Leitung und Technik, Formular-Schutz wie bisher (auch ohne Kennung kein Schritt), jede Frist im Text aus dem Code (Kopie vor einem Update aus `server/`, keine eigene nächtliche Sicherung, Backup des Anbieters 7 Tage, „7 Tage“ nur dort), Text duzt ohne Fachwörter und ohne Daten aus der Datenbank, die zwei Felder (maskiert, Grenzen, leer, in der Sicherung; die Technik trägt sie ein, die Leitung sieht nur die Karte), Links „Datenschutz“ und „Impressum“ auf jeder Seite, `/impressum` (mit und ohne Feld, ohne Cookie, mit Eltern-Passwort, nichts sonst aus der Datenbank), Satz am Kommentar-Feld, die zwei Sätze zu den Fehlversuchen (einmal am Tag und bei jedem neuen), Name-Zeile und KI-Satz genau einmal ganz unten nur auf `/datenschutz` (die Name-Zeilen zum Ansehen auch in der Karte „Datenschutz“ der Technik), kein Aufruf nach außen im Code der App außer je einer Stelle für Ntfy und für die Mail, Links nach außen nur die feste Liste (keine andere Adresse im Code, Prüfung der Seiten fällt bei jedem anderen Verweis auf) |
-| `test_versuche.php` | Fehlversuche einmal am Tag aufräumen: im täglichen Lauf von `schliessen()` ohne neuen Fehlversuch weg, Grenze `VERSUCHE_STUNDEN` auf die Sekunde, alle fünf Arten (auch: Web trägt genau diese ein), Bremse bleibt, höchstens einmal am Tag (derselbe Merker wie das Leeren der IP), neuer Fehlversuch löscht weiter sofort, Uhr der Fehlversuche (`time()`) auch bei vorgegebener Uhr der App, `bin/schliessen.php` mit Wegwerf-Datenbank (Ausgabe ohne IP und Namen) |
+| `test_versuche.php` | Fehlversuche einmal am Tag aufräumen: im täglichen Lauf von `schliessen()` ohne neuen Fehlversuch weg, Grenze `VERSUCHE_STUNDEN` auf die Sekunde, alle Arten (auch: Web trägt genau diese ein), Bremse bleibt, höchstens einmal am Tag (derselbe Merker wie das Leeren der IP), neuer Fehlversuch löscht weiter sofort, Uhr der Fehlversuche (`time()`) auch bei vorgegebener Uhr der App, `bin/schliessen.php` mit Wegwerf-Datenbank (Ausgabe ohne IP und Namen) |
 | `test_bremse.php` | Bremse: unterhalb der Gesamtbremse keine Grenze für alle zusammen (40 Fehlversuche von acht fremden IPs, eine neunte meldet sich als Leitung und Technik an, gibt das Eltern-Passwort ein, findet ein Kind), je IP 5 in 15 Minuten an allen vier Stellen, Tages-Link 30 je IP (29 offen, danach falsche gebremst, der richtige weiter durch, nach 300 auch er nicht, andere IP hinein), Kommentare (300 sichtbare je Tag, gelöschte zählen nicht, Leitung ausgenommen, 20 je IP in 15 Minuten auch mit gelöschten, ohne IP gemeinsam), Seiten dazu, Stand der Datenbank 7 und die Tabellen der Bremse wie bisher |
+| `test_audit.php` | Fehler aus den Audits vom Dezember 2026, je einer pro Test (Zählung nach Zurücknehmen und nach einem Wechsel des Bereichs, Link über Wochenende und 1. August, lange Strecken, Mail nach dem Aufheben des ersten Tages, Passwörter, Texte) |
 | `test_abholzeit.php` | Abholzeit je Tag und Bereich: nur gültige Uhrzeit oder leer (sonst nichts gespeichert, nichts ausgelöst), beim Auslösen und im Zeitraum, am Tag ändern und leeren (auch gesperrt), geht mit dem Tag (Rot aufheben, alte Tage löschen), Ampel der Eltern (offen und mit Link), Feld der Leitung und Kalender, Ntfy (Zeile unter dem Text, Probe ohne), Mail (unter dem Text oder bei `{abholung}`, auch im Abbinder), Datensicherung, Stand 6 bekommt die Spalte; durch die Seiten mit Ablehnung, ohne Anmeldung oder Formular-Schutz nichts |
 | `test_gesamtbremse.php` | Gesamtbremse für Leitung und Technik: 49 Fehlversuche von verschiedenen IPs noch nicht, der 50. schon, nach 15 Minuten frei, je Art für sich; bekanntes Gerät kommt durch (auch von neuer IP), unbekanntes wartet ohne Prüfung des Passworts (kein neuer Fehlversuch, dieselbe Meldung), Bremse je IP für bekannte Geräte wie bisher; nur HMAC gespeichert; nach 180 Tagen vergessen, neue Anmeldung verlängert, täglicher Lauf löscht; höchstens 20 je Art; Eltern-Passwort, Namens-Suche, Tages-Link ohne Gesamtbremse; Verlauf der Technik ohne IP, höchstens einmal je 15 Minuten; nicht in der Sicherung; Tabelle ohne neuen Stand; Texte aus den Konstanten |
 | `test_haertung.php` | Passwörter beim Setzen (Länge in Zeichen, Technik ab 14, zu leichte für Leitung und Technik abgelehnt, Eltern nur die Länge, ein altes leichtes gilt weiter), Bremse beim bisherigen Passwort (Leitung und Technik, je IP, gezählt unter ihrer Art), HSTS nur über HTTPS, Formular-Schutz an der Anmeldung (bestehendes `nb_g` gleicher Wert ohne Anmeldung, untergeschobenes `nb_g` abgelehnt, nach dem Abmelden ungültig), `nb_g` bei jeder Nutzung verlängert |
@@ -492,8 +495,9 @@ Die Tests brauchen kein fremdes Werkzeug. Jeder Test läuft auf einer eigenen, l
 
 `test_seiten.php` braucht `php-cgi` (bei PHP dabei) und legt je Test eine eigene Datenbank in einem Wegwerf-Ordner an;
 es läuft ohne Netz und ohne gestarteten Server. Fehlt `php-cgi`, werden diese Tests übersprungen und das wird gesagt:
-jeder steht mit „ÜBER“ und dem Grund in der Ausgabe, und die letzte Zeile zählt sie („…, 73 übersprungen“ und darunter
-„Übersprungen, php-cgi fehlt: 73 Tests (nicht geprüft)“). Übersprungene Tests zählen nicht als bestanden, machen den
+jeder steht mit „ÜBER“ und dem Grund in der Ausgabe (die Seitentests von `test_seiten`, `test_tageslink`,
+`test_verlauf_ip`, `test_tage_loeschen` und `test_zeitraum` je Datei als ein Eintrag), und die letzte Zeile zählt sie („…, N übersprungen“ und darunter
+„Übersprungen, php-cgi fehlt: N Tests (nicht geprüft)“). Übersprungene Tests zählen nicht als bestanden, machen den
 Lauf aber auch nicht rot. Ein Test meldet das mit `uebersprungen('Grund')` aus `tests/run.php`. Mit
 `NB_TEST_OHNE_CGI=1 php tests/run.php` sieht man, was ohne `php-cgi` liefe.
 
@@ -641,7 +645,7 @@ Im Admin-Bereich unter „Kinder" → „Kinderliste importieren" die Liste als 
   wird; die Karte zum Auslösen nennt diese Tage): wer an einem Tag einen Platz hat, rückt am nächsten etwas nach hinten
   (sein Zähler zählt dort vorläufig 1 mehr; ein Kind mit viel niedrigerem Zähler kann trotzdem wieder vorn sein). Bricht ein Tag ab,
   bleiben die schon angelegten, und die Meldung nennt, bis wohin es ging. Die Mitteilung über Ntfy geht für einen
-  Zeitraum einmal (für seinen ersten Tag). „Morgen auch rot“ auf der Seite „Tag“ setzt den nächsten Werktag mit Bereich
+  Zeitraum einmal (für seinen ersten neuen, noch nicht gemeldeten Tag, siehe „Ntfy“). „Morgen auch rot“ auf der Seite „Tag“ setzt den nächsten Werktag mit Bereich
   und Plätzen des Tages rot (nach demselben „rot“ wie beim Auslösen).
 - **Rot aufheben:** „Rot aufheben“ (früher „Auslösen zurücknehmen“) nimmt einen Bereich an einem Tag ganz zurück, mit
   Liste, Anmeldungen und Verlauf dieses Tages; „Rot aufheben ab diesem Tag“ dazu alle späteren roten Tage desselben
@@ -651,7 +655,7 @@ Im Admin-Bereich unter „Kinder" → „Kinderliste importieren" die Liste als 
   Kind zurück, das ihn vor dem Tausch hatte, und die beiden Zeilen dort gelten als von der Leitung zurückgenommen (ist der
   Tag gezählt, wird neu gezählt). Hat sich dort nach dem Tausch bei einem der beiden Kinder etwas geändert, bleibt der Tag,
   wie er ist. Die Rückfrage beim Aufheben nennt beides. Kommentare bleiben stehen; ist der Tag danach nicht mehr rot,
-  stehen seine Kommentare nur noch auf seiner eigenen Seite, nicht mehr bei den anderen Tagen der Strecke. Auch das sagt
+  stehen seine Kommentare nur noch auf seiner eigenen Seite (bei der Leitung, mit „Löschen“; die Eltern sehen sie nicht), nicht mehr bei den anderen Tagen der Strecke. Auch das sagt
   die Rückfrage, wenn der Tag Kommentare hat. Danach zeigt die Ampel für diese Tage wieder
   Grün (oder Gelb, wenn es eingeschaltet ist).
 - Die Regeln stehen als Code in `src/Vergabe.php` (reine Rechnung) und `src/Notbetreuung.php`.
@@ -727,7 +731,8 @@ diesen Bereich beendet sie). Ohne Bereich zählt weiter jeder rote Tag (Link der
 
 Die Eltern-Seite zeigt für jeden Tag eine Ampel:
 
-- **Grün:** nichts ausgelöst, nicht vorgewarnt. Die Seite zeigt nur die Ampel (und unten die Fragen und Antworten), es ist nichts zu tun.
+- **Grün:** nichts ausgelöst, nicht vorgewarnt. Die Seite zeigt die Ampel, unten „So geht’s“, die Fragen und Antworten und die Anleitung für Ntfy; es ist nichts zu tun.
+  Sind ein Kind gewählt und mindestens zwei Tage rot, steht darüber, bei jeder Farbe, die Karte „Mein Kind an den roten Tagen“ (`meineTage()`).
 - **Gelb:** die Leitung hat auf der Seite „Tag" vorgewarnt, auf Wunsch mit einem kurzen Hinweis. Gilt nur für diesen Tag, zu tun ist nichts.
 - **Rot:** für den Tag ist Notbetreuung ausgelöst (U3, Ü3 oder beide). Nur dann stehen „Mein Kind", die Listen und die Kommentare auf der Seite. Rot schlägt Gelb.
 
@@ -758,7 +763,7 @@ Kommentar der Strecke, aber über die Seite eines Tages nie auf einen Kommentar 
 ist dafür unverändert.
 
 Bei Rot steht die Liste mit den Plätzen direkt unter der Ampel: darüber nur die kurze Karte „Mein Kind" (das
-gewählte Kind mit Stand und Knopf, oder zugeklappt „Dein Kind auswählen“).
+gewählte Kind mit Stand und Knopf, oder zugeklappt „Dein Kind auswählen“) und am Handy eine Zeile mit dem neuesten Kommentar, wenn es einen gibt.
 
 Eltern sehen keinen Unterschied zwischen sicherem Platz und Notplatz: bei „Mein Kind" und in der Liste steht für beide
 „hat einen Platz" (gleiche, grüne Marke), der Knopf für einen freien Platz heißt „Freien Platz nehmen", freie Plätze
@@ -785,8 +790,8 @@ auch die Fehlversuche (falsches Passwort, falscher Link, Name nicht gefunden), d
 `Notbetreuung::VERSUCHE_STUNDEN` (24) Stunden sind (dazu wie bisher bei jedem neuen Fehlversuch). Auf dem Server
 startet ihn ein Zeitplan jede Nacht (`server/README.md`); lokal und falls der Zeitplan ausfällt, holt die App ihn beim
 nächsten Aufruf nach. Damit die geleerte IP nicht lesbar in der Datei stehen bleibt, öffnet die App die Datenbank mit
-`PRAGMA secure_delete = ON` (Gelöschtes wird mit Nullen überschrieben). Die Eltern sehen keine IP und keinen Satz dazu
-(so entschieden), die Technik sieht keine IP. In der Datensicherung der Technik sind alle IPs geleert, auch die der
+`PRAGMA secure_delete = ON` (Gelöschtes wird mit Nullen überschrieben). Auf der Eltern-Seite steht keine IP und kein Satz dazu
+(so entschieden; das sagt die Seite „Datenschutz“), die Technik sieht keine IP. In der Datensicherung der Technik sind alle IPs geleert, auch die der
 letzten 14 Tage (`Notbetreuung::ipInKopieLeeren()`, ein Aufruf in `sicherungSchreiben()`; eine Vorgabe,
 die sich ändern lässt). Datenbank-Stand 4: neue, leere Spalten
 `ip` und `zurueck_ip` in `verlauf` und `anmeldungen`, `ip` in `kommentare`; ältere Stände lesen und schreiben die Datei
@@ -827,7 +832,7 @@ Schließzeit darin kommen aus den Einstellungen. Ändert sich eine Regel in `Ver
 ## Titel ändern
 
 In den Einstellungen der Leitung: **„Titel"**. Der Text steht als Überschrift und im Tab des Browsers auf allen Seiten
-(Eltern, Team, Leitung, Technik, Aushang, Datenschutz, Impressum); die Zusätze „· Leitung", „· Team" und „· Technik" bleiben.
+(Eltern, Team, Leitung, Technik, Aushang; bei Datenschutz und Impressum nur im Tab); die Zusätze „· Leitung", „· Team" und „· Technik" bleiben.
 Leer heißt „Notbetreuung", höchstens 40 Zeichen, eine Zeile. Der Betreff der Mail und die Sätze im Fließtext bleiben fest.
 Gespeichert ist er als Zeile `titel` bei den Einstellungen (`Notbetreuung::titel()`), am Aufbau der Datenbank ändert sich nichts.
 
@@ -878,9 +883,9 @@ eigenem Passwort. Von den Seiten der Leitung führt kein Link dorthin. Er kann:
    nächste Abruf weg. Jeder Abruf steht im Verlauf; die Leitung sieht ihn in den Einstellungen unter „Schritte der Technik“.
 5. **Logo** und **Favicon** hochladen oder entfernen (siehe „Ordner der Kita“).
 6. **Farben**: die zwei Hausfarben (`--orange`, `--hausgruen`) und die Farbe der Knöpfe (`--knopf`) aus `public/app.css`.
-   Angenommen wird nur `#rrggbb`; eine Knopf-Farbe, auf der weiße Schrift einen Kontrast unter 4,5 : 1 hätte (WCAG),
+   Angenommen wird nur `#rrggbb`; eine Knopf-Farbe, auf der weiße Schrift einen Kontrast unter 4,5 : 1 hätte oder die als Link auf dem hellen Kasten darunter läge (WCAG),
    lehnt die App ab. Gespeichert als eine Zeile bei den Einstellungen (`farben`). Weil die Sicherheitsregel kein CSS in
-   der Seite erlaubt, liefert die App die drei Werte unter `/farben.css` aus (ohne Cookie, ohne Anmeldung); jede Seite
+   der Seite erlaubt, liefert die App die drei Werte unter `/farben.css` aus (ohne Cookie, ohne Anmeldung), dazu die lesbare Schrift auf der ersten Hausfarbe (`Notbetreuung::schriftAuf()`); jede Seite
    bindet es nach `app.css` ein, nur wenn eigene Farben gesetzt sind, mit einem Stand in der Adresse, der bei jeder
    Änderung wächst. „Zurückstellen“ nimmt alle drei heraus. Rot, Gelb und Grün der Ampel bleiben fest.
 7. **Datenschutz**: die zwei Texte der Seite „Datenschutz“ eintragen (siehe dort); dazu, nur zum Ansehen, der eigene
@@ -966,13 +971,15 @@ Mail. Kopieren und Einfügen ist nicht mehr nötig, geht aber weiter.
 
 - **Wann:** gebaut wie die Mitteilung über Ntfy (`Notbetreuung::mailBeiRot`): nach dem Speichern des roten Tages,
   einmal je Datum (nicht je Bereich), bei mehreren Tagen auf einmal („Rot bis“) einmal für die ganze Strecke (vom
-  ersten neuen Tag bis zum letzten). Ein Tag, der zur Strecke einer schon gesendeten Mail gehört, bekommt keine neue;
+  ersten neuen Tag bis zum letzten). Ein Tag, der zur Strecke einer schon gesendeten Mail gehört, bekommt keine neue (auch eine wartende Mail entfällt, wenn
+  eine andere ihre Tage inzwischen abgedeckt hat);
   ein neuer roter Tag danach („Morgen auch rot“) schon. Eine Sperre (`sendet`, 120 Sekunden) verhindert doppeltes
   Senden aus zwei Anfragen. Gelb, freie Plätze, Sperren und Zählen schicken nichts.
 - **Erst ab dem Vortag:** Den Link gibt es nur für heute und morgen. Liegt der rote Tag weiter weg, wartet die Mail
   (`wartet`) und geht am Vortag raus: beim ersten Aufruf der App ab 0 Uhr (`Notbetreuung::schliessen` →
-  `mailNachholen`) oder spätestens mit dem täglichen Lauf um 04:10. Ist der Tag bis dahin nicht mehr rot, entfällt sie.
-  Die Adresse der App für den Link merkt sich die App beim Auslösen aus der Anfrage der angemeldeten Leitung
+  `mailNachholen`) oder spätestens mit dem täglichen Lauf um 04:10. Ist der Tag bis dahin nicht mehr rot, geht sie am
+  Vortag des nächsten roten Tages ihrer Strecke raus und nennt nur die Zeit, die noch rot ist; gibt es keinen, entfällt sie.
+  Die Adresse der App für den Link merkt sich die App beim Auslösen und bei „Nochmal senden“ aus der Anfrage der angemeldeten Leitung
   (`mail_adresse`, `Notbetreuung::setzeAdresse`); nie aus der Anfrage von Eltern oder Fremden, deren Host-Kopf sie
   selbst bestimmen. Ohne bekannte Adresse geht keine Mail raus (Fehler „Adresse der App unbekannt“).
 - **Betreff fest:** `Mail::BETREFF` = „Notbetreuung {datum}“, also etwa „Notbetreuung 08.12.2026“; bei einer Strecke
@@ -1040,7 +1047,8 @@ Mail. Kopieren und Einfügen ist nicht mehr nötig, geht aber weiter.
 Getrennt heißt: eigenes Cookie `nb_t` nur unter `/technik`, eigene Sitzung (höchstens 2 Stunden), eigene Bremse
 (dieselben Zahlen wie bei der Leitung, aber für sich gezählt). Kein Schritt der Leitung geht unter `/technik`, keiner der
 Technik unter `/admin`. Die Leitung kann das Passwort der Technik weder sehen noch ändern; beide Passwörter müssen
-verschieden sein.
+verschieden sein. Ändert die Leitung ihr Passwort fünfmal in
+15 Minuten, ist je Adresse eine Viertelstunde Pause (`Notbetreuung::NEU_ART`); das Neusetzen durch die Technik zählt nicht.
 
 **Fehler-Datei:** Was bisher nur an `error_log` ging, steht zusätzlich in `fehler.log` im Daten-Ordner (eine Zeile je
 Fehler: Zeit, Art, Meldung, Stelle im Code; höchstens 64 KB, dann bleiben die neuesten 100). Damit keine Namen
@@ -1104,7 +1112,8 @@ NB_TEST_ZEIT="2026-12-02 18:05" php -S localhost:8080 -t public
 | `kita-beispiel/` | Beispiel-Fassung des Ordners der Kita (`kita.txt` mit erfundenem Namen, ohne Logo) |
 | `src/kern.php` | Umgebung, Datenbank, kleine Helfer |
 | `src/Vergabe.php` | die Regeln der Vergabe als reine Rechnung |
-| `src/Notbetreuung.php` | alles, was mit den Daten geschieht |
+| `src/Notbetreuung.php` und `src/Notbetreuung*.php` | alles, was mit den Daten geschieht (Auslösen, Tauschen, Abholzeit, Link der Eltern und Benachrichtigung als Traits) |
+| `src/Mail.php`, `src/Ntfy.php` | das Senden der Mail und der Mitteilung |
 | `src/Web.php`, `src/Ansicht.php`, `src/AnsichtEltern.php`, `src/AnsichtAdmin.php`, `src/AnsichtTechnik.php` | Anfragen und Seiten (Ansicht: Rahmen, Datenschutz, Hilfe; die drei Teile als Traits) |
 | `src/Qr.php` | der QR-Code für den Aushang, selbst gerechnet (SVG) |
 | `bin/` | Beispieldaten, Schließen für einen Zeitplan |

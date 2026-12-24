@@ -322,7 +322,7 @@ test('Durch die Seiten: die Leitung trägt die Abholzeit beim Auslösen und am T
     enthaelt('Ü3: Abholung bis 15:15', $app->anfrage('e1', 'GET', '/?tag=' . $datum)['text'], 'Eltern-Seite');
 
     // Ohne Anmeldung oder ohne Formular-Schutz: nichts geändert.
-    $app->anfrage('fremd', 'POST', '/admin', $felder + ['abholen' => '09:00', 'schutz' => 'falsch']);
+    $app->anfrage('fremd', 'POST', '/admin', $felder + ['abholen' => '09:00', 'schutz' => $app->schutz('fremd', '/admin')]);
     $app->anfrage('l', 'POST', '/admin', $felder + ['abholen' => '09:00', 'schutz' => 'falsch']);
     gleich('15:15', $app->nb()->tagNachId($tagId)['abholen_bis'], 'nichts geändert');
 

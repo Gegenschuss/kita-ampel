@@ -193,7 +193,7 @@ final class Web
 
     /**
      * Die eigenen Farben der Technik als kleines Stylesheet unter der festen
-     * Adresse /farben.css (nur die drei Variablen aus app.css). Die
+     * Adresse /farben.css (die drei Variablen aus app.css und die Schrift auf der ersten). Die
      * Sicherheitsregel erlaubt kein CSS in der Seite selbst; dieses kommt von
      * hier. Ohne Cookie, ohne Anmeldung. Die Seiten binden es nur ein, wenn
      * eigene Farben gesetzt sind, mit deren Stand in der Adresse; ohne eigene
@@ -218,7 +218,7 @@ final class Web
         foreach ($farben as $name => $wert) {
             $css .= '  --' . $name . ': ' . $wert . ";\n";
         }
-        $css .= "}\n";
+        $css .= '  --orange-schrift: ' . Notbetreuung::schriftAuf($farben['orange']) . ";\n}\n";
         header('Content-Type: text/css; charset=utf-8');
         header('Content-Length: ' . strlen($css));
         header('X-Content-Type-Options: nosniff');
@@ -958,7 +958,7 @@ final class Web
                 }
                 if ($datum === '' || $datum < $heute || count($this->nb->tageAm($datum)) === 0) {
                     throw new Hinweis('Für diesen Tag gibt es keine Notbetreuung mehr (er ist vorbei, oder es war keiner offen). Dein Kommentar wurde nicht gespeichert. Das war dein Text: „'
-                        . mb_substr(trim($this->p('text')), 0, 300) . '“');
+                        . (preg_match('/^.{0,300}/us', trim($this->p('text')), $m) === 1 ? $m[0] . ($m[0] !== trim($this->p('text')) ? ' …“ (nur der Anfang)' : '“') : '“'));
                 }
                 // Sind die Namen versteckt, steht am Kommentar nur die Gruppe („Eltern (Gruppe Eulen)“), kein Vorname.
                 $versteckt = $this->nb->namenVersteckt();
@@ -974,7 +974,7 @@ final class Web
                 }
                 $von = $versteckt ? 'Eltern (Gruppe ' . implode(' und ', $namen) . ')' : 'Eltern von ' . implode(' und ', $namen);
                 $this->nb->kommentarAnlegen($datum, $von, $this->p('text'), $this->jetzt, $this->ip());
-                $this->melden('ok', 'Dein Kommentar steht jetzt unter der Liste.');
+                $this->melden('ok', 'Dein Kommentar steht jetzt bei den Kommentaren.');
             } else {
                 throw new Hinweis('Unbekannter Schritt.');
             }
@@ -1086,7 +1086,7 @@ final class Web
                 [$anTagId, $anId] = $this->tauschZiel();
                 $anTag = $this->nb->tagNachId($anTagId);
                 $an = $this->nb->kind($anId);
-                if ($anTag === null || $an === null) {
+                if ($anTag === null || $an === null || (int) $an['aktiv'] !== 1) {
                     throw new Hinweis('Wähl bitte den Tag und das Kind aus, mit dem du tauschen möchtest.');
                 }
                 $frage['an'] = nb_kindname($an) . ' (' . (string) $an['gruppe'] . ')';
@@ -1107,7 +1107,7 @@ final class Web
             } else {
                 $anId = (int) $this->p('an_id');
                 $an = $anId > 0 ? $this->nb->kind($anId) : null;
-                if ($an === null) {
+                if ($an === null || (int) $an['aktiv'] !== 1) {
                     throw new Hinweis('Wähl bitte das Kind aus, das den Platz bekommen soll.');
                 }
                 $frage['an'] = nb_kindname($an) . ' (' . (string) $an['gruppe'] . ')';
@@ -1307,7 +1307,9 @@ final class Web
         } catch (Hinweis $e) {
             return '';
         }
-        return $plan['weichen'] === [] ? '' : '&' . http_build_query(['reduzieren' => $eingabe['tag_id'], 'auf' => $eingabe['plaetze']]);
+        // Der Anker führt gleich zur Warnung: sie steht weit unten auf der Seite.
+        return $plan['weichen'] === [] ? '' : '&' . http_build_query(['reduzieren' => $eingabe['tag_id'], 'auf' => $eingabe['plaetze']])
+            . '#reduzieren-' . (string) (($this->nb->tagNachId($eingabe['tag_id']) ?? [])['bereich'] ?? '');
     }
 
     /**
@@ -1330,7 +1332,8 @@ final class Web
         } catch (Hinweis $e) {
             return '';
         }
-        return $plan['aendern'] === [] ? '' : '&' . http_build_query(['sicher_tag' => $eingabe['tag_id'], 'sicher_auf' => $eingabe['plaetze']]);
+        return $plan['aendern'] === [] ? '' : '&' . http_build_query(['sicher_tag' => $eingabe['tag_id'], 'sicher_auf' => $eingabe['plaetze']])
+            . '#sicher-' . (string) $tag['bereich'];
     }
 
     /**
@@ -1379,7 +1382,9 @@ final class Web
                 return ' Die sicheren Plätze sind vergeben.';
             }
         }
-        return ' Sichere Plätze gibt es an diesem Tag keine.';
+        return Notbetreuung::sicherAmTag($tag) === 0
+            ? ' Sichere Plätze gibt es an diesem Tag keine.'
+            : ' Es war kein Kind anwesend, das einen sicheren Platz bekommen konnte.';
     }
 
     private static function ausloesenEingaben(array $quelle): array
@@ -1467,19 +1472,7 @@ final class Web
                     $tagId = $nb->ausloesen($datum, $bereich, $plaetze, $this->jetzt, $bis, true, $this->p('abholen'));
                 }
                 $tag = (array) $nb->tagNachId($tagId);
-                // Ist Ntfy an: ob die Mitteilung für diesen Tag rausging.
-                $ntfy = '';
-                $stand = $nb->ntfyAn() ? $nb->ntfyStandAm($ntfyDatum) : null;
-                if ($stand !== null) {
-                    $ntfy = $stand['stand'] === 'gesendet'
-                        ? ' Die Mitteilung über Ntfy ist gesendet.'
-                        : ' Die Mitteilung über Ntfy ist nicht gesendet; den Fehler sieht die Technik.';
-                }
-                // Gehen Mails an die Verteiler: ob sie raus sind oder auf den Link warten.
-                $mail = $nb->mailVerteilerBereit() !== [] ? $nb->mailStandAm($datum) : null;
-                if ($mail !== null) {
-                    $ntfy .= ' ' . Ansicht::mailStandSatz($mail, $this->jetzt);
-                }
+                $ntfy = $this->gesendetSatz($datum, $ntfyDatum);
                 if ($nb->anmeldenLaeuft($tag)) {
                     return nb_bereich_name($bereich) . ' ist ausgelöst.' . self::sicherSatz($nb, $tag) . ' Für die freien Plätze können sich die Eltern bis '
                         . nb_wann((string) $tag['anmelden_bis'], $this->jetzt->format('Y-m-d'), false) . ' anmelden.' . $zeitraum . $ntfy;
@@ -1492,7 +1485,8 @@ final class Web
                 }
                 $neu = (array) $nb->tagNachId($nb->morgenAuchRot((int) $this->p('tag_id'), $this->jetzt));
                 return nb_bereich_name((string) $neu['bereich']) . ' ist auch am ' . nb_datum_lang((string) $neu['datum'])
-                    . ' ausgelöst, mit ' . (int) $neu['plaetze'] . ' Plätzen.' . self::sicherSatz($nb, $neu);
+                    . ' ausgelöst, mit ' . nb_anzahl((int) $neu['plaetze'], 'Platz', 'Plätzen') . '.' . self::sicherSatz($nb, $neu)
+                    . $this->gesendetSatz((string) $neu['datum'], (string) $neu['datum']);
             case 'jetzt_vergeben':
                 $nb->jetztVergeben((int) $this->p('tag_id'), $this->jetzt);
                 return 'Die freien Plätze sind vergeben. Das Ergebnis steht unten im Verlauf.';
@@ -1583,7 +1577,7 @@ final class Web
                     throw new Hinweis('Das Datum fehlt.');
                 }
                 $nb->kommentarAnlegen($datum, 'Leitung', $this->p('text'), $this->jetzt);
-                return 'Dein Kommentar steht jetzt unter der Liste.';
+                return 'Dein Kommentar steht jetzt bei den Kommentaren.';
             case 'kommentar_loeschen':
                 // Nur ein Kommentar, der auf der Seite dieses Tages steht (der Tag oder seine rote Strecke).
                 if ($datum === '') {
@@ -1634,19 +1628,19 @@ final class Web
                 $zahl = count($ergebnis['geloescht']);
                 return ($zahl === 1 ? '1 ausgetragenes Kind ist' : $zahl . ' ausgetragene Kinder sind') . ' ganz gelöscht.'
                     . (count($ergebnis['geblieben']) > 0
-                        ? ' Geblieben, weil sie noch bei einem Tag stehen, der nicht geschlossen ist: ' . implode(', ', $ergebnis['geblieben']) . '.'
+                        ? (count($ergebnis['geblieben']) === 1 ? ' Geblieben, weil es noch bei einem Tag steht' : ' Geblieben, weil sie noch bei einem Tag stehen') . ', der nicht geschlossen ist: ' . implode(', ', $ergebnis['geblieben']) . '.'
                         : '');
             case 'import':
                 $ergebnis = $nb->importieren($this->p('liste'));
-                $text = $ergebnis['neu'] . ' Kinder neu, ' . $ergebnis['vorhanden'] . ' schon vorhanden, '
-                    . $ergebnis['gruppen'] . ' Gruppen neu.';
+                $text = nb_anzahl((int) $ergebnis['neu'], 'Kind', 'Kinder') . ' neu, ' . $ergebnis['vorhanden'] . ' schon vorhanden, '
+                    . nb_anzahl((int) $ergebnis['gruppen'], 'Gruppe', 'Gruppen') . ' neu.';
                 if ($ergebnis['zaehler_ueberlesen']) {
                     $text .= ' Die Spalte Zähler wurde nicht übernommen: Den Zähler führt die App selbst.';
                 }
                 if (count($ergebnis['fehler']) > 0) {
                     $text .= ' Nicht verstanden: ' . implode(' / ', array_slice($ergebnis['fehler'], 0, 5));
                     if (count($ergebnis['fehler']) > 5) {
-                        $text .= ' / und ' . (count($ergebnis['fehler']) - 5) . ' weitere Zeilen';
+                        $text .= ' / und ' . nb_anzahl(count($ergebnis['fehler']) - 5, 'weitere Zeile', 'weitere Zeilen');
                     }
                 }
                 return $text;
@@ -1728,7 +1722,7 @@ final class Web
                 $an = $this->p('an') === '1';
                 $nb->setzeNtfyLeitung($an, $this->p('text'), $this->jetzt);
                 return $an
-                    ? 'Gespeichert. Springt die Ampel auf Rot, geht einmal am Tag dein Text über Ntfy raus.'
+                    ? 'Gespeichert. Springt die Ampel auf Rot, geht einmal je rotem Tag dein Text über Ntfy raus.'
                     : 'Gespeichert. Ntfy ist ausgeschaltet, es geht nichts raus.';
             case 'mail':
                 $nb->setzeMailLeitung($this->p('name'), $this->p('absender'), $this->p('eltern'), $this->p('team'), $this->p('text'), $this->p('abbinder'), $this->jetzt);
@@ -1742,8 +1736,9 @@ final class Web
                         return 'Gespeichert. Der Text gilt nur für diesen Tag. Ist die Mail schon raus, schickt „Nochmal senden“ ihn an die Verteiler.';
                     }
                 }
+                $erste = $nb->mailStandAm($this->p('link_datum')) === null; // der Knopf heißt dann „Mail jetzt senden“
                 $nb->mailNochmal($this->p('link_datum'), $this->jetzt);
-                return 'Die Mail ist noch einmal gesendet.';
+                return $erste ? 'Die Mail ist gesendet.' : 'Die Mail ist noch einmal gesendet.';
             case 'namen_verstecken':
                 $an = $this->p('an') === '1';
                 $nb->setzeNamenVerstecken($an);
@@ -1759,12 +1754,31 @@ final class Web
                 if ($this->p('neu') !== $this->p('neu2')) {
                     throw new Hinweis('Die beiden neuen Eingaben sind nicht gleich.');
                 }
+                // Auch das Ändern ist gebremst (NEU_ART).
+                if ($nb->gebremst(Notbetreuung::NEU_ART, $this->ip(), time())) {
+                    throw new Hinweis(self::PASSWORT_GEBREMST_SATZ);
+                }
+                $nb->fehlversuch(Notbetreuung::NEU_ART, $this->ip(), time());
                 $nb->setzeAdminPasswort($this->p('neu'));
                 $this->anmelden();
                 return 'Das Admin-Passwort ist geändert.';
             default:
                 throw new Hinweis('Unbekannter Schritt.');
         }
+    }
+
+    /** Nach dem Auslösen: ob die Mitteilung über Ntfy und die Mail für diesen Tag raus sind oder auf den Link warten. */
+    private function gesendetSatz(string $datum, string $ntfyDatum): string
+    {
+        $satz = '';
+        $stand = $this->nb->ntfyAn() ? $this->nb->ntfyStandAm($ntfyDatum) : null;
+        if ($stand !== null) {
+            $satz = $stand['stand'] === 'gesendet'
+                ? ' Die Mitteilung über Ntfy ist gesendet.'
+                : ' Die Mitteilung über Ntfy ist nicht gesendet; den Fehler sieht die Technik.';
+        }
+        $mail = $this->nb->mailVerteilerBereit() !== [] ? $this->nb->mailStandAm($datum) : null;
+        return $satz . ($mail !== null ? ' ' . Ansicht::mailStandSatz($mail, $this->jetzt) : '');
     }
 
     /**

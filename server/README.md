@@ -59,7 +59,7 @@ Danach ist auf dem Server eingestellt:
   (`main`), Sicherheits-Updates gibt es über `resolute-security`. Das Skript nennt die Ausnahme in seiner Ausgabe; aus
   `multiverse` oder einer anderen Quelle bricht es auch für diese beiden ab. `unattended-upgrades` spielt mit der Vorgabe
   von Ubuntu die Sicherheits-Updates aller Bereiche ein, also auch aus `universe`; das Skript schränkt das nicht ein.
-- Jede Nacht um 02:30 werden die Datenbanken nach `/var/backups/apps/` gesichert. Sicherungen, die älter als 30 Tage sind, werden entfernt.
+- Jede Nacht um 01:30 werden die Datenbanken nach `/var/backups/apps/` gesichert. Sicherungen, die älter als 30 Tage sind, werden entfernt.
   Ausgenommen ist eine App, deren Code die Datei `keine-nachtsicherung` mitbringt (siehe „Apps ohne nächtliche Sicherung“).
 - Die Zeitzone ist `Europe/Berlin`.
 - Je App eine Datei `/etc/apache2/sites-available/app-NAME.conf`: Im Netz ist nur `public/`, HTTP leitet auf HTTPS um,
@@ -175,7 +175,8 @@ AGENT_SERVER=PFAD/agent_server.py AGENT_PYTHON=PYTHON server/einspielen.sh --age
   sichern (scheitert das, wird nichts eingespielt), Ordner der Kita, Code in einem Zug (`rsync --delay-updates
   --delete-after` auf dem Server, alte Dateien gehen), PHP neu laden. Danach prüft `einspielen.sh` die Seite über HTTPS
   wie beim Weg über SSH.
-- Das Paket wird auf beiden Seiten gelöscht, auch nach einem Fehler. Scheitert das Hochladen, wird am Server nichts
+- Das Paket wird auf beiden Seiten gelöscht, auch nach einem Fehler. Zwei Läufe zugleich lehnt das Skript am Server ab
+  (nicht über SSH vom Mac: dort bitte nicht gleichzeitig einspielen). Scheitert das Hochladen, wird am Server nichts
   gesichert und nichts eingespielt; ein halb angekommenes Paket löscht das Skript dort.
 - Der Probelauf (`--probe`) lädt nichts hoch. Am Server läuft nur das Skript mit `--probe`: Es prüft, ob es die App und
   `apps-sicherung` gibt, und zeigt, was es täte.
@@ -201,7 +202,7 @@ server/einspielen.sh --agent ampel --app NAME --domain DOMAIN --nur-pruefen
 ```
 
 die Seite, und `rm -f .einspielen/einspielen-NAME.tar.gz` räumt das Paket im Projekt weg (am Server löscht es das
-Skript selbst). Einen Durchgang in einem Zug gibt es für den Agenten erst, wenn der Starter den Pfad als Variable
+Skript selbst; scheitert der Schritt vorher, nennt die Liste den Befehl dafür). Einen Durchgang in einem Zug gibt es für den Agenten erst, wenn der Starter den Pfad als Variable
 mitgibt oder die Zeile oben zulässt.
 
 **Im Betrieb (`--betrieb`):** Ist der Server auf den Betriebs-Benutzer umgestellt (siehe „Betriebs-Benutzer“), kommt der
@@ -257,7 +258,7 @@ haben, ein Jahr lang nicht: Sie merken sich HSTS.
 Liegt im Code einer App (im Repository ganz oben) die Datei `keine-nachtsicherung`, lässt die nächtliche Sicherung
 diese App aus. Die Notbetreuung bringt die Datei mit; sie kommt mit jedem Einspielen auf den Server
 (`/srv/apps/NAME/app/keine-nachtsicherung`), es muss also niemand daran denken und keine Zeile in die Ziel-Datei.
-Vor jedem Einspielen wird die Datenbank trotzdem gesichert. Diese Kopien entfernt der erste nächtliche Lauf (02:30), an
+Vor jedem Einspielen wird die Datenbank trotzdem gesichert. Diese Kopien entfernt der erste nächtliche Lauf (01:30), an
 dem sie älter als 1 Tag sind (`KOPIE_TAGE` in `server/remote/server-einrichten.sh`), also spätestens nach 2 Tagen.
 Aufgeräumt werden alle Dateien im Ordner der App, auch Reste eines abgebrochenen Laufs; scheitert das Komprimieren,
 löscht der Lauf die Kopie sofort. Wer die Datei löscht, schaltet die nächtliche Sicherung (30 Tage) wieder ein.
@@ -274,7 +275,7 @@ prüft es. Zurückholen lässt sich daraus nur der ganze Server.
 - **Was:** Er startet `php bin/schliessen.php` im Ordner der App (`/srv/apps/NAME/app`). Bei der Notbetreuung schließt
   das verpasste Tage und räumt einmal am Tag auf: IP-Adressen, alte Tage und Fehlversuche (falsches Passwort, falscher
   Link), auch wenn niemand die App öffnet.
-- **Wann:** jede Nacht um 04:10 (`TAEGLICH_UM` in `server/remote/app-anlegen.sh`), nach der Sicherung (02:30) und dem
+- **Wann:** jede Nacht um 04:10 (`TAEGLICH_UM` in `server/remote/app-anlegen.sh`), nach der Sicherung (01:30) und dem
   möglichen Neustart (03:30). War der Server um 04:10 aus, holt systemd den Lauf nach dem Start nach.
 - **Als wer:** als Benutzer der App (`app-NAME`), nicht als `root`, mit denselben Angaben wie die Web-App (`APP_NAME`,
   `APP_DATA_DIR`, `APP_ENV_FILE`, `APP_KITA_DIR` und dieselbe Zeitzone).
@@ -328,7 +329,7 @@ für beliebige Befehle, kein `bash -s` als `root`.
 eine Weiterleitung nutzen (vor dem Schlüssel steht `restrict`), seinen eigenen Schlüssel ändern (der Ordner und die
 Datei gehören `root`), oder etwas anderes als die drei Helfer mit `sudo` tun. Wer die Helfer aufruft, kann den Code
 einer App tauschen, aber nicht den Server übernehmen. Das Paket wird vor dem Auspacken Eintrag für Eintrag geprüft:
-keine absoluten Pfade, kein `..`, keine Links (auch keine harten), keine Sonderdateien. Ausgepackt wird eine Kopie,
+keine absoluten Pfade, kein `..`, keine Links (auch keine harten), keine Sonderdateien, nur gewöhnliche Rechte. Ausgepackt wird eine Kopie,
 die niemand sonst ändern kann.
 
 **Einrichten** (Agent, im Chat-Lauf, als `root`; `SCHLUESSEL` ist die öffentliche Zeile des Schlüssels, den `betrieb`
@@ -485,24 +486,26 @@ ls -l /var/backups/apps/NAME/
 Die laufende Datenbank wird nie an Ort und Stelle überschrieben. Der Weg:
 
 1. PHP und den täglichen Lauf der App anhalten. PHP-FPM gilt für alle Apps des Servers; sie sind für diese Minute nicht
-   erreichbar. Nicht gerade um 02:30 (nächtliche Sicherung).
+   erreichbar. Nicht gerade um 01:30 (nächtliche Sicherung).
 
    ```bash
    PHP_DIENST="php$(php -r 'echo PHP_MAJOR_VERSION, ".", PHP_MINOR_VERSION;')-fpm"
    systemctl stop app-NAME-taeglich.timer "$PHP_DIENST"
    ```
 
-2. Den jetzigen Stand sichern, falls man doch zurück will (er steht danach als neueste Datei in der Liste oben; bei einer
+2. Die Sicherung neben die Datenbank entpacken und prüfen. Weiter nur, wenn `Prüfung ok` erscheint. Das kommt
+   vor dem nächsten Schritt, denn der räumt alte Sicherungen weg, bei einer App mit `keine-nachtsicherung` schon nach
+   einem Tag, also vielleicht auch die gewünschte:
+
+   ```bash
+   cd /srv/apps/NAME/data && gunzip -c /var/backups/apps/NAME/DATEI.gz > app.sqlite.neu && [ "$(runuser -u app-NAME -- sqlite3 app.sqlite.neu 'PRAGMA integrity_check;')" = ok ] && echo "Prüfung ok"
+   ```
+
+3. Den jetzigen Stand sichern, falls man doch zurück will (er steht danach als neueste Datei in der Liste oben; bei einer
    App mit `keine-nachtsicherung` höchstens 2 Tage lang):
 
    ```bash
    apps-sicherung NAME
-   ```
-
-3. Die Sicherung neben die Datenbank entpacken und prüfen. Weiter nur, wenn `Prüfung ok` erscheint:
-
-   ```bash
-   cd /srv/apps/NAME/data && gunzip -c /var/backups/apps/NAME/DATEI.gz > app.sqlite.neu && [ "$(sqlite3 app.sqlite.neu 'PRAGMA integrity_check;')" = ok ] && echo "Prüfung ok"
    ```
 
 4. Austauschen. Ein liegen gebliebenes Journal der alten Datei (`app.sqlite-journal`) muss weg, sonst würde SQLite es auf
@@ -518,8 +521,8 @@ Die laufende Datenbank wird nie an Ort und Stelle überschrieben. Der Weg:
    systemctl start "$PHP_DIENST" app-NAME-taeglich.timer
    ```
 
-Sagt die Prüfung in Schritt 3 etwas anderes als `ok`, die Datei `app.sqlite.neu` löschen, eine andere Sicherung nehmen
-und Schritt 3 wiederholen; die laufende Datenbank ist bis dahin unberührt. PHP danach in jedem Fall wieder starten.
+Sagt die Prüfung in Schritt 2 etwas anderes als `ok`, die Datei `app.sqlite.neu` löschen, eine andere Sicherung nehmen
+und Schritt 2 wiederholen; die laufende Datenbank ist bis dahin unberührt. PHP danach in jedem Fall wieder starten.
 
 Die Sicherungen liegen auf demselben Server; fällt der ganze Server aus, sind sie mit weg.
 

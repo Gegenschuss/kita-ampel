@@ -354,7 +354,8 @@ echo "Einspielen über agent_server.py (Attrappe)"
 # dem Projekt), "-- BEFEHL" führt ihn dort aus, mit einem Ordner statt /srv/apps. Auf dem „Server“
 # schreiben apps-sicherung und rsync mit (rsync als „server-rsync“), rsync arbeitet dann echt.
 # ATTRAPPE_PUT_EXIT=1: put scheitert (ein halbes Paket bleibt liegen); ATTRAPPE_PUT_HALB=1: put
-# meldet Erfolg, aber nur ein Teil kommt an; ATTRAPPE_SICHERUNG_EXIT=1: die Sicherung scheitert.
+# meldet Erfolg, aber nur ein Teil kommt an; ATTRAPPE_SICHERUNG_EXIT=1: die Sicherung scheitert;
+# ATTRAPPE_HELFER_EXIT=1: der Helfer (--betrieb) lehnt ab, bevor er paket-einspielen.sh startet.
 AGENT="$ARBEIT/agent"
 # So, wie das Skript den Ordner des Projekts nennt (git löst Links auf, etwa /var -> /private/var).
 REPO_ECHT="$(git -C "$REPO" rev-parse --show-toplevel)"
@@ -370,6 +371,7 @@ case "\$1" in
     case "\$2" in "$REPO_ECHT"/*) ;; *) echo "put: nur Dateien aus dem Projektordner" >&2; exit 1 ;; esac
     ziel="$AGENT_HOME/\${3:-\$(basename "\$2")}"
     if [ "\${ATTRAPPE_PUT_EXIT:-0}" != 0 ]; then head -c 10 "\$2" >"\$ziel"; exit 1; fi
+    if [ "\${ATTRAPPE_PUT_BEENDET:-0}" != 0 ]; then cp "\$2" "\$ziel"; kill -TERM "\$PPID"; exit 0; fi
     if [ "\${ATTRAPPE_PUT_HALB:-0}" != 0 ]; then head -c 10 "\$2" >"\$ziel"; exit 0; fi
     cp "\$2" "\$ziel"
     ;;
@@ -398,6 +400,7 @@ cat >"$AGENT/bin/sudo" <<ENDE
 #!/usr/bin/env bash
 printf 'sudo %s\n' "\$*" >>"$PROTOKOLL"
 [ "\$1" = -n ] && [ "\$2" = /usr/local/sbin/apps-paket-einspielen ] || exit 1
+[ "\${ATTRAPPE_HELFER_EXIT:-0}" = 0 ] || exit "\$ATTRAPPE_HELFER_EXIT"
 shift 2
 exec bash "$SERVER_ORDNER/remote/paket-einspielen.sh" "\$@" </dev/null
 ENDE
@@ -520,6 +523,40 @@ pruefe "  startet kein bash -s" enthaelt_nicht "$PROTOKOLL" 'bash -s'
 pruefe "  spielt ein (sichert, Kita, Code, PHP)" enthaelt "$PROTOKOLL" '^apps-sicherung beispiel-app$'
 pruefe "  das Paket ist auf beiden Seiten gelöscht" [ -z "$(ls -A "$AGENT_HOME")" -a ! -e "$REPO/.einspielen" ]
 
+# Die Fehlerwege mit --betrieb: dieselben Meldungen, nichts eingespielt, kein Paket bleibt liegen.
+leeren
+ATTRAPPE_SICHERUNG_EXIT=1 einspielen_agent --betrieb >"$aus" 2>&1
+pruefe "agent --betrieb: bricht ab, wenn die Sicherung scheitert" [ $? -ne 0 ]
+pruefe "  und sagt es" enthaelt "$aus" '^ABBRUCH: Die Sicherung ist fehlgeschlagen\. Es wurde nichts übertragen\.$'
+pruefe "  und spielt nichts ein, ruft die Seite nicht auf" enthaelt_nicht "$PROTOKOLL" '^(server-rsync|curl) '
+pruefe "  das Paket ist auf beiden Seiten gelöscht" [ -z "$(ls -A "$AGENT_HOME")" -a ! -e "$REPO/.einspielen" ]
+
+leeren
+ATTRAPPE_PUT_EXIT=1 einspielen_agent --betrieb >"$aus" 2>&1
+pruefe "agent --betrieb: bricht ab, wenn das Hochladen scheitert" [ $? -ne 0 ]
+pruefe "  und startet den Helfer nicht" enthaelt_nicht "$PROTOKOLL" 'sudo|^apps-sicherung|^server-rsync'
+pruefe "  das Paket ist auf beiden Seiten gelöscht" [ -z "$(ls -A "$AGENT_HOME")" -a ! -e "$REPO/.einspielen" ]
+
+# Von außen beendet, während das Paket hochlädt: Auch dann bleibt am Server nichts liegen.
+leeren
+ATTRAPPE_PUT_BEENDET=1 einspielen_agent >"$aus" 2>&1
+pruefe "agent: wird das Skript beim Hochladen beendet, endet es mit Fehler" [ $? -ne 0 ]
+pruefe "  und spielt nichts ein" enthaelt_nicht "$PROTOKOLL" '^(apps-sicherung|server-rsync) '
+pruefe "  das Paket ist auf beiden Seiten gelöscht" [ -z "$(ls -A "$AGENT_HOME")" -a ! -e "$REPO/.einspielen" ]
+
+leeren
+ATTRAPPE_PUT_HALB=1 einspielen_agent --betrieb >"$aus" 2>&1
+pruefe "agent --betrieb: bricht ab, wenn nur ein Teil des Pakets ankommt" [ $? -ne 0 ]
+pruefe "  und sichert nicht, spielt nichts ein" enthaelt_nicht "$PROTOKOLL" '^(apps-sicherung|server-rsync) '
+pruefe "  das Paket ist auf beiden Seiten gelöscht" [ -z "$(ls -A "$AGENT_HOME")" -a ! -e "$REPO/.einspielen" ]
+
+leeren
+ATTRAPPE_HELFER_EXIT=1 einspielen_agent --betrieb >"$aus" 2>&1
+pruefe "agent --betrieb: bricht ab, wenn der Helfer ablehnt" [ $? -ne 0 ]
+pruefe "  und sagt es" enthaelt "$aus" '^ABBRUCH: Das Einspielen auf dem Server ist fehlgeschlagen'
+pruefe "  und spielt nichts ein, ruft die Seite nicht auf" enthaelt_nicht "$PROTOKOLL" '^(apps-sicherung|server-rsync|curl) '
+pruefe "  das Paket ist auch dann auf beiden Seiten gelöscht" [ -z "$(ls -A "$AGENT_HOME")" -a ! -e "$REPO/.einspielen" ]
+
 leeren
 einspielen_agent --betrieb --probe >"$aus" 2>&1
 pruefe "agent --betrieb --probe: läuft durch" [ $? -eq 0 ]
@@ -533,6 +570,13 @@ pruefe "agent --betrieb --nur-paket: läuft durch, ruft agent_server.py nicht au
 pruefe "  nennt den Helfer über sudo -n" \
   enthaelt "$aus" '^  agent_server\.py ampel -- sudo -n /usr/local/sbin/apps-paket-einspielen --app beispiel-app --paket einspielen-beispiel-app\.tar\.gz --pruefsumme [0-9a-f]{64} --kita$'
 pruefe "  nennt kein Skript auf stdin" enthaelt_nicht "$aus" 'bash -s|paket-einspielen\.sh'
+pruefe "  nennt für den Fehlerfall das Löschen am Server" enthaelt "$aus" 'scheitert: agent_server\.py ampel -- rm -f -- einspielen-beispiel-app\.tar\.gz$'
+rm -rf "$REPO/.einspielen"
+
+leeren
+einspielen_agent --betrieb --nur-paket --probe >"$aus" 2>&1
+pruefe "agent --nur-paket --probe: nennt kein Hochladen (das Paket bliebe am Server liegen)" [ $? -eq 0 ]
+pruefe "  kein put, aber den Probelauf" bash -c '! grep -q " put " "$1" && grep -q -- "--probe$" "$1"' _ "$aus"
 rm -rf "$REPO/.einspielen"
 
 leeren
@@ -575,7 +619,7 @@ pruefe "  und ruft agent_server.py nicht auf" [ ! -s "$PROTOKOLL" ]
 pruefe "  das Paket liegt im Projekt" [ -s "$REPO/.einspielen/einspielen-beispiel-app.tar.gz" ]
 pruefe "  nennt put" enthaelt "$aus" '^  agent_server\.py ampel put \.einspielen/einspielen-beispiel-app\.tar\.gz einspielen-beispiel-app\.tar\.gz$'
 pruefe "  nennt das Skript am Server" enthaelt "$aus" '^  agent_server\.py ampel -- bash -s -- --app beispiel-app --paket einspielen-beispiel-app\.tar\.gz --pruefsumme [0-9a-f]{64} --kita < server/remote/paket-einspielen\.sh$'
-pruefe "  nennt die Prüfung" enthaelt "$aus" '--nur-pruefen$'
+pruefe "  nennt die Prüfung, mit dem Zweig" enthaelt "$aus" '--zweig main --nur-pruefen$'
 if [ -s "$REPO/.einspielen/einspielen-beispiel-app.tar.gz" ]; then
   inhalt="$(tar -tzf "$REPO/.einspielen/einspielen-beispiel-app.tar.gz" | sed -e 's|^\./||' -e '/^$/d' -e '/\/$/d' | LC_ALL=C sort | tr '\n' ' ')"
   pruefe "  im Paket: app/ ohne Ausschlüsse, kita/ nur logo.png und kita.txt" \
@@ -593,6 +637,7 @@ leeren
 einspielen_agent --nur-pruefen >"$aus" 2>&1
 pruefe "agent --nur-pruefen: prüft nur die Seite" [ $? -eq 0 ]
 pruefe "  ruft agent_server.py nicht auf" enthaelt_nicht "$PROTOKOLL" '^agent_server '
+pruefe "  behauptet keinen Stand, den es nicht geprüft hat" bash -c '! grep -Eq "läuft auf|ist übertragen" "$1" && grep -q "Welcher Stand am Server läuft" "$1"' _ "$aus"
 pruefe "  prüft die Seite und /robots.txt" bash -c 'grep "^curl .*https://app\.example\.org/$" "$1" >/dev/null && grep "^curl .*robots\.txt" "$1" >/dev/null' _ "$PROTOKOLL"
 
 pruefe "paket-einspielen.sh: letzte Zeile startet haupt()" [ "$(tail -1 "$SERVER_ORDNER/remote/paket-einspielen.sh")" = 'haupt "$@"' ]
@@ -764,6 +809,9 @@ pruefe "Apache: keine Skript-Zeile nennt server-status oder server-info" \
 pruefe "Apache: kein HTTP/3 und kein Alt-Svc angeboten" \
   bash -c '! grep -Eqi "alt-svc|quic|^[[:space:]]*Protocols" "$1" "$2"' _ "$EINRICHTEN" "$SERVER_ORDNER/remote/app-anlegen.sh"
 
+pruefe "server-einrichten: security.conf von Ubuntu geht aus (sonst gilt ServerTokens aus apps.conf nicht)" \
+  bash -c 'a=$(grep -n "a2disconf -q security" "$1" | cut -d: -f1); b=$(grep -n "a2enconf -q apps" "$1" | cut -d: -f1); [ -n "$a" ] && [ "$a" -lt "$b" ]' _ "$EINRICHTEN"
+pruefe "server-einrichten: /icons/ von Apache ist gesperrt" bash -c 'grep -A1 "Directory /usr/share/apache2/icons" "$1" | grep -q "Require all denied"' _ "$EINRICHTEN"
 pruefe "server-einrichten: kein gemeinsames Zugriffsprotokoll" enthaelt "$aus" 'würde ausführen: a2disconf -q other-vhosts-access-log$'
 pruefe "server-einrichten: keine Standard-Seite" enthaelt "$aus" 'würde ausführen: a2dissite -q 000-default$'
 pruefe "server-einrichten: Timer zum nächtlichen Neuladen" enthaelt "$aus" 'würde schreiben: /etc/systemd/system/apps-apache-neuladen\.timer$'
@@ -1131,6 +1179,9 @@ pruefe "server-einrichten: logrotate kommt mit den Paketen" enthaelt "$SERVER_OR
 EINRICHTEN="$SERVER_ORDNER/remote/server-einrichten.sh"
 pruefe "Protokoll des Servers: 14 Tage" enthaelt "$EINRICHTEN" '^JOURNAL_TAGE=14$'
 pruefe "Protokoll des Servers: MaxRetentionSec aus JOURNAL_TAGE" enthaelt "$EINRICHTEN" '^MaxRetentionSec=\$\{JOURNAL_TAGE\}day$'
+pruefe "  jeden Tag eine neue Datei, sonst griffe die Frist erst später" enthaelt "$EINRICHTEN" '^MaxFileSec=1day$'
+pruefe "PHP-Fehlerdatei: logrotate dreht auch eine leere (sonst prüft es maxage nicht)" \
+  bash -c 'grep -qE "^[[:space:]]ifempty$" "$1" && ! grep -q notifempty "$1"' _ "$SERVER_ORDNER/remote/app-anlegen.sh"
 
 # Die Apache-Datei der App (sites-available/app-NAME.conf), mit den Werten der Beispiel-App.
 pruefe "Apache: die Datei der App lässt sich lösen" [ -s "$SEITE" ]
@@ -1438,6 +1489,14 @@ if command -v sqlite3 >/dev/null 2>&1; then
   bash "$SICH" ohne-db >"$aus" 2>&1
   pruefe "App ohne Datenbank ist kein Fehler" [ $? -eq 0 ]
 
+  # Eine App, die es nicht mehr gibt: ihre Sicherungen gehen nach 30 Tagen, jüngere bleiben.
+  mkdir -p "$ARBEIT/backups/entfernt"
+  touch "$ARBEIT/backups/entfernt/neu.sqlite.gz"
+  touch -t 202001010000 "$ARBEIT/backups/entfernt/alt.sqlite.gz"
+  bash "$SICH" >"$aus" 2>&1
+  pruefe "entfernte App: alte Sicherungen gehen, jüngere bleiben" [ ! -e "$ARBEIT/backups/entfernt/alt.sqlite.gz" -a -e "$ARBEIT/backups/entfernt/neu.sqlite.gz" ]
+  rm -rf "$ARBEIT/backups/entfernt"
+
   bash "$SICH" gibt-es-nicht >"$aus" 2>&1
   pruefe "unbekannte App ist ein Fehler" [ $? -ne 0 ]
 
@@ -1448,6 +1507,21 @@ if command -v sqlite3 >/dev/null 2>&1; then
   bash "$SICH" eins >"$aus" 2>&1
   pruefe "räumt Sicherungen auf, die älter als 30 Tage sind" [ ! -e "$ARBEIT/backups/eins/alt.sqlite.gz" ]
   pruefe "und behält die neuen" [ -n "$(find "$ARBEIT/backups/eins" -name '*.gz' | head -1)" ]
+
+  # Als root liest das Skript den Ordner der App nur mit deren Rechten (id und chown als Attrappe, runuser schreibt mit).
+  mkdir -p "$ARBEIT/als-root"
+  printf '#!/bin/sh\n[ "$1" = -u ] && echo 0\n' >"$ARBEIT/als-root/id"
+  printf '#!/bin/sh\nexit 0\n' >"$ARBEIT/als-root/chown"
+  printf '#!/usr/bin/env bash\necho "$*" >>"%s"\nshift 3\nexec "$@"\n' "$ARBEIT/als-root/runuser.log" >"$ARBEIT/als-root/runuser"
+  chmod +x "$ARBEIT/als-root/"*
+  printf 'LOGO' >"$ARBEIT/srv/eins/data/favicon.png"
+  PATH="$ARBEIT/als-root:$PATH" bash "$SICH" eins >"$aus" 2>&1
+  pruefe "als root: die Sicherung läuft durch" [ $? -eq 0 ]
+  pruefe "als root: Datenbank, Kopie und Bilder liest der Benutzer der App" \
+    bash -c 'grep -q "^-u app-eins -- sqlite3 " "$1" && grep -q "^-u app-eins -- cat " "$1" && grep -q "^-u app-eins -- tar " "$1"' _ "$ARBEIT/als-root/runuser.log"
+  pruefe "kein sqlite3, cat oder tar im Datenordner ohne als_app" \
+    bash -c '! grep -E "sqlite3 -cmd|tar -c|cat .*kopie" "$1" | grep -v als_app | grep -q .' _ "$SICH"
+  rm -f "$ARBEIT/srv/eins/data/favicon.png"
 
   # Schalter je App „keine nächtliche Sicherung“: die Merker-Datei im Code der App.
   MERKER="$(sed -n 's/^MERKER=//p' "$SICH")"
@@ -1511,6 +1585,7 @@ if command -v sqlite3 >/dev/null 2>&1; then
   PATH="$ARBEIT/gzip-kaputt:$PATH" bash "$SICH" normal >"$aus" 2>&1
   pruefe "gzip scheitert: ein Fehler des Laufs" [ $? -ne 0 ]
   pruefe "gzip scheitert: und sagt es" enthaelt "$aus" 'FEHLER beim Sichern: '
+  pruefe "gzip scheitert: behauptet nicht, es gebe keine Datenbank" enthaelt_nicht "$aus" 'Keine Datenbank gefunden'
   pruefe "gzip scheitert: keine Kopie ohne Kompression bleibt liegen" [ -z "$(ls -A "$ARBEIT/backups/normal")" ]
 
   # Auch ein Rest ohne Kompression bei einer App ohne Schalter geht nach TAGE Tagen.
@@ -1559,6 +1634,7 @@ if command -v sqlite3 >/dev/null 2>&1; then
     b="${b//\/srv\/apps\/NAME\/data/$ARBEIT/zurueck-db}"
     b="${b//\/var\/backups\/apps\/NAME/$ARBEIT/backups/normal}"
     b="${b// && chown app-NAME:app-NAME app.sqlite.neu/}"
+    b="${b//runuser -u app-NAME -- /}" # den Benutzer der App gibt es hier nicht
     printf '%s' "$b"
   }
   rm -rf "$ARBEIT/backups/normal" "$ARBEIT/zurueck-db"
@@ -1751,7 +1827,7 @@ APE="$BETRIEB_DIR/apps-paket-einspielen"
 APE_DIR="$ARBEIT/ape"
 rm -rf "$APE_DIR"
 mkdir -p "$APE_DIR/home" "$APE_DIR/apps/meine-app/app"
-printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >"%s/aufruf"\nprintf "%%s\\n" "${PAKET_ORDNER:-}" >"%s/ordner"\n' "$APE_DIR" "$APE_DIR" >"$APE_DIR/skript.sh"
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >"%s/aufruf"\nprintf "%%s\\n" "${PAKET_ORDNER:-}" >"%s/ordner"\nprintf "%%s\\n" "${HOME:-}" >"%s/home-wert"\n' "$APE_DIR" "$APE_DIR" "$APE_DIR" >"$APE_DIR/skript.sh"
 printf 'x' >"$APE_DIR/home/paket.tar.gz"
 SUMME_X="$(printf '0%.0s' $(seq 64))"
 ape() {
@@ -1762,6 +1838,7 @@ ape --app meine-app --paket paket.tar.gz --pruefsumme "$SUMME_X" --kita
 pruefe "apps-paket-einspielen: gültige Angaben rufen das Einspielen auf" erfolg_und $? [ -s "$APE_DIR/aufruf" ]
 pruefe "  mit denselben Angaben" enthaelt "$APE_DIR/aufruf" '^--app meine-app --paket paket\.tar\.gz --pruefsumme 0{64} --kita$'
 pruefe "  und dem festen Ordner des Pakets" [ "$(cat "$APE_DIR/ordner")" = "$APE_DIR/home" ]
+pruefe "  mit dem Home von root, nicht dem des Aufrufers" [ "$(cat "$APE_DIR/home-wert")" = /root ]
 ape --app meine-app --paket ../paket.tar.gz --pruefsumme "$SUMME_X"
 pruefe "  ein Paket mit \"..\" im Namen wird abgelehnt" abgelehnt_und $? [ ! -e "$APE_DIR/aufruf" ]
 ape --app meine-app --paket /etc/paket.tar.gz --pruefsumme "$SUMME_X"
@@ -1781,6 +1858,7 @@ pruefe "  eine unbekannte Angabe wird abgelehnt" abgelehnt_und $? [ ! -e "$APE_D
 # --- paket-einspielen.sh: Einträge des Pakets -----------------------------
 PE="$SERVER_ORDNER/remote/paket-einspielen.sh"
 pruefe "paket-einspielen.sh: prüft die Einträge vor dem Auspacken" bash -c 'a=$(grep -n "Einträge geprüft" "$1" | head -1 | cut -d: -f1); b=$(grep -n "tar --no-same-owner" "$1" | head -1 | cut -d: -f1); [ -n "$a" ] && [ -n "$b" ] && [ "$a" -lt "$b" ]' _ "$PE"
+pruefe "paket-einspielen.sh: folgt beim Kopieren keinem Link" enthaelt "$PE" '^cp -P -- "\$PAKET_PFAD"'
 pruefe "paket-einspielen.sh: packt nur die geprüfte Kopie aus" enthaelt "$PE" 'tar --no-same-owner -xpzf "\$KOPIE/paket\.tar\.gz"'
 
 PE_DIR="$ARBEIT/pe"
@@ -1827,6 +1905,19 @@ for name, pfad in (("punkte", "../ausserhalb"), ("absolut", "/tmp/ausserhalb-abs
         info.size = 1
         t.addfile(info, io.BytesIO(b"x"))
 PYEOF
+  python3 - "$PE_DIR/pakete" <<'PYEOF'
+import io, sys, tarfile
+for name, art, rechte in (("sonder-datei", tarfile.REGTYPE, 0o4755), ("sonder-gruppe", tarfile.REGTYPE, 0o2755), ("sonder-ordner", tarfile.DIRTYPE, 0o1777)):
+    with tarfile.open(f"{sys.argv[1]}/{name}.tar.gz", "w:gz") as t:
+        info = tarfile.TarInfo("app/x")
+        info.type, info.mode, info.size = art, rechte, 1 if art == tarfile.REGTYPE else 0
+        t.addfile(info, io.BytesIO(b"x" * info.size))
+PYEOF
+  for name in sonder-datei sonder-gruppe sonder-ordner; do
+    paket_pruefen "$PE_DIR/pakete/$name.tar.gz"
+    pruefe "  Sonderrechte ($name) werden abgelehnt" abgelehnt_und $? enthaelt "$aus" 'Sonderrechten'
+    pruefe "  und nichts wird eingespielt ($name)" [ -z "$(ls -A "$PE_DIR/apps/meine-app/app")" ]
+  done
   for name in punkte absolut mitte; do
     paket_pruefen "$PE_DIR/pakete/$name.tar.gz"
     pruefe "  Pfad außerhalb ($name) wird abgelehnt" abgelehnt_und $? enthaelt "$aus" 'außerhalb des Zielordners'
@@ -1844,8 +1935,26 @@ APPS_ORDNER="$PE_DIR/apps" PAKET_ORDNER="$PE_DIR/home" HOME="$PE_DIR/home" \
   bash "$PE" --app meine-app --paket paket.tar.gz --pruefsumme "$(shasum -a 256 "$PE_DIR/pakete/gut.tar.gz" | awk '{print $1}')" >"$aus" 2>&1 </dev/null
 pruefe "paket-einspielen.sh: ein Paket als Link wird abgelehnt" abgelehnt_und $? enthaelt "$aus" 'Paket ist ein Link'
 
+# Eine Angabe ohne Wert am Ende: überall Abbruch mit Meldung, nie still.
+for lauf in "einspielen.sh --agent" "einspielen.sh --agent x --app" "einspielen.sh --zweig" "einrichten.sh --ziel" \
+  "remote/server-einrichten.sh --mail" "remote/app-anlegen.sh --name" "remote/paket-einspielen.sh --app" "remote/betrieb-einrichten.sh --schluessel"; do
+  # shellcheck disable=SC2086  # die Angaben sollen in einzelne Wörter zerfallen
+  bash "$SERVER_ORDNER/"$lauf >"$aus" 2>&1 </dev/null
+  pruefe "$lauf (ohne Wert): Abbruch mit Meldung" abgelehnt_und $? enthaelt "$aus" "^ABBRUCH: --[a-z]+ braucht einen Wert\\.$"
+done
+
+# Ein vergessener Wert darf --probe nicht schlucken: sonst liefe der Probelauf echt.
+bash "$SERVER_ORDNER/remote/app-anlegen.sh" --name eins --domain app.example.org --webroot --probe >"$aus" 2>&1 </dev/null
+pruefe "app-anlegen.sh --webroot --probe: Abbruch" abgelehnt_und $? enthaelt "$aus" '^ABBRUCH: --webroot'
+bash "$SERVER_ORDNER/remote/app-anlegen.sh" --name eins --domain app.example.org --zeitzone --probe >"$aus" 2>&1 </dev/null
+pruefe "app-anlegen.sh --zeitzone --probe: Abbruch" abgelehnt_und $? enthaelt "$aus" '^ABBRUCH: --zeitzone'
+
 # --- betrieb-einrichten.sh --------------------------------------------------
 BE="$SERVER_ORDNER/remote/betrieb-einrichten.sh"
+pruefe "betrieb-einrichten.sh: der Ordner des Schlüssels darf kein Link sein, geprüft vor dem Anlegen" \
+  bash -c 'a=$(grep -n "! -L \"\$SSH_ORDNER\"" "$1" | cut -d: -f1); b=$(grep -n "mkdir -p \"\$SSH_ORDNER\"" "$1" | cut -d: -f1); [ -n "$a" ] && [ "$a" -lt "$b" ]' _ "$BE"
+pruefe "  und muss root gehören, geprüft vor dem Anlegen" \
+  bash -c 'a=$(grep -n "SSH_ORDNER gehört" "$1" | cut -d: -f1); b=$(grep -n "mkdir -p \"\$SSH_ORDNER\"" "$1" | cut -d: -f1); [ -n "$a" ] && [ "$a" -lt "$b" ]' _ "$BE"
 BE_KEY="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIL3mLuFyG11lQvnsAmIvkNhTEKtppJK8QMuYI0VfOA0X agent"
 bash "$BE" --probe --schluessel "$BE_KEY" >"$aus" 2>&1 </dev/null
 pruefe "betrieb-einrichten.sh: ohne root bricht es ab" [ $? -ne 0 ]

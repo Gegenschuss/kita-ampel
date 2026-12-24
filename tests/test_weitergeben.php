@@ -418,7 +418,10 @@ test('Namen versteckt: keine Auswahlliste, Vorname + Gruppe eintippen, „nicht 
         }
     }
     enthaelt('<option value="' . $fuechse . '">Füchse (Ü3)</option>', $text, 'Gruppen des Bereichs');
-    enthaeltNicht('Eulen (U3)</option></select></label><button type="submit" class="knopf zweit">Platz weitergeben', $text, 'Nur Gruppen aus Ü3');
+    $form = substr($text, (int) strpos($text, '<summary>Platz direkt weitergeben an …</summary>'));
+    wahr(preg_match('~<select name="an_gruppe_id"[^>]*>(.*?)</select>~s', $form, $m) === 1, 'Auswahl der Gruppe');
+    enthaelt('(Ü3)', $m[1]);
+    enthaeltNicht('(U3)', $m[1], 'Nur Gruppen aus Ü3');
 
     // Eine Nummer nimmt der Server bei versteckten Namen nicht an.
     $seite = $app->schicken('e', $link, ['aktion' => 'weitergeben', 'bestaetigung' => 'ja', 'datum' => $datum, 'tag_id' => (string) $tagId, 'kind_id' => (string) $sicher[0], 'an_id' => (string) $ohne[0]]);

@@ -173,6 +173,9 @@ final class Ansicht
         $werte = array_values(array_unique(array_values($zahlen)));
         if (count($werte) === 1) {
             $n = (int) $werte[0];
+            if ($n === 1) {
+                return 'Einer davon wird gleich beim Auslösen vergeben, die übrigen sind freie Plätze.';
+            }
             return $n === 0
                 ? 'Zurzeit wird beim Auslösen kein Platz gleich vergeben: alle Plätze sind freie Plätze.'
                 : 'Bis zu ' . $n . ' davon werden gleich beim Auslösen vergeben, die übrigen sind freie Plätze. '
@@ -206,6 +209,9 @@ final class Ansicht
         $werte = array_values(array_unique(array_values($zahlen)));
         if (count($werte) === 1) {
             $n = (int) $werte[0];
+            if ($n === 1) {
+                return 'Sicher ist nur 1 Platz, der Rest sind freie Notplätze.';
+            }
             return $n === 0
                 ? 'Zurzeit gibt es keine sicheren Plätze: alle Plätze sind freie Notplätze.'
                 : 'Bis ' . $n . ' Plätze sind alle Plätze sicher; darüber sind ' . $n . ' sicher und der Rest sind freie Notplätze.';
@@ -216,6 +222,9 @@ final class Ansicht
     /** Der Hinweis beim Auslösen eines Bereichs mit höchstens $n sicheren Plätzen. */
     private static function sicherHinweis(int $n): string
     {
+        if ($n === 1) {
+            return 'Nur 1 Platz ist ein sicherer Platz, der Rest sind Notplätze.';
+        }
         return $n === 0
             ? 'Zurzeit gibt es keine sicheren Plätze: alle Plätze sind Notplätze.'
             : 'Bis ' . $n . ' Plätze sind alle Plätze sichere Plätze; darüber sind ' . $n . ' sicher und der Rest Notplätze.';
@@ -364,7 +373,7 @@ final class Ansicht
             }
             $zurueck = (int) $eintrag['zurueck'] === 1;
             $html .= '<li' . ($zurueck ? ' class="zurueck"' : '') . '>'
-                . '<span class="zeit">' . e(nb_uhrzeit((string) $eintrag['zeit'])) . '</span> ';
+                . '<span class="zeit">' . e(nb_schrittzeit((string) $eintrag['zeit'], (string) $eintrag['_tag']['datum'])) . '</span> ';
             if (isset($eintrag['sicherzahl'])) {
                 $r = $eintrag['sicherzahl'];
                 $html .= '<span class="was">Sichere Plätze von ' . (int) $r['von'] . ' auf ' . (int) $r['auf'] . ' geändert, '
@@ -398,7 +407,7 @@ final class Ansicht
             if ($zurueck) {
                 $html .= ' <span class="leise">zurückgenommen ('
                     . e(self::werText((string) $eintrag['zurueck_wer'])) . ', '
-                    . e(nb_uhrzeit((string) $eintrag['zurueck_zeit'])) . ')</span>'
+                    . e(nb_schrittzeit((string) $eintrag['zurueck_zeit'], (string) $eintrag['_tag']['datum'])) . ')</span>'
                     . $this->ipText($eintrag['zurueck_ip'] ?? null);
             } elseif ($darfZurueck($eintrag, $eintrag['_tag'])) {
                 $html .= $this->form(
@@ -454,7 +463,7 @@ final class Ansicht
     public const MAIL_BETREFF_SATZ = '„Notbetreuung“ und das Datum des roten Tages, zum Beispiel „Notbetreuung 08.12.2026“. '
         . 'Sind mehrere Tage auf einmal rot, steht der erste bis letzte Tag darin, zum Beispiel „Notbetreuung 08.12. bis 10.12.2026“.';
 
-    public const KI_SATZ = 'Beim Programmieren der App hat eine KI geholfen. Die App selbst nutzt keine KI. Nach außen schickt sie nur zweierlei: bei Rot eine kurze Mitteilung über Ntfy, wenn die Leitung das eingeschaltet hat, und eine Mail mit dem Link des Tages an die Verteiler der Kita, wenn die Leitung sie eingetragen hat. Darin stehen nur der Text der Leitung und der Link, nichts von dem, was du hier eingibst. An einen KI-Anbieter geht nichts.';
+    public const KI_SATZ = 'Beim Programmieren der App hat eine KI geholfen. Die App selbst nutzt keine KI. Nach außen schickt sie nur zweierlei: bei Rot eine kurze Mitteilung über Ntfy, wenn die Leitung das eingeschaltet hat, und eine Mail an die Verteiler der Kita, wenn die Leitung sie eingetragen hat. Darin stehen nur der Text der Leitung, Datum, Bereich und Abholzeit und in der Mail ein Link, nichts von dem, was du hier eingibst. An einen KI-Anbieter geht nichts.';
 
 
     /**
@@ -514,7 +523,7 @@ final class Ansicht
             . 'Das neue Kita-Jahr beginnt am ' . self::stichtag() . ': Dann löscht die App von selbst alles aus dem alten Kita-Jahr. '
             . 'Tage aus den letzten ' . $aufheben . ' Tagen löscht sie erst, wenn sie älter als ' . $aufheben . ' Tage sind. '
             . 'Danach bleiben je Kind nur der Zähler und das Datum des letzten Platzes. '
-            . 'Kommentare löscht die App schon nach ' . $aufheben . ' Tagen. '
+            . 'Kommentare löscht die App schon ' . $aufheben . ' Tage nach dem Tag, zu dem sie gehören. '
             . 'Verlässt ein Kind die Kita, löscht die Leitung es ganz. '
             . 'In den Sicherungen (siehe unten) kann Gelöschtes noch einige Tage liegen.';
     }
@@ -592,21 +601,21 @@ final class Ansicht
         ]);
 
         $inhalt .= self::abschnitt('Der Link des Tages', [
-            'Die Eltern-Seite öffnet sich nur mit dem geheimen Link, den die Leitung verschickt. Ein Link gilt für seinen Tag, der für morgen schon ab dem Vorabend; '
+            'Die Eltern-Seite öffnet sich nur mit dem geheimen Link, den die Leitung verschickt. Ein Link gilt für seinen Tag, der für morgen schon am Tag davor; '
             . 'sind mehrere Tage hintereinander rot, auch über ein Wochenende, gilt er bis zum letzten davon.',
             'Springt die Ampel auf Rot, schickt die App den Link per Mail an den Verteiler der Eltern, wenn die Leitung ihn eingetragen hat; das Team bekommt eine eigene Mail ohne diesen Link. '
-            . 'Die App kennt dafür nur die Adressen der Verteiler, nicht deine. In der Mail stehen der Text der Leitung, das Datum und der Link, sonst nichts.',
-            'Ohne Link zeigt die Adresse nur die Ampel: die Farbe für heute und für die nächsten Tage, die die Leitung schon gesetzt hat, und ihren Hinweis bei Gelb. '
-            . 'Die Farbe sieht jeder, der die Adresse kennt. Namen, Kinder, Plätze und Kommentare stehen dort nicht, und diese Seite setzt kein Cookie.',
+            . 'Die App kennt dafür nur die Adressen der Verteiler, nicht deine. In der Mail stehen der Text der Leitung, das Datum, der Bereich, die Abholzeit, wenn die Leitung eine eingetragen hat, und der Link, sonst nichts.',
+            'Ohne Link zeigt die Adresse nur die Ampel: die Farbe für heute und für die nächsten Tage, die die Leitung schon gesetzt hat, ihren Hinweis bei Gelb und bei Rot den Bereich und die Abholzeit. '
+            . 'Das sieht jeder, der die Adresse kennt. Namen, Kinder, Plätze und Kommentare stehen dort nicht, und diese Seite setzt kein Cookie.',
             'Hat die Leitung ein Eltern-Passwort eingeschaltet, fragt die Seite nach dem Link zusätzlich danach. Die Ampel ohne Link zeigt sie dann nur einem Gerät, '
             . 'auf dem das Passwort schon einmal eingegeben wurde; sonst ist die Seite ohne Link gesperrt.',
             'Gib den Link bitte nicht weiter: Wer ihn hat, sieht dasselbe wie du.',
         ]);
 
         $inhalt .= self::abschnitt('Wer was sieht', [[
-            'Jeder, der die Adresse kennt: die Farbe der Ampel und den Hinweis der Leitung bei Gelb, ohne Namen und ohne Zahlen.',
-            'Eltern mit dem Link: die Vornamen und Gruppen der Kinder, wer an einem Tag einen Platz hat, und die Kommentare. '
-            . 'Hat die Leitung die Namen versteckt, sehen Eltern nur die Zahlen und ihr eigenes Kind; an einem neuen Kommentar steht dann nur die Gruppe.',
+            'Jeder, der die Adresse kennt: die Farbe der Ampel, den Hinweis der Leitung bei Gelb und bei Rot den Bereich und die Abholzeit, ohne Namen und ohne Platzzahlen.',
+            'Eltern mit dem Link: die Vornamen und Gruppen der Kinder, wer an einem Tag einen Platz hat, bei einem ausgewählten Kind auch, ob es an einem roten Tag abwesend ist, und die Kommentare. '
+            . 'Hat die Leitung die Namen versteckt, sehen Eltern nur die Zahlen und ihr eigenes Kind, bei einem Tauschangebot auch Vorname und Gruppe des anderen Kindes; an einem neuen Kommentar steht dann nur die Gruppe.',
             'Das Team der Kita mit dem Team-Link der Leitung: für heute und den nächsten Werktag die Vornamen und Gruppen der Kinder mit Platz und die Abholzeit, '
             . 'auch wenn die Leitung die Namen für die Eltern versteckt hat. Ändern kann es dort nichts.',
             'Die Leitung: alles, auch jeden Schritt mit Uhrzeit und IP-Adresse.',
@@ -648,7 +657,7 @@ final class Ansicht
             [
                 'ein Tag mit allen Plätzen, Anmeldungen und Schritten, dazu die Abwesenheiten aus dieser Zeit, am ' . self::stichtag()
                 . ', wenn das neue Kita-Jahr beginnt, frühestens nach ' . $aufheben . ' Tagen,',
-                'Kommentare nach ' . $aufheben . ' Tagen,',
+                'ein Kommentar ' . $aufheben . ' Tage nach dem Tag, zu dem er gehört,',
                 'die IP-Adresse eines Schritts nach ' . $ipTage . ' Tagen,',
                 'falsche Versuche, die älter als ' . $versuche . ' Stunden sind, einmal am Tag,',
                 'ein gemerktes Gerät von Leitung oder Technik ' . Notbetreuung::GERAETE_TAGE . ' Tage nach seiner letzten Anmeldung,',
@@ -771,6 +780,7 @@ final class Ansicht
         }
         $vorgaben = implode(' und ', $plaetze);
         $art = $nb->vergabeArt();
+        $passwort = $nb->elternPasswortAn();
         return [
             // Seite „Tag“
             'datum' => ['Tag wählen', [
@@ -784,7 +794,9 @@ final class Ansicht
                 'Grün heißt: alles läuft normal.',
                 'Gelb schaltest du selbst ein, um die Eltern vorzuwarnen, gern mit einem kurzen Hinweis; es gilt nur für diesen Tag und geht danach von selbst aus.',
                 'Rot wird die Ampel von selbst, sobald du die Notbetreuung für ' . $bereiche . ' auslöst.',
-                'Die Farbe und deinen Hinweis bei Gelb sieht jeder, der die Adresse der App kennt, auch ohne Link; Namen und Plätze gibt es nur mit dem Link.',
+                ($passwort
+                    ? 'Die Farbe und deinen Hinweis bei Gelb sieht ohne Link nur, wer auf dem Gerät schon einmal das Eltern-Passwort eingegeben hat'
+                    : 'Die Farbe und deinen Hinweis bei Gelb sieht jeder, der die Adresse der App kennt, auch ohne Link') . '; Namen und Plätze gibt es nur mit dem Link.',
             ]],
             'bereich_neu' => ['{bereich} auslösen', [
                 'Hier löst du die Notbetreuung für {bereich} an diesem Tag aus, mit „Rot bis“ für mehrere Tage (ohne Samstag, Sonntag und schon rote Tage).',
@@ -803,8 +815,12 @@ final class Ansicht
                 'Steht „Morgen auch rot“ da, wird der nächste Werktag rot, freitags Montag.',
                 'Unter „Rot aufheben“ nimmst du Rot für diesen Tag zurück, auf Wunsch auch für spätere offene Tage; Liste und Verlauf sind dann weg.',
             ]],
+            'bereich_aus' => ['{bereich} an diesem Tag', [
+                'Für {bereich} ist an diesem Tag keine Notbetreuung ausgelöst; die Eltern sehen hier keine Liste.',
+                'Rot setzen geht nur ab heute, und heute nur bis zur Schließzeit um ' . $schluss . ' Uhr. Einen anderen Tag wählst du oben.',
+            ]],
             'bereich_zu' => ['{bereich} an diesem Tag', [
-                'Die Liste zeigt, welches Kind aus {bereich} an diesem Tag einen Platz hatte; die Eltern sehen denselben Stand.',
+                'Die Liste zeigt, welches Kind aus {bereich} an diesem Tag einen Platz hatte.',
                 'Der Tag ist gesperrt oder von selbst geschlossen und gezählt: die Eltern können nichts mehr ändern, jedes Kind mit Platz hat eins mehr auf seinem Zähler.',
                 'Was du jetzt noch änderst, zum Beispiel „Nicht erschienen“, wird beim Zählen sofort berücksichtigt.',
                 'Auch „Plätze“ kannst du noch senken, mit Warnung, wenn Kinder ihren Platz verlieren.',
@@ -832,11 +848,11 @@ final class Ansicht
                 . 'Sind mehrere Tage hintereinander rot (Samstag und Sonntag dazwischen unterbrechen das nicht), stehen an jedem dieser Tage alle Kommentare zusammen, jeder mit seinem Tag.',
                 'Eltern schreiben als „Eltern von …“ mit dem Vornamen ihres Kindes (bei versteckten Namen nur mit der Gruppe), deine als „Leitung“.',
                 'Mit „Löschen“ nimmst du einen Kommentar heraus, auch einen von einem anderen dieser roten Tage; das lässt sich nicht zurücknehmen.',
-                'Nach ' . Notbetreuung::AUFHEBEN_TAGE . ' Tagen löscht die App Kommentare von selbst.',
+                Notbetreuung::AUFHEBEN_TAGE . ' Tage nach seinem Tag löscht ihn die App.',
             ]],
 
             'eltern_link' => ['Link für die Eltern', [
-                'Die Eltern-Seite öffnet sich nur mit dem Link; ohne ihn zeigt die Adresse nur die Ampel, ohne Namen.',
+                'Die Eltern-Seite öffnet sich nur mit dem Link; ohne ihn zeigt die Adresse nur die Ampel, ohne Namen' . ($passwort ? ' (nur auf einem Gerät, auf dem schon einmal das Eltern-Passwort eingegeben wurde)' : '') . '.',
                 'Schick ihn den Eltern, den für morgen gern am Abend vorher; „Kopieren“ hilft beim Einfügen.',
                 'Er gilt bis 24 Uhr seines Tages, bei roten Tagen hintereinander (auch übers Wochenende) bis 24 Uhr des letzten, auch wenn du einzelne aufhebst; so lange kommt ein Gerät damit auch über die normale Adresse hinein.',
                 'Ist ein Link in falsche Hände geraten, nimm „Link erneuern“: der alte gilt sofort nicht mehr, und alle Eltern brauchen den neuen.',
@@ -881,7 +897,7 @@ final class Ansicht
                 'Ein Punkt heißt: das Kind ist an diesem Tag nicht da; ein Klick setzt oder entfernt ihn, gespeichert wird sofort.',
                 'Abwesende Kinder werden beim Auslösen übersprungen; ihr Zähler bleibt, wie er ist.',
                 'Ist die Notbetreuung für einen Tag schon ausgelöst (▲), ändert ein neuer Punkt die vergebenen Plätze nicht mehr.',
-                'Die Eltern sehen die Punkte nicht.',
+                'Die Eltern sehen die Tabelle nicht; ist ein Tag rot, steht bei „Mein Kind“ aber „abwesend“.',
             ]],
             'abwesend_hand' => ['Abwesenheit von Hand eintragen', [
                 'Hier trägst du eine Abwesenheit ohne die Tabelle ein, zum Beispiel für mehrere Wochen am Stück.',
@@ -897,7 +913,7 @@ final class Ansicht
             ]],
             'aushang' => ['Aushang', [
                 '„Aushang drucken“ öffnet ein Blatt für A4 mit dem Namen der Kita, einem QR-Code und der Adresse der App.',
-                'Häng es zum Beispiel an die Eingangstür: wer den Code mit dem Handy scannt, sieht die Ampel, ohne Namen und ohne Plätze.',
+                'Häng es zum Beispiel an die Eingangstür: wer den Code mit dem Handy scannt, sieht die Ampel, ohne Namen und ohne Plätze' . ($passwort ? ' (nur auf einem Gerät, auf dem schon einmal das Eltern-Passwort eingegeben wurde)' : '') . '.',
                 'Zum Anmelden brauchen die Eltern weiter den Link des Tages; der Code führt nie dorthin.',
                 'Der Code bleibt gültig, solange die Adresse der App gleich bleibt; du musst ihn also nur einmal drucken.',
             ]],
@@ -933,7 +949,7 @@ final class Ansicht
                 'Der Schalter wirkt sofort und unabhängig vom Eltern-Passwort.',
             ]],
             'titel' => ['Titel', [
-                'Der Titel steht als Überschrift und im Tab des Browsers auf allen Seiten, für Eltern, Team, Leitung und Technik.',
+                'Der Titel steht als Überschrift und im Tab des Browsers auf den Seiten für Eltern, Team, Leitung und Technik; bei „Datenschutz“ und „Impressum“ nur im Tab.',
                 'Leer lassen heißt „' . Notbetreuung::TITEL_VORGABE . '“; höchstens ' . Notbetreuung::TITEL_MAX . ' Zeichen, nur eine Zeile.',
                 'Der Betreff der Mail und die Sätze im Text ändern sich nicht.',
             ]],
@@ -1144,16 +1160,27 @@ final class Ansicht
         return $knopf . $fenster;
     }
 
+    /** Vor dem Auslösen: geht eine Mitteilung über Ntfy raus? Je Datum nur eine, auch wenn der zweite Bereich dazukommt. */
+    private function ntfyVorher(string $datum): string
+    {
+        if (!$this->nb->ntfyAn()) {
+            return '';
+        }
+        return ($this->nb->ntfyStandAm($datum)['stand'] ?? '') === 'gesendet'
+            ? ' Die Mitteilung über Ntfy ist für diesen Tag schon raus; nur mit „Rot bis“ geht noch eine für den ersten neuen Tag.'
+            : ' Die Mitteilung über Ntfy geht gleich mit raus.';
+    }
+
     /**
      * Der Knopf „… auslösen“ schickt nicht selbst ab: er öffnet ein Fenster der Seite
      * (Popover, ohne Skript) mit Warnhinweis und dem Feld für „rot“. Erst „Auslösen“
      * darin schickt das Formular ab; der Server prüft das Wort noch einmal.
      * Kennt ein Browser kein Popover, steht der Inhalt direkt im Formular.
      */
-    private function ausloesenFenster(string $bereich, string $name): string
+    private function ausloesenFenster(string $bereich, string $name, string $datum): string
     {
         $id = 'ausloesen-' . $bereich;
-        $ntfy = $this->nb->ntfyAn() ? ' Die Mitteilung über Ntfy geht gleich mit raus.' : '';
+        $ntfy = $this->ntfyVorher($datum);
         return '<button type="button" class="knopf" popovertarget="' . e($id) . '">' . e($name . ' auslösen') . '</button>'
             . '<div class="bestaetigen" id="' . e($id) . '" popover role="dialog" aria-labelledby="' . e($id) . '-titel">'
             . '<h3 class="bestaetigen-titel" id="' . e($id) . '-titel">' . e($name) . ' wirklich auslösen?</h3>'

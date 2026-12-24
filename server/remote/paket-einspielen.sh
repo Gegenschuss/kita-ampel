@@ -53,14 +53,17 @@ while [ $# -gt 0 ]; do
     --probe) PROBE=1 ;;
     --kita) KITA=1 ;;
     --app)
+      [ $# -ge 2 ] || abbruch "$1 braucht einen Wert."
       APP="${2:-}"
       shift
       ;;
     --paket)
+      [ $# -ge 2 ] || abbruch "$1 braucht einen Wert."
       PAKET="${2:-}"
       shift
       ;;
     --pruefsumme)
+      [ $# -ge 2 ] || abbruch "$1 braucht einen Wert."
       SUMME="${2:-}"
       shift
       ;;
@@ -123,7 +126,9 @@ fi
 # Ab hier zählt nur eine Kopie, die niemand sonst ändern kann (der Ordner des Pakets kann
 # einem anderen Benutzer gehören, der die Datei zwischen Prüfung und Auspacken tauschen könnte).
 KOPIE="$(mktemp -d)"
-cp -- "$PAKET_PFAD" "$KOPIE/paket.tar.gz" || abbruch "Das Paket lässt sich nicht lesen: $PAKET_PFAD"
+# -P: einem Link, der erst nach der Prüfung oben dorthin kam, folgt cp nicht.
+cp -P -- "$PAKET_PFAD" "$KOPIE/paket.tar.gz" || abbruch "Das Paket lässt sich nicht lesen: $PAKET_PFAD"
+[ -f "$KOPIE/paket.tar.gz" ] && [ ! -L "$KOPIE/paket.tar.gz" ] || abbruch "Das Paket ist keine gewöhnliche Datei. Es wurde nichts eingespielt."
 ist="$(pruefsumme "$KOPIE/paket.tar.gz")"
 [ "$ist" = "$SUMME" ] || abbruch "Das Paket ist nicht vollständig angekommen (Prüfsumme $ist statt $SUMME). Es wurde nichts eingespielt."
 sag "  Paket vollständig (SHA-256 stimmt)"
@@ -137,10 +142,21 @@ tar -tvzf "$KOPIE/paket.tar.gz" 2>/dev/null | cut -c1 >"$KOPIE/arten" || abbruch
 if grep -vqE '^[-d]$' "$KOPIE/arten"; then
   abbruch "Das Paket enthält Links oder Sonderdateien. Es wurde nichts eingespielt."
 fi
+# Nur gewöhnliche Rechte (rwx): Der Code braucht keine anderen.
+tar -tvzf "$KOPIE/paket.tar.gz" 2>/dev/null | cut -c2-10 >"$KOPIE/rechte" || abbruch "Das Paket lässt sich nicht lesen. Es wurde nichts eingespielt."
+if grep -vqE '^[-rwx]{9}$' "$KOPIE/rechte"; then
+  abbruch "Das Paket enthält Einträge mit Sonderrechten. Es wurde nichts eingespielt."
+fi
 if grep -qE '^/|(^|/)\.\.(/|$)|[[:cntrl:]]' "$KOPIE/namen"; then
   abbruch "Das Paket enthält Pfade außerhalb des Zielordners (absolut oder mit \"..\"). Es wurde nichts eingespielt."
 fi
 sag "  Einträge geprüft: nur Ordner und Dateien, alle innerhalb des Pakets"
+
+# Immer nur ein Lauf je App (flock gibt es auf dem Mac der Tests nicht).
+if command -v flock >/dev/null 2>&1; then
+  exec 9<"$BASIS"
+  flock -n 9 || abbruch "Gerade läuft schon ein Einspielen für \"$APP\". Es wurde nichts eingespielt."
+fi
 
 # ---------------------------------------------------------------------------
 schritt "Datenbank sichern"

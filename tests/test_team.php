@@ -312,7 +312,7 @@ test('Durch die Seiten: Leitung legt an und ersetzt; falscher und alter Schlüss
     enthaelt('Setze bitte das Häkchen, wenn du den Team-Link ersetzen willst.', $seite['text']);
     gleich($eins, $app->nb()->teamLink());
     // Ohne Anmeldung oder Formular-Schutz: nichts geändert.
-    $app->anfrage('fremd', 'POST', '/admin', ['aktion' => 'team_link', 'seite' => 'einstellungen', 'sicher' => '1']);
+    $app->anfrage('fremd', 'POST', '/admin', ['aktion' => 'team_link', 'seite' => 'einstellungen', 'sicher' => '1', 'schutz' => $app->schutz('fremd', '/admin')]);
     $app->anfrage('l', 'POST', '/admin', ['aktion' => 'team_link', 'seite' => 'einstellungen', 'sicher' => '1', 'schutz' => 'falsch']);
     gleich($eins, $app->nb()->teamLink(), 'ohne Anmeldung und Schutz unverändert');
 

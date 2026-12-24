@@ -29,11 +29,13 @@ test('Titel: Vorgabe, Speichern, leer = Vorgabe, zu lang und mehrzeilig abgelehn
     gleich('Notbetreuung', $nb->titel(), 'leer = Vorgabe');
 });
 
-test('Titel: Überschrift und Tab auf Eltern-, Team-, Leitung-, Datenschutz- und Impressum-Seite, escaped', function (): void {
+test('Titel: Überschrift und Tab auf Eltern-, Team- und Leitung-Seite, bei Datenschutz und Impressum nur im Tab, escaped', function (): void {
     $nb = new Notbetreuung(nb_db_oeffnen(':memory:'));
     $nb->setzeTitel('Kita <b>Sonne</b>');
     $a = titelAnsicht($nb);
     $seiten = [
+        'eltern' => [$a->eltern('/', '2026-12-02', '2026-12-02', [], [], null), '<h1>Kita &lt;b&gt;Sonne&lt;/b&gt;</h1>', '<title>Kita &lt;b&gt;Sonne&lt;/b&gt;</title>'],
+        'offene Ampel' => [$a->elternOffen('2026-12-02', '2026-12-02', []), '<h1>Kita &lt;b&gt;Sonne&lt;/b&gt;</h1>', '<title>Kita &lt;b&gt;Sonne&lt;/b&gt;</title>'],
         'team' => [$a->team(), '<h1>Kita &lt;b&gt;Sonne&lt;/b&gt; · Team</h1>', '<title>Team · Kita &lt;b&gt;Sonne&lt;/b&gt;</title>'],
         'datenschutz' => [$a->datenschutz(), '', '<title>Datenschutz · Kita &lt;b&gt;Sonne&lt;/b&gt;</title>'],
         'impressum' => [$a->impressum(), '', '<title>Impressum · Kita &lt;b&gt;Sonne&lt;/b&gt;</title>'],
@@ -60,5 +62,5 @@ test('Titel: ohne eigenen Titel bleibt „Notbetreuung“, der Mail-Betreff änd
     gleich(true, str_contains($team, '<h1>Notbetreuung · Team</h1>'));
     gleich(true, str_contains($team, '<title>Team · Notbetreuung</title>'));
     $nb->setzeTitel('Kita Sonne');
-    gleich('Notbetreuung ', substr(Mail::BETREFF, 0, 13), 'Betreff fest');
+    gleich('Notbetreuung 02.12.2026', $nb->mailEntwurf('2026-12-02', '')['betreff'], 'Betreff fest');
 });

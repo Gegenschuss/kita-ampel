@@ -147,7 +147,7 @@ test('Seiten: 40 Fehlversuche von acht fremden IPs; eine neunte IP meldet sich a
 
 // ------------------------------------------------------------ Tages-Link
 
-test('Tages-Link: nach 29 falschen Links öffnet der richtige noch; nach 30 nicht; eine andere IP kommt hinein; nach 15 Minuten wieder frei', function (): void {
+test('Tages-Link: nach 30 falschen Links sind weitere falsche gebremst; eine andere IP kommt hinein; nach 15 Minuten wieder frei', function (): void {
     $nb = neueApp();
     $zeit = 1_800_000_000;
     gleich(30, Notbetreuung::LINK_VERSUCHE, 'Die Zahl ist 30');
@@ -304,7 +304,7 @@ test('Seiten: der 21. Kommentar einer IP wird freundlich abgelehnt; eine andere 
     $app->ip = '203.0.113.80';
     $app->schicken('e', '/?tag=' . $datum, ['aktion' => 'wahl', 'datum' => $datum, 'kinder' => [(string) $kind]]);
     $seite = $app->schicken('e', '/?tag=' . $datum, ['aktion' => 'kommentar', 'datum' => $datum, 'text' => 'Der zwanzigste.']);
-    enthaelt('Dein Kommentar steht jetzt unter der Liste', $seite['text'], 'Der 20. geht');
+    enthaelt('Dein Kommentar steht jetzt bei den Kommentaren', $seite['text'], 'Der 20. geht');
     $seite = $app->schicken('e', '/?tag=' . $datum, ['aktion' => 'kommentar', 'datum' => $datum, 'text' => 'Der einundzwanzigste.']);
     enthaelt(BREMSE_IP_VOLL, $seite['text'], 'Der 21. wird abgelehnt');
     enthaeltNicht('Der einundzwanzigste.', $seite['text']);
@@ -312,11 +312,11 @@ test('Seiten: der 21. Kommentar einer IP wird freundlich abgelehnt; eine andere 
     $app->ip = '192.0.2.81';
     $app->schicken('f', '/?tag=' . $datum, ['aktion' => 'wahl', 'datum' => $datum, 'kinder' => [(string) $kind]]);
     $seite = $app->schicken('f', '/?tag=' . $datum, ['aktion' => 'kommentar', 'datum' => $datum, 'text' => 'Von woanders.']);
-    enthaelt('Dein Kommentar steht jetzt unter der Liste', $seite['text'], 'Eine andere IP schreibt');
+    enthaelt('Dein Kommentar steht jetzt bei den Kommentaren', $seite['text'], 'Eine andere IP schreibt');
 
     $app->ip = '203.0.113.80';
     $seite = $app->schicken('l', '/admin?seite=tag&datum=' . $datum, ['aktion' => 'kommentar', 'seite' => 'tag', 'datum' => $datum, 'text' => 'Leitung schreibt.']);
-    enthaelt('Dein Kommentar steht jetzt unter der Liste', $seite['text'], 'Die Leitung schreibt, auch von derselben IP');
+    enthaelt('Dein Kommentar steht jetzt bei den Kommentaren', $seite['text'], 'Die Leitung schreibt, auch von derselben IP');
 });
 
 // ------------------------------------------------------------ Datenbank

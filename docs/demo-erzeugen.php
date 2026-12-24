@@ -91,7 +91,7 @@ const DEMO_PROBIER_MAL = [
     'eltern' => [
         'Tipp oben auf einen Tag: Rot, Gelb oder Grün.',
         'Gib den Platz deines Kindes ab, gib ihn weiter oder biete einen Tausch an.',
-        'Lies unten „So geht’s“ und wie die Mitteilung bei Rot aufs Handy kommt.',
+        'Lies unten „So geht’s“ und die „Fragen und Antworten“.',
     ],
     'leitung' => [
         'Schau dir den Tag an: wer einen Platz hat und wer abgegeben hat.',
@@ -234,6 +234,9 @@ function demoSeiten(string $temp): array
     $nb->setzeAdresse(DEMO_ADRESSE);
     $nb->setzeMailServer('smtp.example.org', '587', 'starttls', 'leitung@example.org', '', false, $uhr('2026-12-01 09:00'));
     $nb->setzeMailLeitung('Kita Beispiel', 'leitung@example.org', 'eltern@example.org', 'team@example.org', Mail::TEXT_VORGABE, Mail::ABBINDER_VORGABE, $uhr('2026-12-01 09:05'));
+    // Der Team-Link: wie in der App angelegt (am Freitag davor), dann durch den festen ersetzt.
+    $nb->teamLinkNeu($uhr('2026-12-04 16:00'));
+    $nb->setze('team_link', DEMO_TEAM_LINK);
     $nb->zeitraumAusloesen('2026-12-07', '2026-12-09', 'U3', 8, $uhr('2026-12-07 07:00'));
     $nb->ausloesen('2026-12-07', 'UE3', 12, $uhr('2026-12-07 07:00'), null, true, '15:00');
     $nb->abholzeitAendern((int) ((array) $nb->tag('2026-12-07', 'U3'))['id'], '14:00');
@@ -261,10 +264,6 @@ function demoSeiten(string $temp): array
 
     // Die Links für die Eltern: wie in der App angelegt, dann durch feste ersetzt.
     demoElternLinks($pdo, $nb, [$heute, nb_tag_weiter($heute, 1)], $jetzt);
-
-    // Der Team-Link: wie in der App angelegt (am Freitag davor), dann durch den festen ersetzt.
-    $nb->teamLinkNeu($uhr('2026-12-04 16:00'));
-    $nb->setze('team_link', DEMO_TEAM_LINK);
 
     // 3. Die Seiten, wie Web sie ausgibt, mit fester Uhr und festem Formular-Schutz.
     $ansicht = new Ansicht($nb, $jetzt, str_repeat('0', 64));
@@ -581,6 +580,7 @@ function demoLeiste(string $name): string
     $html = '<nav class="demo-hinweis" aria-label="Seiten der Demo" style="background:#222;color:#fff;padding:.5em 1em;'
         . 'font:14px/1.5 system-ui,sans-serif;display:flex;flex-wrap:wrap;align-items:baseline;gap:.3em 1.2em">'
         . '<strong>' . e(DEMO_HINWEIS) . '</strong>';
+    // outline-color: der dunkle Rahmen für die Tastatur aus app.css wäre auf der schwarzen Leiste nicht zu sehen.
     $teil = demoTeil($name);
     $gruppen = $teil !== null ? DEMO_LEISTE[$teil] : [['', array_column(DEMO_TEILE, 1, 0)]];
     foreach ($gruppen as [$gruppe, $links]) {
@@ -588,7 +588,7 @@ function demoLeiste(string $name): string
         foreach ($links as $text => $datei) {
             $aktuell = $datei === $name ? 'page' : ($datei === 'leitung-tag.html' && strpos($name, 'leitung-tag-') === 0 ? 'true' : '');
             $teile[] = '<a href="' . e($datei) . '"'
-                . ($aktuell !== '' ? ' aria-current="' . $aktuell . '" style="color:#fff;font-weight:700;text-decoration-thickness:2px"' : ' style="color:#fff"')
+                . ($aktuell !== '' ? ' aria-current="' . $aktuell . '" style="color:#fff;outline-color:#fff;font-weight:700;text-decoration-thickness:2px"' : ' style="color:#fff;outline-color:#fff"')
                 . '>' . e($text) . '</a>';
         }
         $html .= '<span style="border-left:2px solid #888;padding-left:.7em">'
@@ -596,7 +596,7 @@ function demoLeiste(string $name): string
     }
     if ($teil !== null) {
         [$andere] = array_values(array_diff(array_keys(DEMO_TEILE), [$teil]));
-        $html .= '<span style="margin-left:auto;font-size:.85em"><a href="' . DEMO_TEILE[$andere][1] . '" style="color:#fff">'
+        $html .= '<span style="margin-left:auto;font-size:.85em"><a href="' . DEMO_TEILE[$andere][1] . '" style="color:#fff;outline-color:#fff">'
             . e('Zur ' . DEMO_TEILE[$andere][0] . ' →') . '</a></span>';
     }
     return $html . '</nav>';

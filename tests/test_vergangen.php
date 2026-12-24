@@ -142,7 +142,7 @@ test('Seiten: „Rot setzen“ für gestern über das Formular der Leitung wird 
     }
     $cgi = seitenCgi();
     if ($cgi === null) {
-        return; // ohne php-cgi: wie test_seiten übersprungen
+        uebersprungen('php-cgi fehlt');
     }
     $app = new SeitenApp($cgi);
     $gestern = (new DateTimeImmutable('now', new DateTimeZone('Europe/Berlin')))->modify('-1 day')->format('Y-m-d');

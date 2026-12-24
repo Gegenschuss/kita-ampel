@@ -4,7 +4,7 @@
 // 1. Im Anmelden (Losen, Der Reihe nach) darf nur direkt wieder nehmen, wessen letzter
 //    Schritt ein „Platz abgeben“ war. Wer weitergegeben hat, meldet sich an wie alle.
 //    Bei „Sofort“ bleibt alles, wie es ist.
-// 2. Beim Auslösen zählen die Plätze früherer, noch nicht gezählter Tage vorläufig mit,
+// 2. Beim Auslösen zählen die Plätze anderer, noch nicht gezählter Tage vorläufig mit,
 //    nur für die Reihenfolge; die gespeicherten Zähler bleiben. Ein Hinweis auf der Karte.
 // 3. „Kind ändern“ und Import: den Zähler führt die App allein. Das Formular zeigt ihn nur,
 //    der Server und der Import überlesen einen mitgeschickten Zähler.
@@ -385,7 +385,7 @@ test('Vorläufig zählt nur ein Platz, der gerade belegt ist; ein gezählter Tag
     gleich([], array_values(array_diff($ohneSpaet, mitPlatz($nb2, $frueh, 'sicher'))), 'Der spätere Tag rechnet beim früheren mit: wer dort keinen Platz hat, ist vorn');
 });
 
-test('Karte zum Auslösen: der Hinweis steht nur da, wenn ein früherer Tag noch nicht gezählt ist', function (): void {
+test('Karte zum Auslösen: der Hinweis steht nur da, wenn ein anderer roter Tag noch nicht gezählt ist', function (): void {
     $nb = neueApp();
     beispielKinder($nb, 6, 6, 4);
     $jetzt = zeit('2026-12-07 20:00');
@@ -474,7 +474,7 @@ test('Seiten: Import mit Spalte Zähler sagt, dass sie nicht übernommen wurde; 
     }
     $mit = $app->schicken('l', '/admin?seite=kinder', ['aktion' => 'import', 'seite' => 'kinder',
         'liste' => "U3;Eulen;Ulme;;A;0\nU3;Eulen;Ahorn;;A;50\n"]);
-    lkHat('1 Kinder neu, 1 schon vorhanden', $mit['text']);
+    lkHat('1 Kind neu, 1 schon vorhanden', $mit['text']);
     lkHat($satz, $mit['text'], 'Mit Spalte Zähler');
     $zaehler = [];
     foreach ($app->nb()->kinder('U3') as $kind) {

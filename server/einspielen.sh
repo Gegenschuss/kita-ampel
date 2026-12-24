@@ -42,18 +42,22 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --probe) PROBE=1 ;;
     --agent)
+      [ -n "${2:-}" ] || abbruch "$1 braucht einen Wert."
       AGENT_NAME="${2:-}"
       shift
       ;;
     --app)
+      [ -n "${2:-}" ] || abbruch "$1 braucht einen Wert."
       APP_ANGABE="${2:-}"
       shift
       ;;
     --domain)
+      [ -n "${2:-}" ] || abbruch "$1 braucht einen Wert."
       DOMAIN_ANGABE="${2:-}"
       shift
       ;;
     --webroot)
+      [ -n "${2:-}" ] || abbruch "$1 braucht einen Wert."
       WEBROOT_ANGABE="${2:-}"
       shift
       ;;
@@ -62,10 +66,12 @@ while [ $# -gt 0 ]; do
     --betrieb) BETRIEB=1 ;;
     --ohne-zertifikat) OHNE_ZERTIFIKAT=1 ;;
     --zweig)
+      [ -n "${2:-}" ] || abbruch "$1 braucht einen Wert."
       ZWEIG_ANGABE="${2:-}"
       shift
       ;;
     --ziel)
+      [ -n "${2:-}" ] || abbruch "$1 braucht einen Wert."
       ZIEL_DATEI="${2:-}"
       shift
       ;;
@@ -132,7 +138,10 @@ KITA_PAKET=""
 # Nur über agent_server.py: der Ordner mit dem Inhalt des Pakets und die Paket-Datei im Projekt.
 INHALT=""
 PAKET_DATEI=""
+# 1, solange das Paket am Server liegen kann (ab dem Hochladen bis zum Ende des Skripts dort).
+AM_SERVER=0
 aufraeumen() {
+  [ "$AM_SERVER" = 0 ] || agent_server -- rm -f -- "$SERVER_PAKET" </dev/null >/dev/null 2>&1 || true
   rm -rf "$PAKET" ${KITA_PAKET:+"$KITA_PAKET"} ${INHALT:+"$INHALT"}
   if [ -n "$PAKET_DATEI" ]; then
     rm -f "$PAKET_DATEI"
@@ -189,7 +198,8 @@ if [ -d "$KITA_QUELLE" ]; then
   KITA_PAKET="$(mktemp -d "${TMPDIR:-/tmp}/einspielen-kita.XXXXXX")"
   kita_bereitlegen "$KITA_PAKET"
   KITA_OPT=(-rtp --delete)
-  [ "$PROBE" = 1 ] && KITA_OPT=("${KITA_OPT[@]}" --dry-run -v)
+  # --checksum: verglichen wird der Inhalt, denn jede Datei im Paket trägt eine neue Zeit.
+  [ "$PROBE" = 1 ] && KITA_OPT=("${KITA_OPT[@]}" --dry-run -v --checksum)
   rsync "${KITA_OPT[@]}" -e "ssh ${SSH_OPT[*]}" "$KITA_PAKET/" "$SERVER:$KITA_ZIEL" ||
     abbruch "Der Ordner der Kita ließ sich nicht übertragen. Der Code ist unverändert; die Sicherung liegt auf dem Server unter /var/backups/apps/$APP/."
 else
@@ -208,7 +218,7 @@ schritt "Übertragen nach $SERVER:$ZIEL_ORDNER"
 # sie dort (--delete-excluded).
 RSYNC_OPT=(-rlptz --delay-updates --delete-after --delete-excluded)
 for muster in "${AUSSCHLUESSE[@]}"; do RSYNC_OPT=("${RSYNC_OPT[@]}" --exclude "$muster"); done
-[ "$PROBE" = 1 ] && RSYNC_OPT=("${RSYNC_OPT[@]}" --dry-run -v)
+[ "$PROBE" = 1 ] && RSYNC_OPT=("${RSYNC_OPT[@]}" --dry-run -v --checksum)
 
 rsync "${RSYNC_OPT[@]}" -e "ssh ${SSH_OPT[*]}" "$PAKET/" "$SERVER:$ZIEL_ORDNER" ||
   abbruch "Die Übertragung ist fehlgeschlagen. Die Datenbank ist unberührt; die Sicherung liegt auf dem Server unter /var/backups/apps/$APP/."
@@ -280,13 +290,15 @@ if [ "$NUR_PAKET" = 1 ]; then
   probe_angabe=""
   [ "$PROBE" = 1 ] && probe_angabe=" --probe"
   schritt "Die Schritte mit agent_server.py (im Projektordner $REPO)"
-  sag "  agent_server.py $AGENT_NAME put ${PAKET_DATEI_BLEIBT#"$REPO"/} $SERVER_PAKET"
+  # Der Probelauf braucht am Server kein Paket: hochgeladen bliebe es dort liegen.
+  [ "$PROBE" = 1 ] || sag "  agent_server.py $AGENT_NAME put ${PAKET_DATEI_BLEIBT#"$REPO"/} $SERVER_PAKET"
   if [ "$BETRIEB" = 1 ]; then
     sag "  agent_server.py $AGENT_NAME -- sudo -n $HELFER --app $APP --paket $SERVER_PAKET --pruefsumme $SUMME${kita_angabe:+ $kita_angabe}$probe_angabe"
   else
     sag "  agent_server.py $AGENT_NAME -- bash -s -- --app $APP --paket $SERVER_PAKET --pruefsumme $SUMME${kita_angabe:+ $kita_angabe}$probe_angabe < server/remote/$(basename "$SKRIPT")"
   fi
-  sag "  server/einspielen.sh --agent $AGENT_NAME --app $APP --domain $DOMAIN --webroot $WEBROOT --nur-pruefen$zert_angabe"
+  [ "$PROBE" = 1 ] || sag "  nur wenn dieser Schritt scheitert: agent_server.py $AGENT_NAME -- rm -f -- $SERVER_PAKET"
+  sag "  server/einspielen.sh --agent $AGENT_NAME --app $APP --domain $DOMAIN --webroot $WEBROOT --zweig $ZWEIG --nur-pruefen$zert_angabe"
   sag "  rm -f ${PAKET_DATEI_BLEIBT#"$REPO"/}"
   exit 0
 fi
@@ -315,9 +327,10 @@ fi
 # ---------------------------------------------------------------------------
 schritt "Paket hochladen ($AGENT_NAME)"
 
+# Ab hier räumt aufraeumen() auch am Server auf: nach jedem Fehler und wenn das Skript beendet wird. Ein halbes
+# Paket bleibt so nicht liegen, auch nicht, wenn der Helfer vor paket-einspielen.sh abbricht.
+AM_SERVER=1
 if ! agent_server put "$PAKET_DATEI" "$SERVER_PAKET" </dev/null; then
-  # Ein halbes Paket bleibt nicht liegen.
-  agent_server -- rm -f -- "$SERVER_PAKET" </dev/null >/dev/null 2>&1 || true
   abbruch "Das Hochladen ist fehlgeschlagen. Am Server wurde nichts geändert (keine Sicherung, kein Code)."
 fi
 
@@ -331,10 +344,11 @@ if [ "$BETRIEB" = 1 ]; then
 else
   agent_server -- bash -s -- --app "$APP" --paket "$SERVER_PAKET" --pruefsumme "$SUMME" $kita_angabe <"$SKRIPT" || rc=$?
 fi
+[ "$rc" != 0 ] || AM_SERVER=0
 case "$rc" in
   0) ;;
   3) abbruch "Die Sicherung ist fehlgeschlagen. Es wurde nichts übertragen." ;;
-  *) abbruch "Das Einspielen auf dem Server ist fehlgeschlagen (Meldung oben, Code $rc). Die Datenbank ist unberührt; die Sicherung liegt auf dem Server unter /var/backups/apps/$APP/." ;;
+  *) abbruch "Das Einspielen auf dem Server ist fehlgeschlagen (Meldung oben, Code $rc). Die Datenbank ist unberührt; steht oben „gesichert“, liegt die Sicherung auf dem Server unter /var/backups/apps/$APP/." ;;
 esac
 }
 
@@ -347,6 +361,10 @@ fi
 # ---------------------------------------------------------------------------
 schritt "Prüfen: antwortet $ADRESSE/ ?"
 
+# Mit --nur-pruefen weiß das Skript nicht, was am Server läuft: Dann nennt es keinen Stand.
+UEBERTRAGEN="Stand $STAND ist übertragen; steht oben „gesichert“, liegt die Datenbank-Sicherung unter /var/backups/apps/$APP/."
+[ "$NUR_PRUEFEN" = 0 ] || UEBERTRAGEN="Welcher Stand am Server läuft, ist damit nicht geprüft."
+
 # 403 zählt nicht als Erfolg: So antwortet Apache auch, wenn er den Code nicht lesen darf.
 code="$(curl -sS -o /dev/null -m 20 -w '%{http_code}' "$ADRESSE/" || true)"
 case "$code" in
@@ -356,13 +374,13 @@ case "$code" in
   000 | "")
     if [ "$OHNE_ZERTIFIKAT" = 1 ]; then
       # Ohne Zertifikat: Die Adresse zeigt nicht auf den Server, oder dort gibt es die Seite der App nicht.
-      abbruch "Die Seite antwortet nicht (keine Antwort über HTTP). Zeigt die Adresse auf den Server, und ist die App dort angelegt (server/einrichten.sh --ohne-zertifikat)? Stand $STAND ist übertragen; die Datenbank-Sicherung liegt unter /var/backups/apps/$APP/."
+      abbruch "Die Seite antwortet nicht (keine Antwort über HTTP). Zeigt die Adresse auf den Server, und ist die App dort angelegt (server/einrichten.sh --ohne-zertifikat)? $UEBERTRAGEN"
     fi
     # Meist fehlt noch das HTTPS-Zertifikat (beim ersten Mal) oder die Adresse zeigt nicht auf den Server.
-    abbruch "Die Seite antwortet nicht (keine Antwort über HTTPS). Fehlt noch das HTTPS-Zertifikat, gilt es nach dem Neuladen von Apache (auf dem Server: systemctl reload apache2, sonst nachts von selbst). Stand $STAND ist übertragen; die Datenbank-Sicherung liegt unter /var/backups/apps/$APP/."
+    abbruch "Die Seite antwortet nicht (keine Antwort über HTTPS). Fehlt noch das HTTPS-Zertifikat, gilt es nach dem Neuladen von Apache (auf dem Server: systemctl reload apache2, sonst nachts von selbst). $UEBERTRAGEN"
     ;;
   *)
-    abbruch "Die Seite antwortet nicht richtig (Antwort: ${code:-keine}). Stand $STAND ist übertragen; die Datenbank-Sicherung liegt unter /var/backups/apps/$APP/."
+    abbruch "Die Seite antwortet nicht richtig (Antwort: ${code:-keine}). $UEBERTRAGEN"
     ;;
 esac
 
@@ -371,14 +389,18 @@ esac
 if [ -f "$PAKET/$WEBROOT/robots.txt" ]; then
   code="$(curl -sS -o /dev/null -m 20 -w '%{http_code}' "$ADRESSE/robots.txt" || true)"
   if [ "$code" != 200 ] && [ "$OHNE_ZERTIFIKAT" = 1 ] && [ "${code#30}" != "$code" ]; then
-    abbruch "$ADRESSE/robots.txt leitet um (Antwort: $code). Vermutlich hat die App am Server noch die Seite mit HTTPS; server/einrichten.sh --nur-app --ohne-zertifikat schreibt sie nur für HTTP. Stand $STAND ist übertragen; die Datenbank-Sicherung liegt unter /var/backups/apps/$APP/."
+    abbruch "$ADRESSE/robots.txt leitet um (Antwort: $code). Vermutlich hat die App am Server noch die Seite mit HTTPS; server/einrichten.sh --nur-app --ohne-zertifikat schreibt sie nur für HTTP. $UEBERTRAGEN"
   fi
   [ "$code" = 200 ] ||
-    abbruch "$ADRESSE/robots.txt antwortet nicht mit 200 (Antwort: ${code:-keine}). Vermutlich darf der Webserver den Code nicht lesen (Rechte unter $ZIEL_ORDNER prüfen). Stand $STAND ist übertragen; die Datenbank-Sicherung liegt unter /var/backups/apps/$APP/."
+    abbruch "$ADRESSE/robots.txt antwortet nicht mit 200 (Antwort: ${code:-keine}). Vermutlich darf der Webserver den Code nicht lesen (Rechte unter $ZIEL_ORDNER prüfen). $UEBERTRAGEN"
   sag "  Antwort 200 für /robots.txt: Der Webserver kann den Code lesen."
 fi
 
 schritt "Erledigt"
-sag "Stand $STAND läuft auf $ADRESSE/"
+if [ "$NUR_PRUEFEN" = 1 ]; then
+  sag "$ADRESSE/ antwortet. $UEBERTRAGEN Er steht in der App unter /technik."
+else
+  sag "Stand $STAND läuft auf $ADRESSE/"
+fi
 [ "$OHNE_ZERTIFIKAT" = 1 ] && warne_ohne_zertifikat
 exit 0

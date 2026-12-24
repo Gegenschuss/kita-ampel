@@ -5,6 +5,18 @@
 
 declare(strict_types=1);
 
+test('Alle Testdateien zusammen geladen: kein Name einer Funktion oder Konstante doppelt (sonst bricht der ganze Lauf ab)', function (): void {
+    $wo = [];
+    foreach (glob(__DIR__ . '/*.php') ?: [] as $datei) {
+        preg_match_all('/^(?:(function)\s+&?(\w+)\s*\(|const\s+(\w+)\s*=|(?:final\s+|abstract\s+)?class\s+(\w+))/m', (string) file_get_contents($datei), $m, PREG_SET_ORDER);
+        foreach ($m as $fund) {
+            $wo[($fund[1] ?? '') . ' ' . end($fund)][] = basename($datei);
+        }
+    }
+    wahr(count($wo) > 100, 'Es werden Namen gefunden: ' . count($wo));
+    gleich([], array_filter($wo, static fn (array $dateien): bool => count($dateien) > 1));
+});
+
 test('Ohne php-cgi: die Seitentests zählen als übersprungen, mit Grund und Zahl; die anderen laufen', function (): void {
     if (getenv('NB_TEST_OHNE_CGI') === '1') {
         return; // nicht in sich selbst

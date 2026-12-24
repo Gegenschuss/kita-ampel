@@ -320,7 +320,7 @@ echo "\n" . $gut . ' bestanden, ' . $schlecht . ' fehlgeschlagen'
 foreach ($uebersprungen as $grund => $zahl) {
     echo 'Übersprungen, ' . $grund . ': ' . $zahl . ($zahl === 1 ? ' Test' : ' Tests') . " (nicht geprüft)\n";
 }
-if ($gut + $schlecht === 0) {
+if ($gut + $schlecht + $zahlUebersprungen === 0) {
     echo "Keine Tests gefunden.\n";
     exit(1);
 }

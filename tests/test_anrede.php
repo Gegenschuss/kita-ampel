@@ -71,10 +71,10 @@ function anredeElternSeite(string $html, string $farbe): void
     anredeDuzt(implode(' ', $antworten[1]), 'Antworten in „Fragen und Antworten“ bei ' . $farbe);
 }
 
-test('Kein Text im Code spricht förmlich an (Ansicht, Web, Notbetreuung, kalender.js)', function (): void {
+test('Kein Text im Code spricht förmlich an (alles in src/, kalender.js)', function (): void {
     $wurzel = dirname(__DIR__);
     $funde = [];
-    foreach (['src/Ansicht.php', 'src/AnsichtEltern.php', 'src/AnsichtAdmin.php', 'src/AnsichtTechnik.php', 'src/Web.php', 'src/Notbetreuung.php', 'src/NotbetreuungAbholzeit.php', 'src/NotbetreuungAusloesen.php', 'src/NotbetreuungTauschen.php', 'src/NotbetreuungElternLink.php', 'src/NotbetreuungBenachrichtigung.php'] as $datei) {
+    foreach (array_map(static fn (string $d): string => 'src/' . basename($d), glob($wurzel . '/src/*.php') ?: []) as $datei) {
         // Nur Zeichenketten, keine Kommentare.
         foreach (token_get_all((string) file_get_contents($wurzel . '/' . $datei)) as $stueck) {
             if (is_array($stueck) && in_array($stueck[0], [T_CONSTANT_ENCAPSED_STRING, T_ENCAPSED_AND_WHITESPACE, T_INLINE_HTML], true)
@@ -194,6 +194,6 @@ test('Seiten der Leitung und die Anmeldung sprechen nie förmlich an', function 
     }
     // Wo die Seite der Leitung jemanden anspricht, duzt sie.
     anredeDuzt($seiten['Tag gesperrt'], 'Tag gesperrt');
-    anredeDuzt($seiten['Auslösen ohne Häkchen'], 'Meldung ohne Häkchen');
+    anredeDuzt(anredeStueck($seiten['Auslösen ohne Häkchen'], '<p class="meldung', '</p>', 'Meldung ohne Häkchen'), 'Meldung ohne Häkchen');
     anredeDuzt($seiten['kalender mit Kindern'], 'Kalender');
 });

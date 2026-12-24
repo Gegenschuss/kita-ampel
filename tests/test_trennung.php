@@ -9,7 +9,7 @@
 // - einem der verbotenen Wörter: dem Namen der Kita und den Wörtern aus der
 //   Liste woerter.txt im echten Ordner der Kita (eine Zeile je Wort).
 //   Genau eine Ausnahme: der volle Name, wer die App gebaut hat (NB_GEBAUT_VON in
-//   src/kern.php), wird vor der Suche aus dem Text genommen.
+//   tests/run.php), wird vor der Suche aus dem Text genommen.
 //
 // Die verbotenen Wörter stehen absichtlich nicht hier, sonst stünden sie wieder
 // im Repository. Den echten Ordner nennt man beim Start der Tests:

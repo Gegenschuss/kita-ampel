@@ -26,7 +26,7 @@ NAME=""
 DOMAIN=""
 WEBROOT="public"
 ZEITZONE="Europe/Berlin"
-# Der tägliche Lauf, nach der Sicherung (02:30) und dem möglichen Neustart (03:30).
+# Der tägliche Lauf, nach der Sicherung (01:30) und dem möglichen Neustart (03:30).
 TAEGLICH_UM="04:10"
 # Größte Anfrage in MB (Apache LimitRequestBody, PHP post_max_size). Der größte echte Upload ist ein Logo (500 KB).
 ANFRAGE_MB=2
@@ -174,18 +174,22 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --probe) PROBE=1 ;;
     --name)
+      [ $# -ge 2 ] || abbruch "$1 braucht einen Wert."
       NAME="${2:-}"
       shift
       ;;
     --domain)
+      [ $# -ge 2 ] || abbruch "$1 braucht einen Wert."
       DOMAIN="${2:-}"
       shift
       ;;
     --webroot)
+      [ $# -ge 2 ] || abbruch "$1 braucht einen Wert."
       WEBROOT="${2:-}"
       shift
       ;;
     --zeitzone)
+      [ $# -ge 2 ] || abbruch "$1 braucht einen Wert."
       ZEITZONE="${2:-}"
       shift
       ;;
@@ -202,9 +206,9 @@ re='^[a-z][a-z0-9-]{1,27}$'
 [[ "$NAME" =~ $re ]] || abbruch "--name: nur Kleinbuchstaben, Ziffern, Bindestriche (2 bis 28 Zeichen, vorn ein Buchstabe)"
 re='^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$'
 [[ "$DOMAIN" =~ $re ]] || abbruch "--domain ist keine gültige Adresse"
-re='^[a-z0-9_-]+$'
+re='^[a-z0-9][a-z0-9_-]*$'
 [[ "$WEBROOT" =~ $re ]] || abbruch "--webroot darf nur ein einfacher Ordnername sein"
-re='^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*$'
+re='^[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+)*$'
 [[ "$ZEITZONE" =~ $re ]] || abbruch "--zeitzone ist ungültig"
 
 BENUTZER="app-$NAME"
@@ -322,6 +326,7 @@ php_admin_value[post_max_size] = ${ANFRAGE_MB}M
 EOF
 
 # Die PHP-Fehlerdatei: täglich gekürzt, nach $FEHLER_TAGE Tagen weg (wie die IP-Adressen in der App).
+# ifempty: logrotate prüft das Alter (maxage) nur, wenn es die Datei auch dreht, also auch eine leere.
 schreibe "/etc/logrotate.d/$BENUTZER" 644 <<EOF
 # Verwaltet von app-anlegen.sh
 $BASIS/data/$PHP_FEHLER_DATEI {
@@ -330,7 +335,7 @@ $BASIS/data/$PHP_FEHLER_DATEI {
 	rotate $FEHLER_TAGE
 	maxage $FEHLER_TAGE
 	missingok
-	notifempty
+	ifempty
 	copytruncate
 	nocompress
 }

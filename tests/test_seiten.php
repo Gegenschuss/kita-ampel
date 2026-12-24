@@ -181,7 +181,7 @@ final class SeitenApp
         $felder['schutz'] = $this->schutz($geraet, $adresse);
         $antwort = $this->anfrage($geraet, 'POST', explode('?', $adresse)[0], $felder);
         gleich(303, $antwort['status'], 'Nach dem Abschicken wird weitergeleitet');
-        return $this->anfrage($geraet, 'GET', $antwort['ziel']);
+        return $this->anfrage($geraet, 'GET', explode('#', $antwort['ziel'])[0]); // den Sprung zur Stelle schickt ein Browser nicht mit
     }
 
     /** Der Link des Tages, wie ihn die Leitung in ihrer Karte sieht (heute oder morgen). */
@@ -471,7 +471,8 @@ test('Ein vergangener, von selbst geschlossener Tag: die Leitung öffnet ihn wie
     gleich(1.0, zaehler($app->nb(), $sicher[1]));
 
     // Öffnen kann nur die angemeldete Leitung.
-    $antwort = $app->anfrage('fremd', 'POST', '/admin', ['aktion' => 'oeffnen', 'seite' => 'tag', 'datum' => $gestern, 'tag_id' => (string) $tagId]);
+    $app->anfrage('fremd', 'POST', '/admin', ['aktion' => 'oeffnen', 'seite' => 'tag', 'datum' => $gestern, 'tag_id' => (string) $tagId, 'schutz' => $app->schutz('fremd', '/admin')]);
+    enthaelt('Melde dich bitte neu an', $app->anfrage('fremd', 'GET', '/admin')['text']);
     gleich('gesperrt', (string) $app->nb()->tag($gestern, 'UE3')['status'], 'Ohne Anmeldung ändert sich nichts');
 });
 

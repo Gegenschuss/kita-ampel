@@ -205,7 +205,7 @@ test('Demo: zwei getrennte Demos, jede Seite zeigt oben nur die Leiste ihrer Dem
         gleich($erwarteterText, $text, $name . ': Text der Leiste');
         // Der Link zur anderen Demo steht am Ende, klein und nach rechts gerückt.
         $andere = DEMO_TEILE[$teil === 'eltern' ? 'leitung' : 'eltern'][0];
-        wahr(preg_match('#<span style="margin-left:auto;font-size:\.85em"><a href="' . preg_quote($andere, '#') . '" style="color:\#fff">Zur Demo für [^<]+</a></span></nav>$#', $leiste) === 1, $name . ': am Ende klein der Link zur anderen Demo');
+        wahr(preg_match('#<span style="margin-left:auto;font-size:\.85em"><a href="' . preg_quote($andere, '#') . '" style="color:\#fff;outline-color:\#fff">Zur Demo für [^<]+</a></span></nav>$#', $leiste) === 1, $name . ': am Ende klein der Link zur anderen Demo');
         // Hervorgehoben: die Seite selbst (page); eine Tagesseite der Leitung als „Tag“ (true); sonst keine.
         preg_match_all('/<a href="([^"]*)" aria-current="(page|true)" style="[^"]*font-weight:700/', $leiste, $m);
         $erwartet = in_array($name, $alleZiele, true) ? [[$name], ['page']]
@@ -371,7 +371,7 @@ test('Demo: keine Rundgänge mehr; die zwei Startseiten zeigen oben „Probier m
         wahr(strpos(html_entity_decode((string) ($m[2][0] ?? ''), ENT_QUOTES | ENT_HTML5, 'UTF-8'), 'Zur Demo für ') === 0, $start . ': „Zur Demo für …“');
     }
     // Was „Probier mal“ nennt, gibt es auf den Seiten der Demo.
-    foreach (['>Platz abgeben<', '>Platz weitergeben<', '>Tausch anbieten<', 'So geht'] as $teil) {
+    foreach (['>Platz abgeben<', '>Platz weitergeben<', '>Tausch anbieten<', 'So geht', 'Fragen und Antworten ('] as $teil) {
         wahr(strpos($seiten['index.html'], $teil) !== false, 'index.html: ' . $teil);
     }
     wahr(strpos($seiten['leitung-tag.html'], 'So geht') !== false && strpos($seiten['technik.html'], 'So geht') !== false, 'Tag und Technik: „So geht’s“');
@@ -460,9 +460,11 @@ test('Bilder in README und Handbuch: zeigen die App wie echt, ohne Leiste der De
         $leiste = preg_match('#<nav class="demo-hinweis"[^>]*>.*?</nav>#s', $html, $m) === 1 ? $m[0] : '';
         gleich(strlen($html) - strlen($leiste) - strlen(demoStartKastenLesen($html)), strlen($bild), $name . ': sonst gleich');
     }
-    // Die Bilder selbst: oben keine schwarze Leiste (#222), auch kein altes Bild.
+});
+
+test('Bilder: oben keine schwarze Leiste der Demo (#222), auch kein altes Bild', function (): void {
     if (!function_exists('imagecreatefromstring')) {
-        return;
+        uebersprungen('GD fehlt');
     }
     foreach (glob(nb_wurzel() . '/docs/bilder/*.png') ?: [] as $png) {
         $bild = imagecreatefromstring((string) file_get_contents($png));
@@ -484,7 +486,7 @@ test('Eltern-Seite: oben der Hinweis „Neu hier?“ mit Link auf die Demo für 
     $ansicht = new Ansicht($nb, zeit('2026-12-07 07:30'), str_repeat('a', 64));
     $hinweis = '<aside class="neu-hier" id="neu-hier" hidden><p>Neu hier? '
         . '<a href="' . Ansicht::DEMO_ELTERN . '" rel="noopener noreferrer" target="_blank">Probier die Demo aus.</a></p>'
-        . '<a class="zu" href="#neu-hier" role="button" aria-label="Hinweis schließen">✕</a></aside>';
+        . '<button type="button" class="zu" aria-label="Hinweis schließen">✕</button></aside>';
     gleich('https://gegenschuss.github.io/kita-ampel/demo/', Ansicht::DEMO_ELTERN, 'Link auf die öffentliche Demo für Eltern (ihre Startseite)');
     foreach (['2026-12-07' => 'gelb', '2026-12-08' => 'grün'] as $datum => $farbe) {
         $html = $ansicht->eltern('/', $datum, '2026-12-07', ['2026-12-07'], [], null);

@@ -6,12 +6,12 @@ nur „Notbetreuung“.
 <p align="center">
 <img src="docs/bilder/handy-eltern-rot.png" height="400" alt="Eltern-Seite am Handy: Ampel auf Rot, darüber die Leiste der Tage">
 &nbsp;
-<img src="docs/bilder/rechner-leitung-tag.png" height="400" alt="Seite „Tag“ der Leitung am Rechner mit dem Link für die Eltern und der Ampel">
+<img src="docs/bilder/rechner-leitung-tag.png" height="400" alt="Seite „Tag“ der Leitung am Rechner mit dem Link für die Eltern und dem Text der Mail">
 </p>
 
 Zwei Demos, feste Seiten mit erfundenen Beispieldaten, nichts wird gespeichert: die **[Demo für Eltern][demo]** (ein
 Link, den du den Eltern geben kannst) und die **[Demo für Leitung und Technik][demo-leitung]**. Jede zeigt nur ihren
-Teil und hat ihre Rundgänge, jeder in ein bis zwei Minuten. Nach dem Klonen geht die Demo auch offline:
+Teil und oben zwei, drei Zeilen „Probier mal“, danach klickst du frei herum. Nach dem Klonen geht die Demo auch offline:
 `docs/demo/index.html` im Browser öffnen.
 
 ## Was sie kann
@@ -24,14 +24,14 @@ Teil und hat ihre Rundgänge, jeder in ein bis zwei Minuten. Nach dem Klonen geh
   einen Platz ab, geben ihn direkt weiter, tauschen Tage oder nehmen einen freien Platz. Freie Plätze gehen von sich
   aus „sofort“ an den, der zuerst kommt; die Leitung kann stattdessen „Losen“ oder „Der Reihe nach“ wählen.
 - **Seiten der Leitung:** Tag auslösen, sperren und schließen, Kinderliste, Einstellungen und ein Kalender für
-  Abwesenheiten (Klicken und Ziehen). Jeder Schritt am Tag steht im Verlauf, mit „Rückgängig“.
+  Abwesenheiten (Klicken und Ziehen). Jede Änderung an den Plätzen der Kinder steht im Verlauf, mit „Rückgängig“.
 - **Offene Ampel unter der Hauptadresse:** Ohne Link sieht man nur die Farbe des Tages, keine Namen.
 - **Aushang mit QR-Code:** Ein A4-Blatt mit dem Namen der Kita und einem QR-Code zur Hauptadresse; den Code rechnet die App selbst.
 - **Abholzeit je Tag und Bereich:** Die Eltern sehen an der roten Ampel, bis wann sie ihr Kind abholen.
-- **Team-Link:** Das Team sieht am Handy nur zum Lesen, welche Kinder heute und morgen in welchem Bereich kommen.
+- **Team-Link:** Das Team sieht am Handy nur zum Lesen, welche Kinder heute und am nächsten Werktag in welchem Bereich kommen.
 - **Benachrichtigung über [ntfy](https://ntfy.sh):** Bei Rot geht eine kurze Mitteilung ohne Namen an alle, die das
   Thema in der App abonniert haben.
-- **Mail an die Verteiler:** Springt die Ampel auf Rot, geht der Link des Tages von selbst per Mail an Eltern und Team, mit festem Betreff („Notbetreuung 08.12.2026“, bei mehreren Tagen „Notbetreuung 08.12. bis 10.12.2026“) zum Filtern.
+- **Mail an die Verteiler:** Springt die Ampel auf Rot, geht von selbst eine Mail raus: an die Eltern mit dem Link des Tages, ans Team mit dem Team-Link (nur zum Lesen), mit festem Betreff („Notbetreuung 08.12.2026“, bei mehreren Tagen „Notbetreuung 08.12. bis 10.12.2026“) zum Filtern.
 - **Impressum und Datenschutz** als eigene Seiten; der Datenschutz erklärt in einfachen Worten, was die App speichert.
 - **Keine Abhängigkeiten:** PHP und eine SQLite-Datei, kein Build-Schritt, nichts von fremden Servern. JavaScript nur
   in drei kleinen eigenen Dateien; alles andere geht ohne.

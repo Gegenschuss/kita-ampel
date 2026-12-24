@@ -75,10 +75,18 @@ function soGehtsSchritte(DOMElement $zeile): array
     return $anzahl;
 }
 
-/** Die Seite ohne die Zeile „So geht's“ (zum Prüfen, ob die genannten Namen sonst auf der Seite stehen). */
+/**
+ * Die Seite ohne die Zeile „So geht's“ und ohne die anderen Texte, die Knöpfe nur nennen (Fragen und Antworten,
+ * Schritte für Ntfy, die „?“-Fenster): zum Prüfen, ob die genannten Namen wirklich auf der Seite stehen.
+ */
 function soGehtsOhneZeile(string $html): string
 {
-    return (string) preg_replace('~<section class="(karte )?so-gehts">.*?</section>~s', '', $html);
+    return (string) preg_replace([
+        '~<section class="(karte )?so-gehts">.*?</section>~s',
+        '~<div class="fragen">.*?</section>~s',
+        '~(<section class="karte ntfy-anleitung">.*?</summary>).*?</section>~s',
+        '~<div class="hilfe"[^>]*>.*?</div>~s',
+    ], ['', '', '$1', ''], $html);
 }
 
 /** Die Namen in „…“ einer Zeile, ohne ein „ …“ am Ende. @return array<int,string> */
@@ -110,6 +118,7 @@ function soGehtsFoermlich(string $text, string $was): void
 function soGehtsRoteApp(string $art = 'sofort', bool $ntfy = true): array
 {
     $nb = neueApp();
+    $nb->setzeZufall(losQuelle(11));
     $ids = beispielKinder($nb, 6, 6, 14);
     $nb->setzeVergabe($art, 60);
     if ($ntfy) {
@@ -171,7 +180,8 @@ test('Eltern: jeder Knopf, den „So geht\'s“ nennt, steht so auf der Seite', 
     $nb->schritt($tag, $sicher[1], 'abgabe', 'eltern', soGehtsJetzt());
     $ohne = [];
     foreach ($nb->uebersicht((array) $nb->tagNachId($tag))['kinder'] as $kind) {
-        if ($kind['stand'] === 'ohne') {
+        // Ohne Platz auch am Tag danach: sonst steht wegen der roten Strecke statt des Knopfs ein Satz.
+        if ($kind['stand'] === 'ohne' && !in_array((int) $kind['id'], mitPlatz($nb, (int) $nb->tag(soGehtsDatum(3), 'U3')['id']), true)) {
             $ohne[] = (int) $kind['id'];
         }
     }

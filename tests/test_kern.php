@@ -300,10 +300,10 @@ test('Suchmaschinen: robots.txt sperrt alles', function (): void {
     wahr(strpos($robots, 'Disallow: /') !== false);
 });
 
-test('Im Netz sichtbar ist nur public/, darin nur Einstieg, Aussehen, das Kalender-Skript und robots.txt', function (): void {
+test('Im Netz sichtbar ist nur public/, darin nur Einstieg, Aussehen, drei eigene Skripte und robots.txt', function (): void {
     $dateien = array_map('basename', glob(nb_wurzel() . '/public/*') ?: []);
     sort($dateien);
-    // kalender.js ist das einzige Skript der App; es kommt vom selben Server.
+    // kalender.js für den Kalender der Leitung.
     // Das Logo liegt nicht mehr hier, sondern im Ordner der Kita (APP_KITA_DIR);
     // die App gibt es unter /logo.png aus (Web::logoAusliefern).
     // Dazu kopieren.js, das kleine eigene Skript für „Kopieren“ in der Karte „Link für die Eltern“,

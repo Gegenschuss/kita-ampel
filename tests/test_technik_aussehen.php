@@ -279,7 +279,8 @@ test('Farben: wirken über /farben.css auf allen Seiten nach app.css; falsche un
         $app->anmelden('l');
         technikAnmelden($app, 't');
         return [
-            'gesperrt' => $app->anfrage('e', 'GET', '/')['text'],
+            'eltern' => $app->anfrage('e', 'GET', '/')['text'],
+            'gesperrt' => $app->anfrage('ohne', 'GET', '/l')['text'],
             'datenschutz' => $app->anfrage('e', 'GET', '/datenschutz')['text'],
             'anmeldung' => $app->anfrage('neu', 'GET', '/admin')['text'],
             'tag' => $app->anfrage('l', 'GET', '/admin?seite=tag')['text'],
@@ -310,7 +311,7 @@ test('Farben: wirken über /farben.css auf allen Seiten nach app.css; falsche un
     }
     $css = $app->anfrage('x', 'GET', '/farben.css?v=1');
     gleich(200, $css['status']);
-    gleich(":root {\n  --orange: #aa3300;\n  --hausgruen: #336699;\n  --knopf: #1f4e79;\n}\n", $css['text'], 'Nur die drei Variablen');
+    gleich(":root {\n  --orange: #aa3300;\n  --hausgruen: #336699;\n  --knopf: #1f4e79;\n  --orange-schrift: #ffffff;\n}\n", $css['text'], 'Nur die drei Variablen und die Schrift auf der ersten');
     $kopf = implode("\n", $css['kopf']);
     enthaelt('Content-Type: text/css; charset=utf-8', $kopf);
     enthaelt('X-Content-Type-Options: nosniff', $kopf);

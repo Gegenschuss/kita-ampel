@@ -480,7 +480,8 @@ test('Verteiler leer: nur an den eingetragenen; ohne Verteiler, ohne Absender od
     gleich(['team' => 'gesendet'], $nb->mailStandAm('2026-12-02')['an'] ?? null);
     enthaelt('Mail gesendet um 07:00 Uhr an das Team.', mailAnsicht($nb, '2026-12-02 07:05')->adminTag('2026-12-02', '2026-12-02', null, MAIL_ADRESSE_APP));
 
-    foreach (['ohne Verteiler' => mailApp(true, false, $mitLeer), 'ohne Server' => mailApp(false, false, $mitLeer)] as $was => $leer) {
+    foreach (['ohne Verteiler', 'ohne Absender', 'ohne Server'] as $was) {
+        $leer = mailApp($was !== 'ohne Server', false, $mitLeer);
         if ($was === 'ohne Verteiler') {
             $leer->setzeMailLeitung('', MAIL_ABSENDER, '', '', Mail::TEXT_VORGABE, Mail::ABBINDER_VORGABE, zeit('2026-12-01 09:00'));
         }

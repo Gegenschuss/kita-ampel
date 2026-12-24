@@ -98,15 +98,14 @@ trait NotbetreuungTauschen
         if ($b === null) {
             throw $this->tauschKindHinweis('Das andere Kind gibt es nicht.');
         }
+        if ((int) $b['aktiv'] !== 1) {
+            throw $this->tauschKindHinweis('Das andere Kind steht nicht mehr auf der Liste.'); // ohne Namen
+        }
         if ((string) $b['bereich'] !== $bereich) {
             throw $this->tauschKindHinweis(nb_kindname($b) . ' ist nicht in ' . nb_bereich_name($bereich) . '. Tauschen geht nur im selben Bereich.');
         }
-        foreach ([$a, $b] as $kind) {
-            if ((int) $kind['aktiv'] !== 1) {
-                throw $kind === $b
-                    ? $this->tauschKindHinweis(nb_kindname($kind) . ' steht nicht mehr auf der Liste.')
-                    : new Hinweis(nb_kindname($kind) . ' steht nicht mehr auf der Liste.');
-            }
+        if ((int) $a['aktiv'] !== 1) {
+            throw new Hinweis(nb_kindname($a) . ' steht nicht mehr auf der Liste.');
         }
         // Wer gibt: hat an seinem Tag einen Platz. Wer bekommt: hat am anderen Tag keinen,
         // ist dort nicht gestrichen und nicht abwesend (wie beim Weitergeben).
@@ -190,16 +189,17 @@ trait NotbetreuungTauschen
 
     /**
      * Andere offene Tage desselben Bereichs, an denen das Kind einen Platz
-     * bekommen könnte (keinen Platz, nicht gestrichen, nicht abwesend), nach Datum.
+     * bekommen könnte (keinen Platz, nicht gestrichen, nicht abwesend), nach Datum;
+     * nur ab $heute (ein vergangener Tag, den die Leitung wieder geöffnet hat, lässt sich nicht tauschen).
      *
      * @return array<int,array<string,mixed>>
      */
-    public function tauschTage(array $tag, int $kindId): array
+    public function tauschTage(array $tag, int $kindId, string $heute = ''): array
     {
         $tage = [];
         foreach ($this->alle(
-            "SELECT * FROM tage WHERE bereich = ? AND status = 'offen' AND id <> ? ORDER BY datum",
-            [(string) $tag['bereich'], (int) $tag['id']]
+            "SELECT * FROM tage WHERE bereich = ? AND status = 'offen' AND id <> ? AND datum >= ? ORDER BY datum",
+            [(string) $tag['bereich'], (int) $tag['id'], $heute]
         ) as $anderer) {
             $platz = $this->platz((int) $anderer['id'], $kindId);
             if ($platz !== null && in_array((string) $platz['status'], ['belegt', 'gestrichen'], true)) {
@@ -220,14 +220,14 @@ trait NotbetreuungTauschen
      *
      * @return array<int,array{tag:array<string,mixed>,kind:array<string,mixed>}>
      */
-    public function tauschZiele(array $tag, int $kindId): array
+    public function tauschZiele(array $tag, int $kindId, string $heute = ''): array
     {
         $hier = [];
         foreach ($this->weitergabeZiele($tag, $kindId) as $kind) {
             $hier[(int) $kind['id']] = true;
         }
         $ziele = [];
-        foreach ($this->tauschTage($tag, $kindId) as $anderer) {
+        foreach ($this->tauschTage($tag, $kindId, $heute) as $anderer) {
             foreach ($this->uebersicht($anderer)['kinder'] as $kind) {
                 if (isset($hier[(int) $kind['id']]) && in_array((string) $kind['stand'], ['sicher', 'not'], true)) {
                     $ziele[] = ['tag' => $anderer, 'kind' => $kind];
@@ -552,6 +552,7 @@ trait NotbetreuungTauschen
         );
         foreach ($tagIds as $tagId) {
             $this->anmeldungenAufraeumen($tagId, $jetzt);
+            $this->anmeldungenWieder($tagId, (string) $zeilen[0]['zeit'], $jetzt);
             if (in_array($tagId, $gezaehlt, true)) {
                 $this->zaehlen($tagId);
             }
@@ -561,38 +562,64 @@ trait NotbetreuungTauschen
     /**
      * Die Tausche, die den Tag $tagId mit einem anderen Tag verbinden und noch
      * gelten, je mit dem anderen Tag und dessen zwei Zeilen im Verlauf. 'geht':
-     * die beiden Zeilen sind dort noch der neueste Stand, der Tausch lässt sich
-     * dort auflösen. Für das Aufheben und seine Rückfrage.
+     * die beiden Zeilen sind dort noch der neueste Stand (oder sind es, sobald die
+     * neueren dieser Tausche aufgelöst sind), der Tausch lässt sich dort auflösen. Für das Aufheben und seine Rückfrage.
      *
      * @return array<int,array{tag:array<string,mixed>,zeilen:array<int,array<string,mixed>>,geht:bool}>
      */
     public function tauscheAmTag(int $tagId): array
     {
+        return $this->tauscheAnTagen([$tagId]);
+    }
+
+    /**
+     * Wie tauscheAmTag() für mehrere Tage, die zusammen aufgehoben werden: die Tausche mit den Tagen, die bleiben.
+     *
+     * @param array<int,int> $tagIds
+     * @return array<int,array{tag:array<string,mixed>,zeilen:array<int,array<string,mixed>>,geht:bool}>
+     */
+    public function tauscheAnTagen(array $tagIds): array
+    {
         $ergebnis = [];
         $gesehen = [];
         foreach ($this->alle(
-            'SELECT * FROM verlauf WHERE tag_id = ? AND zurueck = 0 AND aktion LIKE ? ORDER BY id',
-            [$tagId, self::TAUSCH . ':%']
+            'SELECT * FROM verlauf WHERE tag_id IN (' . implode(',', array_map('intval', $tagIds)) . ') AND zurueck = 0 AND aktion LIKE ? ORDER BY id',
+            [self::TAUSCH . ':%']
         ) as $eintrag) {
             $zeilen = $this->tauschZeilen($eintrag);
             if ($zeilen === null || isset($gesehen[(int) $zeilen[0]['id']])) {
                 continue;
             }
             $gesehen[(int) $zeilen[0]['id']] = true;
-            $andere = array_values(array_filter($zeilen, static function (array $z) use ($tagId): bool {
-                return (int) $z['tag_id'] !== $tagId;
+            $andere = array_values(array_filter($zeilen, static function (array $z) use ($tagIds): bool {
+                return !in_array((int) $z['tag_id'], $tagIds, true);
             }));
             $tag = count($andere) === 2 ? $this->tagNachId((int) $andere[0]['tag_id']) : null;
             if ($tag === null) {
                 continue;
             }
-            $geht = $this->tauschNeuester($andere);
-            foreach ($andere as $zeile) {
-                if (self::zustand($this->platz((int) $zeile['tag_id'], (int) $zeile['kind_id'])) !== (string) $zeile['nachher']) {
-                    $geht = false;
+            $ergebnis[] = ['tag' => $tag, 'zeilen' => $andere, 'geht' => true];
+        }
+        // Vom neuesten zum ältesten: Ist ein neuerer Tausch aufgelöst, steht dort wieder der Stand davor,
+        // und der ältere ist der neueste. $stand und $weg rechnen das mit, ohne etwas zu ändern.
+        $stand = [];
+        $weg = [0];
+        for ($i = count($ergebnis) - 1; $i >= 0; $i--) {
+            foreach ($ergebnis[$i]['zeilen'] as $zeile) {
+                $wo = [(int) $zeile['tag_id'], (int) $zeile['kind_id']];
+                $neuer = $this->wert(
+                    'SELECT id FROM verlauf WHERE tag_id = ? AND kind_id = ? AND zurueck = 0 AND id > ? AND id NOT IN (' . implode(',', $weg) . ') LIMIT 1',
+                    array_merge($wo, [(int) $zeile['id']])
+                );
+                $jetzt = $stand[$wo[0]][$wo[1]] ?? self::zustand($this->platz($wo[0], $wo[1]));
+                if ((int) $zeile['zurueck'] === 1 || $neuer !== null || $jetzt !== (string) $zeile['nachher']) {
+                    $ergebnis[$i]['geht'] = false;
                 }
             }
-            $ergebnis[] = ['tag' => $tag, 'zeilen' => $andere, 'geht' => $geht];
+            foreach ($ergebnis[$i]['geht'] ? $ergebnis[$i]['zeilen'] : [] as $zeile) {
+                $stand[(int) $zeile['tag_id']][(int) $zeile['kind_id']] = (string) $zeile['vorher'];
+                $weg[] = (int) $zeile['id'];
+            }
         }
         return $ergebnis;
     }
@@ -603,10 +630,12 @@ trait NotbetreuungTauschen
      * Kind zurück, das ihn vor dem Tausch hatte; das andere Kind hat ihn nicht
      * mehr. Die beiden Zeilen dort gelten als von der Leitung zurückgenommen.
      * Hat sich am anderen Tag seitdem etwas geändert, bleibt er, wie er ist.
+     *
+     * @param array<int,int> $tagIds die Tage, die zusammen aufgehoben werden
      */
-    private function tauscheAufloesen(int $tagId, DateTimeImmutable $jetzt): void
+    private function tauscheAufloesen(array $tagIds, DateTimeImmutable $jetzt): void
     {
-        foreach ($this->tauscheAmTag($tagId) as $tausch) {
+        foreach (array_reverse($this->tauscheAnTagen($tagIds)) as $tausch) { // der neueste zuerst
             if (!$tausch['geht']) {
                 continue;
             }
@@ -633,6 +662,7 @@ trait NotbetreuungTauschen
                 [$jetzt->format('Y-m-d H:i:s'), (int) $tausch['zeilen'][0]['id'], (int) $tausch['zeilen'][1]['id']]
             );
             $this->anmeldungenAufraeumen($andererId, $jetzt);
+            $this->anmeldungenWieder($andererId, (string) $tausch['zeilen'][0]['zeit'], $jetzt);
             if ($gezaehlt) {
                 $this->zaehlen($andererId);
             }

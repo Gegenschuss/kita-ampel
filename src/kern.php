@@ -827,12 +827,20 @@ function nb_text(string $text): ?string
     if (preg_match('//u', $text) !== 1) {
         return null;
     }
+    // Der Browser schickt einen Umbruch als zwei Zeichen, zählt ihn im Feld aber als eins.
+    $text = str_replace(["\r\n", "\r"], "\n", $text);
     $text = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/u', '', $text);
     if ($text === null) {
         return null;
     }
     $text = preg_replace('/^\s+|\s+$/u', '', $text);
     return $text === null ? null : $text;
+}
+
+/** Eine Zahl mit dem passenden Wort: nb_anzahl(1, 'Platz', 'Plätze') = „1 Platz“. */
+function nb_anzahl(int $zahl, string $eins, string $mehr): string
+{
+    return $zahl . ' ' . ($zahl === 1 ? $eins : $mehr);
 }
 
 /** Länge in Zeichen (ohne die Erweiterung mbstring). */
@@ -844,7 +852,7 @@ function nb_laenge(string $text): int
 
 function nb_datum_gueltig(string $datum): bool
 {
-    if (preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $datum, $m) !== 1) {
+    if (preg_match('/^(\d{4})-(\d{2})-(\d{2})$/D', $datum, $m) !== 1) {
         return false;
     }
     return checkdate((int) $m[2], (int) $m[3], (int) $m[1]);
@@ -984,6 +992,14 @@ function nb_ip(?string $ip): ?string
 function nb_uhrzeit(string $zeit): string
 {
     return strlen($zeit) >= 16 ? substr($zeit, 11, 5) : $zeit;
+}
+
+/** Die Uhrzeit eines Schritts am Tag $datum; war der Schritt an einem anderen Tag, mit Wochentag und Datum davor. */
+function nb_schrittzeit(string $zeit, string $datum): string
+{
+    return substr($zeit, 0, 10) === $datum || !nb_datum_gueltig(substr($zeit, 0, 10))
+        ? nb_uhrzeit($zeit)
+        : Notbetreuung::tagKurz(substr($zeit, 0, 10)) . ', ' . nb_uhrzeit($zeit);
 }
 
 /** Ein Zeichen unter U+0800 als UTF-8. */

@@ -406,6 +406,7 @@ final class Mail
         try {
             stream_set_timeout($strom, self::SEKUNDEN);
             $tls = static function ($s) use ($server): void {
+                self::nichtsUngelesen($s);
                 stream_context_set_option($s, ['ssl' => ['verify_peer' => true, 'verify_peer_name' => true, 'peer_name' => $server]]);
                 $methode = STREAM_CRYPTO_METHOD_TLSv1_2_CLIENT | (defined('STREAM_CRYPTO_METHOD_TLSv1_3_CLIENT') ? STREAM_CRYPTO_METHOD_TLSv1_3_CLIENT : 0);
                 if (@stream_socket_enable_crypto($s, true, $methode) !== true) {
@@ -415,6 +416,19 @@ final class Mail
             self::gespraech($strom, $art === 'starttls' ? $tls : null, $smtp['benutzer'], $smtp['passwort'], $von, $an, $nachricht);
         } finally {
             fclose($strom);
+        }
+    }
+
+    /**
+     * Vor dem Verschlüsseln darf nichts mehr ungelesen sein: Was der Server vorher
+     * im Klartext schickte, gälte sonst danach als Antwort der geprüften Verbindung.
+     *
+     * @param resource $strom
+     */
+    public static function nichtsUngelesen($strom): void
+    {
+        if ((int) (stream_get_meta_data($strom)['unread_bytes'] ?? 0) > 0) {
+            throw new MailFehler('STARTTLS klappt nicht (unerwartete Antwort)');
         }
     }
 

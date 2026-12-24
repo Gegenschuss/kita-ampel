@@ -6,8 +6,8 @@
 
 declare(strict_types=1);
 
-/** Die fünf Arten, die Web einträgt: Leitung, Technik, Eltern-Passwort, Namens-Suche, Tages-Link. */
-const FV_ARTEN = ['admin', 'technik', 'eltern', 'kind', Notbetreuung::LINK_ART, Notbetreuung::TEAM_ART];
+/** Die Arten, die Web einträgt: Leitung, Technik, Eltern-Passwort, Namens-Suche, Tages-Link, Team-Link, neues Passwort der Leitung. */
+const FV_ARTEN = ['admin', 'technik', 'eltern', 'kind', Notbetreuung::LINK_ART, Notbetreuung::TEAM_ART, Notbetreuung::NEU_ART];
 /** Eine feste Uhr in Sekunden (wie time()), damit die Grenze auf die Sekunde stimmt. */
 const FV_NULL = 1_800_000_000;
 
@@ -55,11 +55,11 @@ test('Täglicher Lauf: alle Arten (Leitung, Technik, Eltern-Passwort, Namens-Suc
         $nb->fehlversuch($art, '203.0.113.' . (10 + $i), FV_NULL);
         fvEintrag($nb, $art, '2001:db8::' . (10 + $i), $lauf - 3600);
     }
-    gleich(12, count(fvIps($nb)));
+    gleich(2 * count(FV_ARTEN), count(fvIps($nb)));
     $nb->schliessen(zeit('2027-01-17 04:10'), $lauf);
-    gleich(['2001:db8::10', '2001:db8::11', '2001:db8::12', '2001:db8::13', '2001:db8::14', '2001:db8::15'], fvIps($nb), 'Die alten aller Arten weg, die jungen aller Arten da');
+    gleich(['2001:db8::10', '2001:db8::11', '2001:db8::12', '2001:db8::13', '2001:db8::14', '2001:db8::15', '2001:db8::16'], fvIps($nb), 'Die alten aller Arten weg, die jungen aller Arten da');
 
-    // Die Arten, mit denen Web fehlversuch() ruft, sind genau diese sechs (kommt eine dazu, gehört sie hier hinein).
+    // Die Arten, mit denen Web fehlversuch() ruft, sind genau diese (kommt eine dazu, gehört sie hier hinein).
     // Beim Ändern des eigenen Passworts zählt bisherigesPasswortPruefen() unter der Art, die es bekommt.
     $webCode = (string) file_get_contents(nb_wurzel() . '/src/Web.php');
     preg_match_all('/->fehlversuch\(([^,$]+),/', $webCode, $m);

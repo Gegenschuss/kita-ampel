@@ -49,7 +49,7 @@ test('Reihenfolge: „rückt am nächsten Tag etwas nach hinten“ bei Eltern un
         txHat('Wer an einem Tag einen Platz hat, rückt am nächsten Tag etwas nach hinten.', $eltern, $art);
         txNicht('erst nach den', $eltern, $art);
         $leitung = txTag($nb, '2026-12-03 09:00', '2026-12-08');
-        txHat('wer heute einen Platz hat, rückt dann etwas nach hinten.', $leitung, $art . ': „Morgen auch rot“');
+        txHat('wer am 08.12.2026 einen Platz hat, rückt dann etwas nach hinten.', $leitung, $art . ': „Morgen auch rot“ (der gezeigte Tag, nicht heute)');
         $leitung = txTag($nb, '2026-12-03 09:00', '2026-12-10');
         txHat('wer an einem Tag einen Platz hat, rückt am nächsten etwas nach hinten.', $leitung, $art . ': Formular');
         txNicht('steht am nächsten hinten', $leitung);
@@ -181,7 +181,7 @@ test('Seiten: nach dem Auslösen ohne sichere Plätze steht nicht „Die sichere
     }
     $cgi = seitenCgi();
     if ($cgi === null) {
-        return; // ohne php-cgi: wie test_seiten übersprungen
+        uebersprungen('php-cgi fehlt');
     }
     $app = new SeitenApp($cgi);
     $tag = seitenDatum();

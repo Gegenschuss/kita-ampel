@@ -24,8 +24,7 @@
 
   var zu = hinweis.querySelector('.zu');
   if (zu) {
-    zu.addEventListener('click', function (ereignis) {
-      ereignis.preventDefault();
+    zu.addEventListener('click', function () {
       hinweis.hidden = true;
     });
   }

@@ -91,7 +91,7 @@ pruefe_angaben() {
   fi
   re='^[A-Za-z0-9._/-]+$'
   [[ "$ZWEIG" =~ $re ]] || abbruch "ZWEIG enthält unerlaubte Zeichen: $ZWEIG"
-  re='^[a-z0-9_-]+$'
+  re='^[a-z0-9][a-z0-9_-]*$'
   [[ "$WEBROOT" =~ $re ]] || abbruch "WEBROOT darf nur ein einfacher Ordnername sein: $WEBROOT"
 }
 

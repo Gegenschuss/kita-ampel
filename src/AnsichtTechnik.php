@@ -15,7 +15,13 @@ trait AnsichtTechnik
     /** Der Verlauf der Technik als Liste, neueste zuerst (Leitung und Technik). */
     private function technikVerlaufListe(string $leer): string
     {
-        $eintraege = $this->nb->technikVerlauf(20);
+        // Die neuesten 20; Datensicherung und neues Passwort der Leitung stehen immer da, auch wenn seither viele Mails rausgingen.
+        $eintraege = [];
+        foreach ($this->nb->technikVerlauf(Notbetreuung::TECHNIK_VERLAUF_MAX) as $nr => $eintrag) {
+            if ($nr < 20 || in_array($eintrag['was'], ['sicherung', 'leitung_passwort'], true)) {
+                $eintraege[] = $eintrag;
+            }
+        }
         if (count($eintraege) === 0) {
             return '<p class="leise">' . e($leer) . '</p>';
         }
@@ -139,7 +145,7 @@ trait AnsichtTechnik
         // Die Technik sieht nur die Adresse der App, nie den Link des Tages.
         $inhalt .= '<section class="karte"><h2>Adresse für die Eltern</h2>'
             . '<p>Eltern öffnen die Seite mit dem Link des Tages. Den Link gibt die Leitung weiter. '
-            . 'Ohne diesen Link zeigt die Adresse der App nur die Ampel, ohne Namen und Plätze.</p>'
+            . 'Ohne diesen Link zeigt die Adresse der App nur die Ampel, ohne Namen und Plätze' . ($an ? ' (nur auf einem Gerät, auf dem schon einmal das Eltern-Passwort eingegeben wurde)' : '') . '.</p>'
             . '<p><input type="text" class="link" readonly value="' . e($link) . '" aria-label="Adresse der App"></p>'
             . '<p class="leise">'
             . ($an
@@ -187,13 +193,14 @@ trait AnsichtTechnik
             . '<p>Hier siehst du, welcher Stand läuft und ob es zuletzt Fehler gab.</p>' . $liste
             . '<h3>Letzte Fehler</h3>'
             . '<p class="leise">Die letzten 20 aus der Datei <code>fehler.log</code> im Daten-Ordner, neueste oben. '
-            . 'Eingaben (und damit Namen) werden vorher aus den Meldungen entfernt; die volle Meldung steht im Protokoll von PHP.</p>'
+            . 'Eingaben (und damit Namen) werden vorher aus den Meldungen entfernt. Im Protokoll von PHP steht dieselbe gekürzte Meldung.</p>'
             . $fehlerListe . '</section>';
 
         // 4. Datensicherung herunterladen
         $inhalt .= '<section class="karte"><h2>Datensicherung herunterladen</h2>'
             . '<p>Lädt die Datenbank als eine Datei herunter: eine saubere Kopie, auch wenn gerade jemand etwas ändert. '
-            . 'Anmeldungen, Fehlversuche, die gemerkten Geräte und die Passwörter von Leitung und Technik, die Links für die Eltern und die IP-Adressen der Eltern sind nicht dabei; das Eltern-Passwort schon.</p>'
+            . 'Anmeldungen, Fehlversuche, die gemerkten Geräte und die Passwörter von Leitung und Technik, der Team-Link, der Schlüssel für Ntfy, das Passwort für Mail, die Links für die Eltern und die IP-Adressen der Eltern sind nicht dabei; das Eltern-Passwort schon. '
+            . 'Nach dem Zurückholen trägst du Schlüssel und Mail-Passwort neu ein, und die Leitung legt einen neuen Team-Link an.</p>'
             . '<p class="meldung fehler"><strong>Die Datei enthält die Namen der Kinder.</strong> Bewahr sie sicher auf und gib sie nicht weiter.</p>'
             . '<p>Jeder Abruf steht im Verlauf; die Leitung sieht ihn auch.</p>'
             . $this->form('/technik', ['aktion' => 'sicherung'], self::knopf('Datensicherung herunterladen'))
@@ -311,7 +318,7 @@ trait AnsichtTechnik
         $eigener = $nb->ntfyEigenerServer();
         $ntfyFehler = $nb->ntfyLetzterFehler();
         $inhalt .= '<section class="karte"><h2>Ntfy</h2>'
-            . '<p>Springt die Ampel eines Tages auf Rot, schickt die App einmal am Tag eine kurze Mitteilung an dieses Thema, '
+            . '<p>Springt die Ampel eines Tages auf Rot, schickt die App einmal je rotem Tag (mit „Rot bis“ einmal für alle) eine kurze Mitteilung an dieses Thema, '
             . 'wenn die Leitung das in ihren Einstellungen eingeschaltet hat. Gesendet wird nur der Text der Leitung, ohne Link und ohne Namen; hat der Tag schon eine Abholzeit, steht sie darunter. '
             . 'Ohne eigenen Server geht sie über ' . self::linkNachAussen(self::NTFY_SEITE, 'ntfy.sh') . '; dann brauchen die Eltern nur die App und das Thema.</p>'
             . '<p><strong>Nimm ein geschütztes Thema</strong>: eines, an das nur mit dem Zugangs-Schlüssel gesendet werden kann '

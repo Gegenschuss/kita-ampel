@@ -293,12 +293,12 @@ test('Datenschutz-Text: duzt, einfache Worte, Fachwörter erklärt, keine Daten 
         . 'Das neue Kita-Jahr beginnt am ' . $stichtag . ': Dann löscht die App von selbst alles aus dem alten Kita-Jahr. '
         . 'Tage aus den letzten ' . $aufheben . ' Tagen löscht sie erst, wenn sie älter als ' . $aufheben . ' Tage sind. '
         . 'Danach bleiben je Kind nur der Zähler und das Datum des letzten Platzes. '
-        . 'Kommentare löscht die App schon nach ' . $aufheben . ' Tagen. '
+        . 'Kommentare löscht die App schon ' . $aufheben . ' Tage nach dem Tag, zu dem sie gehören. '
         . 'Verlässt ein Kind die Kita, löscht die Leitung es ganz. '
         . 'In den Sicherungen (siehe unten) kann Gelöschtes noch einige Tage liegen.', $text, 'Absatz zu den Löschungen');
     enthaelt('ein Tag mit allen Plätzen, Anmeldungen und Schritten, dazu die Abwesenheiten aus dieser Zeit, am ' . $stichtag
         . ', wenn das neue Kita-Jahr beginnt, frühestens nach ' . $aufheben . ' Tagen,', $text, 'Liste „Von selbst“: der Tag');
-    enthaelt('Kommentare nach ' . $aufheben . ' Tagen,', $text, 'Liste „Von selbst“: Kommentare');
+    enthaelt('ein Kommentar ' . $aufheben . ' Tage nach dem Tag, zu dem er gehört,', $text, 'Liste „Von selbst“: Kommentare');
     enthaelt('Nach ' . Notbetreuung::IP_TAGE . ' Tagen löscht die App die IP-Adresse von selbst. Der Schritt selbst bleibt stehen, bis der Tag gelöscht wird.', $text, 'IP und Schritt');
     foreach (['sein Vorname bleibt gespeichert', 'Die App löscht sie zurzeit nicht', 'mit dem Tag auch den Schritt', 'ein Tag nach ' . $aufheben . ' Tagen'] as $alt) {
         enthaeltNicht($alt, $text, 'Nicht mehr wahr');
@@ -592,7 +592,7 @@ test('Mit gültigem Link: nb_g entsteht, jeder Schritt geht wie bisher; ohne gü
     $seite = $app->schicken('e', '/?tag=' . $datum, ['aktion' => 'notplatz', 'datum' => $datum, 'tag_id' => (string) $tagId, 'kind_id' => (string) $sicher[0]]);
     enthaelt('Der Platz ist belegt', $seite['text']);
     $seite = $app->schicken('e', '/?tag=' . $datum, ['aktion' => 'kommentar', 'datum' => $datum, 'text' => 'Wir kommen um acht.']);
-    enthaelt('Dein Kommentar steht jetzt unter der Liste', $seite['text']);
+    enthaelt('Dein Kommentar steht jetzt bei den Kommentaren', $seite['text']);
 
     // Ohne gültigen Schutz geht keiner: falscher Wert, Schutz eines anderen Geräts, keine Kennung.
     $verlauf = count($nb->verlauf($tagId));
@@ -634,7 +634,7 @@ test('Leitung und Technik: frischer Browser ohne Cookies, Anmelden und schreiben
     gleich('', $app->nb()->datenschutzKontakt(), 'Die Leitung ändert die Felder nicht');
     enthaeltNicht('name="kontakt"', $seite['text'], 'Kein Feld bei der Leitung');
     $seite = $app->schicken('l', '/admin?seite=tag&datum=' . $datum, ['aktion' => 'kommentar', 'seite' => 'tag', 'datum' => $datum, 'text' => 'Leitung schreibt']);
-    enthaelt('Dein Kommentar steht jetzt unter der Liste', $seite['text'], 'Ein anderer Schritt der Leitung');
+    enthaelt('Dein Kommentar steht jetzt bei den Kommentaren', $seite['text'], 'Ein anderer Schritt der Leitung');
 
     $nb = $app->nb();
     $ohneKennung = hash_hmac('sha256', 'formular|', $nb->einstellung('geheim'));
@@ -695,7 +695,7 @@ define('DS_FEST', 'Diese App hat ' . NB_GEBAUT_VON . ' gebaut, mit Hilfe von KI.
 define('DS_VORNAME', explode(' ', NB_GEBAUT_VON)[0]);
 define('DS_KITA_SATZ', nb_env_lesen(kitaBeispiel() . '/kita.txt')['GEBAUT'] ?? '');
 const DS_KITA_NAME = 'Alex Beispiel';
-const DS_KI = 'Beim Programmieren der App hat eine KI geholfen. Die App selbst nutzt keine KI. Nach außen schickt sie nur zweierlei: bei Rot eine kurze Mitteilung über Ntfy, wenn die Leitung das eingeschaltet hat, und eine Mail mit dem Link des Tages an die Verteiler der Kita, wenn die Leitung sie eingetragen hat. Darin stehen nur der Text der Leitung und der Link, nichts von dem, was du hier eingibst. An einen KI-Anbieter geht nichts.';
+const DS_KI = 'Beim Programmieren der App hat eine KI geholfen. Die App selbst nutzt keine KI. Nach außen schickt sie nur zweierlei: bei Rot eine kurze Mitteilung über Ntfy, wenn die Leitung das eingeschaltet hat, und eine Mail an die Verteiler der Kita, wenn die Leitung sie eingetragen hat. Darin stehen nur der Text der Leitung, Datum, Bereich und Abholzeit und in der Mail ein Link, nichts von dem, was du hier eingibst. An einen KI-Anbieter geht nichts.';
 
 /** Keine der Zeilen unten und kein Teil davon auf dieser Seite, auch nicht der Name. */
 function dsOhneZeilen(string $html, string $was): void
@@ -743,8 +743,8 @@ function dsVerantwortlich(string $html): string
 
 test('Wortlaut der Zeilen unten: kein fester Satz mit Namen im Code (der Name gar nicht), KI-Satz, Satz der Beispiel-Fassung ohne den Namen', function (): void {
     wahr(!defined('Ansicht::GEBAUT_SATZ'), 'Kein fester Satz, wer die App gebaut hat');
-    foreach (['src/Ansicht.php', 'src/AnsichtEltern.php', 'src/AnsichtAdmin.php', 'src/AnsichtTechnik.php', 'src/kern.php', 'src/Web.php', 'src/Notbetreuung.php', 'src/NotbetreuungAbholzeit.php', 'src/NotbetreuungAusloesen.php', 'src/NotbetreuungTauschen.php', 'src/NotbetreuungElternLink.php', 'src/NotbetreuungBenachrichtigung.php'] as $datei) {
-        gleich(0, substr_count(strtolower((string) file_get_contents(nb_wurzel() . '/' . $datei)), strtolower(NB_GEBAUT_VON)), $datei . ': der Name nicht im Code der App');
+    foreach (array_merge(glob(nb_wurzel() . '/src/*.php') ?: [], glob(nb_wurzel() . '/bin/*.php') ?: [], glob(nb_wurzel() . '/public/*.{php,js,css}', GLOB_BRACE) ?: []) as $datei) {
+        gleich(0, substr_count(strtolower((string) file_get_contents($datei)), strtolower(NB_GEBAUT_VON)), basename($datei) . ': der Name nicht im Code der App');
     }
     gleich(DS_KI, Ansicht::KI_SATZ, 'Wortlaut KI-Satz');
     wahr(DS_KITA_SATZ !== '' && strpos(DS_KITA_SATZ, DS_KITA_NAME) !== false, 'Die Beispiel-Fassung hat einen eigenen Satz mit erfundenem Namen');
@@ -1211,7 +1211,7 @@ test('Lizenz und Quelltext ganz unten (nur Text, kein Link); Link und Cookie gel
     $text = dsText($html);
     enthaelt('<p class="leise">Die App ist freie Software unter der Lizenz EUPL-1.2. Den Quelltext findest du unter https://github.com/Gegenschuss/kita-ampel.</p>', $html);
     enthaeltNicht('href="https://github.com', dsOhneFuss($html), 'Im Text kein Link nach außen (der einzige steht im Fuß)');
-    enthaelt('Ein Link gilt für seinen Tag, der für morgen schon ab dem Vorabend; sind mehrere Tage hintereinander rot, auch über ein Wochenende, gilt er bis zum letzten davon.', $text);
+    enthaelt('Ein Link gilt für seinen Tag, der für morgen schon am Tag davor; sind mehrere Tage hintereinander rot, auch über ein Wochenende, gilt er bis zum letzten davon.', $text);
     enthaeltNicht('Jeder Link gilt nur für seinen Tag', $text, 'Der alte Satz');
     enthaelt('Bis 24 Uhr am letzten Tag, für den der Link gilt.', $text);
     enthaelt('der Zugang über den Link um 24 Uhr am letzten Tag, für den der Link gilt,', $text);
@@ -1225,7 +1225,14 @@ test('Quellcode: fest unten auf jeder Seite (Eltern, Leitung, Aushang, Team, Tec
     wahr(!defined('Ansicht::ERSTELLER'), 'Kein „Entwickelt von …“ im Code');
     gleich('https://github.com/Gegenschuss/kita-ampel', Ansicht::QUELLCODE, 'Die Adresse des Quellcodes');
     // Jede Seite kommt aus Ansicht::rahmen: nur dort beginnt ein HTML-Dokument.
-    gleich(1, substr_count((string) file_get_contents(nb_wurzel() . '/src/Ansicht.php'), '<!doctype html>'), 'Ein Rahmen für alle Seiten');
+    $rahmen = [];
+    foreach (glob(nb_wurzel() . '/src/*.php') ?: [] as $datei) {
+        $zahl = substr_count(strtolower((string) file_get_contents($datei)), '<!doctype');
+        if ($zahl > 0) {
+            $rahmen[basename($datei)] = $zahl;
+        }
+    }
+    gleich(['Ansicht.php' => 1, 'Mail.php' => 1], $rahmen, 'Ein Rahmen für alle Seiten (und der HTML-Teil der Mail)');
     $nb = neueApp();
     beispielKinder($nb, 4, 4, 6);
     $jetzt = nb_jetzt();
